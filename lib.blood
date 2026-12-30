@@ -1,0 +1,8 @@
+namespace bloodkube
+
+/// Version of the shared feasibility fixture pack.
+pub const FIXTURE_VERSION: u32 = 0
+
+test "initial fixture version" {
+    assert FIXTURE_VERSION == 0
+}

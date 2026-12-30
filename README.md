@@ -1,0 +1,7 @@
+# BloodKube feasibility investigations
+
+A single Blood executable per target should bootstrap a Kubernetes cluster with an integrated runtime, network, DNS, identity and storage. The first milestone is an offline Linux install on amd64 and arm64. This repository begins with the feasibility work only.
+
+[Investigation briefs and handoffs](FEASIBILITY.md) describe the four independent experiments. The first three use this checkout. The replay investigation uses the Blood DST source tree. Each investigation returns its own reproducible evidence. Combining results into one candidate and signing off G0 are separate steps.
+
+The starting package uses Blood 0.0.28. Run `blood check` and `blood test` at the root. Record any platform or toolchain mismatch with the investigation that observed it.
