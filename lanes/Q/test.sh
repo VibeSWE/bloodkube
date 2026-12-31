@@ -4,7 +4,7 @@ export PYTHONOPTIMIZE=0
 cd "$(dirname "$0")/../.."
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
-python3 -B lanes/Q/test_gate.py -v
+python3 -B -m unittest discover -s lanes/Q -v
 lanes/Q/run.sh --report "$scratch/pass.json"
 for fault in omit-endpoint suppress-faults; do
     if lanes/Q/run.sh "--$fault" --report "$scratch/$fault.json" 2>"$scratch/error"; then

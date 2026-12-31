@@ -24,16 +24,22 @@ def audit(binary, arch):
         raise ValueError(f"wrong architecture for {arch}")
     needed = re.findall(r"Shared library: \[(.*?)\]", info)
     loader = re.findall(r"Requesting program interpreter: (.*?)\]", info)
+    if "(RPATH)" in info or "(RUNPATH)" in info:
+        raise ValueError("unexpected runtime dependency: embedded library search path")
+    check_dependencies(arch, loader, needed)
+    return dict(sha256=digest(binary), loader=loader, needed=needed)
+
+
+def check_dependencies(arch, loader, needed):
     allowed = {"libc.so.6", "libm.so.6", "libpthread.so.0", "libdl.so.2",
                "librt.so.1", "libgcc_s.so.1"}
     system = {"amd64": "/lib64/ld-linux-x86-64.so.2", "arm64": "/lib/ld-linux-aarch64.so.1"}
     # Static OpenSSL can reference the architecture's own dynamic loader.
     if loader == [system[arch]]:
         allowed.add(Path(system[arch]).name)
-    if (set(needed) - allowed or loader not in ([], [system[arch]]) or
-            "(RPATH)" in info or "(RUNPATH)" in info):
+    if (not isinstance(needed, list) or not all(isinstance(n, str) for n in needed)
+            or set(needed) - allowed or loader not in ([], [system[arch]])):
         raise ValueError(f"unexpected runtime dependency: {loader} {needed}")
-    return dict(sha256=digest(binary), loader=loader, needed=needed)
 
 
 def guest(arch, kernel, initrd, candidate, plan):
