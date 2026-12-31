@@ -1,0 +1,35 @@
+{
+  "results": [
+    {
+      "code": "ok",
+      "effect": "ready u1@1",
+      "retry": "none",
+      "value": "10.0.0.1"
+    },
+    {
+      "code": "duplicate",
+      "effect": "",
+      "retry": "none",
+      "value": "10.0.0.1"
+    },
+    {
+      "code": "ok",
+      "effect": "terminating u1@2",
+      "retry": "none",
+      "value": ""
+    },
+    {
+      "code": "ok",
+      "effect": "deleted u1@3",
+      "retry": "none",
+      "value": ""
+    },
+    {
+      "code": "stale",
+      "effect": "",
+      "retry": "none",
+      "value": ""
+    }
+  ],
+  "version": 0
+}

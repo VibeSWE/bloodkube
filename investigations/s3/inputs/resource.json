@@ -1,0 +1,8 @@
+[
+  {"op":"assign","key":"ns/p","uid":"u1","revision":1,"value":"n1"},
+  {"op":"status","key":"ns/p","uid":"u1","revision":2,"value":"Running"},
+  {"op":"status","key":"ns/p","uid":"u1","revision":2,"value":"Running"},
+  {"op":"delete","key":"ns/p","uid":"u1","revision":3,"value":""},
+  {"op":"assign","key":"ns/p","uid":"u2","revision":4,"value":"n2"},
+  {"op":"delete","key":"ns/p","uid":"u1","revision":5,"value":""}
+]

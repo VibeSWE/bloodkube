@@ -1,0 +1,9 @@
+[
+  {"op":"put","request":"a","key":"ns/p","revision":0,"value":"one"},
+  {"op":"put","request":"a","key":"ns/p","revision":0,"value":"one"},
+  {"op":"put","request":"b","key":"ns/p","revision":0,"value":"two"},
+  {"op":"list","request":"c","key":"ns/p","revision":0,"value":""},
+  {"op":"put","request":"d","key":"ns/p","revision":1,"value":"two"},
+  {"op":"compact","request":"e","key":"ns/p","revision":2,"value":""},
+  {"op":"watch","request":"f","key":"ns/p","revision":1,"value":""}
+]

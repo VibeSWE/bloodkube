@@ -1,0 +1,72 @@
+{
+  "results": [
+    {
+      "final_wal": "A\nB\n",
+      "observations": [
+        "sync-A",
+        "ack-A",
+        "sync-B",
+        "drop-B",
+        "crash",
+        "recover-A",
+        "recover-B",
+        "retry-B",
+        "dedup-B",
+        "ack-B"
+      ],
+      "recovered_mask": 3,
+      "retry": "dedup",
+      "token": "bt1_2_s4_0_1_700",
+      "total": 2
+    },
+    {
+      "final_wal": "A\nB\n",
+      "observations": [
+        "sync-A",
+        "ack-A",
+        "sync-fragment",
+        "crash",
+        "recover-A",
+        "trim-B",
+        "retry-B",
+        "sync-B",
+        "ack-B"
+      ],
+      "recovered_mask": 1,
+      "retry": "append",
+      "token": "bt1_2_s4_1_2_519",
+      "total": 2
+    },
+    {
+      "final_wal": "A\nB\n",
+      "observations": [
+        "sync-A",
+        "ack-A",
+        "sync-B",
+        "ack-B",
+        "crash",
+        "recover-A",
+        "recover-B"
+      ],
+      "recovered_mask": 3,
+      "retry": "none",
+      "token": "bt1_2_s4_3_0_561",
+      "total": 2
+    }
+  ],
+  "version": 0,
+  "workload": [
+    {
+      "config": "{\"architecture\":\"amd64\",\"os\":\"linux\",\"rootfs\":{\"diff_ids\":[],\"type\":\"layers\"}}",
+      "digest": "sha256:d1613493061800cce483032096af9a53246c09093a97c82e9469382b0b074f07",
+      "manifest": "{\"config\":{\"digest\":\"sha256:d5e5f6d6551cbe4d912c55a7edadad0506614847b522062b86d74b53997b7a00\",\"mediaType\":\"application/vnd.oci.image.config.v1+json\",\"size\":78},\"layers\":[],\"mediaType\":\"application/vnd.oci.image.manifest.v1+json\",\"schemaVersion\":2}",
+      "target": "linux/amd64"
+    },
+    {
+      "config": "{\"architecture\":\"arm64\",\"os\":\"linux\",\"rootfs\":{\"diff_ids\":[],\"type\":\"layers\"}}",
+      "digest": "sha256:b059e475c2861c2c0d5a44303835d7956b7aa75be9d9809b423867254cc77bae",
+      "manifest": "{\"config\":{\"digest\":\"sha256:65d20aab1acab6f9471f519bce508882d87d3a9614617216d649b4fc5767ebf4\",\"mediaType\":\"application/vnd.oci.image.config.v1+json\",\"size\":78},\"layers\":[],\"mediaType\":\"application/vnd.oci.image.manifest.v1+json\",\"schemaVersion\":2}",
+      "target": "linux/arm64"
+    }
+  ]
+}

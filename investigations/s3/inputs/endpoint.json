@@ -1,0 +1,7 @@
+[
+  {"service":"ns/svc","uid":"u1","address":"10.0.0.1","revision":1,"state":"ready"},
+  {"service":"ns/svc","uid":"u1","address":"10.0.0.1","revision":1,"state":"ready"},
+  {"service":"ns/svc","uid":"u1","address":"10.0.0.1","revision":2,"state":"terminating"},
+  {"service":"ns/svc","uid":"u1","address":"10.0.0.1","revision":3,"state":"deleted"},
+  {"service":"ns/svc","uid":"u1","address":"10.0.0.1","revision":1,"state":"ready"}
+]

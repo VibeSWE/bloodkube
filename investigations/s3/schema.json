@@ -1,0 +1,104 @@
+{
+  "files": {
+    "apps_v1.json": {
+      "messages": {
+        "Deployment": {
+          "metadata": 1,
+          "spec": 2,
+          "status": 3
+        },
+        "ReplicaSet": {
+          "metadata": 1,
+          "spec": 2,
+          "status": 3
+        }
+      },
+      "sha256": "3ddad1a3fea6ccb326a4d82ba47e2e1d539fb6235ce2935c893b77d20f66786a"
+    },
+    "core_v1.json": {
+      "messages": {
+        "Binding": {
+          "metadata": 1,
+          "target": 2
+        },
+        "ConfigMap": {
+          "data": 2,
+          "metadata": 1
+        },
+        "Node": {
+          "metadata": 1,
+          "spec": 2,
+          "status": 3
+        },
+        "Pod": {
+          "metadata": 1,
+          "spec": 2,
+          "status": 3
+        },
+        "PodSpec": {
+          "nodeName": 10
+        },
+        "PodStatus": {
+          "conditions": 2,
+          "message": 3,
+          "phase": 1,
+          "reason": 4
+        },
+        "Service": {
+          "metadata": 1,
+          "spec": 2,
+          "status": 3
+        }
+      },
+      "sha256": "f5a3352faf39fe7797cdba54a7be218a92b8ed55993ef5f6f3d2b98a39795d8f"
+    },
+    "discovery_v1.json": {
+      "messages": {
+        "Endpoint": {
+          "addresses": 1,
+          "conditions": 2,
+          "nodeName": 6,
+          "targetRef": 4
+        },
+        "EndpointConditions": {
+          "ready": 1,
+          "serving": 2,
+          "terminating": 3
+        },
+        "EndpointSlice": {
+          "addressType": 4,
+          "endpoints": 2,
+          "metadata": 1,
+          "ports": 3
+        }
+      },
+      "sha256": "1d625e0f44a3383cba6ded7e236b6951c83fafb046050d83ddffffbb4e228273"
+    },
+    "meta_v1.json": {
+      "messages": {
+        "ListMeta": {
+          "resourceVersion": 2
+        },
+        "ObjectMeta": {
+          "annotations": 12,
+          "generation": 7,
+          "labels": 11,
+          "name": 1,
+          "namespace": 3,
+          "resourceVersion": 6,
+          "uid": 5
+        },
+        "Status": {
+          "code": 6,
+          "message": 3,
+          "metadata": 1,
+          "reason": 4,
+          "status": 2
+        }
+      },
+      "sha256": "c42b149361ac7b2518ed082902d241ed8e30bbc390ded7258982577c58cf0fbf"
+    }
+  },
+  "path": "apigen/ir/v1.37.3",
+  "revision": "77df699cc8fa13cb435c035fc19dd1678015bed1"
+}
