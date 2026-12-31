@@ -119,6 +119,22 @@ def exercise():
     print('PASS 64-event retention, 410, relist, old live row, namespace/kind filtering, next revision 72')
 
 
+    # Cross A's receipt epoch through real API writes. The Pod deletion
+    # advanced the global revision to 72 while this Deployment stayed at 71.
+    version = 71
+    for rv in range(73, 1026):
+        deploy['metadata']['resourceVersion'] = str(version)
+        updated = api('PUT', deployments+'/d', deploy)
+        assert int(updated['metadata']['resourceVersion']) == rv
+        version = rv
+    group.stdin.write(b's')
+    _, port = ready(group, 'server')
+    assert revision() == 1025
+    api('DELETE', deployments+'/d')
+    assert revision() == 1026
+    print('PASS scoped API puts across commit 1024, recovered revision 1025 and scoped delete at 1026')
+
+
 with tempfile.TemporaryDirectory() as directory:
     root = Path(directory)
     provision(root)

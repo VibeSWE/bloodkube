@@ -282,3 +282,9 @@ test "C4 synthetic claim move wakes pending Pod despite unchanged binding count"
     assert c.cluster.bindings.get("u2")? == "a" && c.cluster.bindings.get("u3")? == "b"
     assert c.cluster.bindings.len() == 2
 }
+
+test "C4 requires a relist for pre-cursor snapshots" {
+    let legacy = "{\"rows\":[],\"cluster\":{\"nodes\":[],\"pins\":{},\"bindings\":{},\"creates\":0,\"binds\":0}}"
+    let _ = control_restore(legacy) catch { _ => return }
+    assert false
+}

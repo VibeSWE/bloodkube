@@ -21,7 +21,7 @@ def write(binary, db, commands):
 def build(source, target):
     target.mkdir()
     subprocess.run(["sh", "lanes/A/stage.sh", target], cwd=source, check=True)
-    subprocess.run(["blood", "build", "--offline", "-o", "provider"], cwd=target, check=True)
+    subprocess.run(["blood", "build", "--offline", "--opt", "1", "-o", "provider"], cwd=target, check=True)
     return target / "provider"
 
 

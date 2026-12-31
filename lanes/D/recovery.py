@@ -106,3 +106,13 @@ for invalid in ("{", json.dumps(dict(saved, logs="ABC"), separators=(",", ":")))
     run(success=False)
     assert (root / "uid").read_text() == "keep"
 print("invalid checkpoint refused before collection")
+
+# A legacy journal has no generation or authoritative checkpoint. Refuse
+# to reuse the slot until the operator has migrated or retired its state.
+checkpoint.unlink()
+legacy = {k: saved[k] for k in ("active", "pid", "logs", "status")}
+journal.write_text(json.dumps(legacy))
+run(success=False)
+assert json.loads(journal.read_text()) == legacy and not checkpoint.exists()
+assert (root / "uid").read_text() == "keep"
+print("legacy journal refused before collection")
