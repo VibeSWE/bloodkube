@@ -8,6 +8,8 @@ The starting package uses Blood 0.0.28. Run `blood check` and `blood test` at th
 
 ## Integrated providers
 
+The [A, C and D follow-up](integration/q/reconciliation/README.md) tracks the newer local heads separately from the two-target Q baseline. It includes a managed Pod test using the combined binary and a delegated cgroup v2 scope.
+
 [Verified G0](g0/README.md) records the initial native Linux feasibility tests. [Persistence and networking](integration/ae/README.md) describes the combined role binary, review fixes and restart test. Run `integration/ae/check` to exercise the full A and E suites on Linux.
 
 [Runtime and networking](integration/de/README.md) adds the embedded sandbox, worker adoption, cluster DNS and local volume checks. The [supervised sandbox](integration/f/README.md) adds role selection, identity checks, mTLS and coordinated worker restart.

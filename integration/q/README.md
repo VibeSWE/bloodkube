@@ -1,6 +1,6 @@
 # Q · Verification of the A–F binary
 
-The native verification gate passed on Linux ARM64 and AMD64. It verifies the single-node controller profile and runs the other four integration suites against the same executable. The executable hashes match the [I1 candidates](../c/evidence/). Q adds test infrastructure only.
+The baseline at `35ec5e3` passed native verification on Linux ARM64 and AMD64. See the [follow-up](reconciliation/README.md) for the newer A, C and D heads and their separate qualification status. It verifies the single-node controller profile and runs the other four integration suites against the same executable. The executable hashes match the [I1 candidates](../c/evidence/). Q adds test infrastructure only.
 
 | Target | Stock client | SHA-256 prefix | Evidence |
 | --- | --- | --- | --- |
@@ -13,8 +13,8 @@ Use the [controller prerequisites](../c/README.md) and Python 3.10 or newer. Run
 
 ```sh
 export BLOOD_JOBS=3 BLOOD_NO_VERDICT_CACHE=1
-kubectl version --client
-integration/run q --report "/tmp/q-$(uname -m).json"
+out="/tmp/q-$(uname -m)"
+{ kubectl version --client && integration/run q --report "$out.json"; } >"$out.log" 2>&1
 blood check
 blood test
 lanes/Q/test.sh
@@ -27,7 +27,7 @@ python3 -B lanes/Q/pair.py --logs --arm64 integration/q/evidence/arm64.json \
   --amd64 integration/q/evidence/amd64.json
 ```
 
-The pair check requires evidence from the correct target in each file. It checks workload hashes against this checkout, verifies the two live timelines, compares endpoint and WAL results with the frozen oracles and checks fault coverage. It compares normalized decisions across machines. PIDs, namespaces, port numbers and timing can differ.
+The pair check requires evidence from the correct target in each file. It checks workload hashes against this checkout, verifies the two live timelines, compares endpoint and WAL results with the frozen oracles and checks fault coverage. It compares normalized decisions across machines. New reports must agree on the staged Blood and C sources. Only the two archived baseline binary hashes can omit this field. PIDs, namespaces, port numbers and timing can differ.
 
 With `--logs`, each JSON report needs a sibling file with the same stem and a `.log` extension. Capture one complete run per log, including the client version, build output and both output streams from the native gate. The check matches the target, tool versions, executable, OCI manifest, layout hashes and negative controls against the log. It checks consistency only. It cannot authenticate either file or rerun the candidate. Omit `--logs` to compare fresh reports before collecting their logs.
 

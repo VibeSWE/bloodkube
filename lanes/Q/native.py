@@ -1,4 +1,5 @@
 """Replay the pinned decisions against the actual Linux candidate, outside the model."""
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -154,11 +155,23 @@ def exercise(binary, name, evidence):
                               trace=evidence.get("timeline", [])))
 
 
+def source_digest(stage):
+    # Compare portable build inputs across targets. The compiled OCI
+    # payload, vendor libraries and generated image.h are target-specific.
+    paths = sorted([*stage.glob("*.blood"), *stage.glob("*.c")])
+    if not {"main.blood", "package.blood", "probe.c"}.issubset(p.name for p in paths):
+        raise ValueError("missing staged sources")
+    rows = [(p.name, digest(p)) for p in paths]
+    return hashlib.sha256(json.dumps(rows, separators=(",", ":")).encode()).hexdigest()
+
+
 def run(binary, arch, plan, expected, runs, evidence, omit, suppress):
     binary = binary.resolve(strict=True)
     if binary.name != "bloodkube":
         raise ValueError("expected staged bloodkube executable")
     artifact = audit(binary, arch)
+    artifact["source_sha256"] = source_digest(binary.parent)
+    print("Q staged sources", artifact["source_sha256"], file=sys.stderr)
     image = binary.with_name("image.tar")
     with tarfile.open(image) as archive:
         desc, = json.load(archive.extractfile("index.json"))["manifests"]

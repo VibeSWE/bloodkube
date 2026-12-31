@@ -30,6 +30,13 @@ def validate(arch, report):
         ensure(type(count) is int and count >= 2, "missing repeat")
     artifact = native["artifact"]
     check_dependencies(arch, artifact["loader"], artifact["needed"])
+    if "source_sha256" in artifact:
+        ensure(re.fullmatch("[0-9a-f]{64}", artifact["source_sha256"]), "bad staged source digest")
+    else:
+        # The two archived 35ec5e3 binaries predate staged source hashes.
+        legacy = {"arm64": "e40dac0dce1df941bb99b9bff01d99c4305813d827d0a8bf183b6811b0224263",
+                  "amd64": "6e246fa1cfc2c00b2ef6489e6bc6180cb6956a6f453b16f9589a9c3d96f9844b"}
+        ensure(artifact["sha256"] == legacy[arch], "missing staged source digest")
     ensure(re.fullmatch("[0-9a-f]{64}", artifact["sha256"]) and
            re.fullmatch("[0-9a-f]{64}", artifact["layout_sha256"]) and
            re.fullmatch("sha256:[0-9a-f]{64}", artifact["oci_manifest"]), "bad digest")
@@ -77,6 +84,8 @@ def check_pair(paths, logs=False):
         if logs:
             check_log(arch, report, path.with_suffix(".log").read_text(encoding="utf-8"))
     arm, amd = results["arm64"], results["amd64"]
+    if arm["artifact"].get("source_sha256") != amd["artifact"].get("source_sha256"):
+        raise ValueError("different staged sources across targets")
     for key in ("endpoint", "replays", "manifests"):
         compare(0, [key], [arm[key]], [amd[key]])
     for key in ("sha256", "oci_manifest", "layout_sha256"):

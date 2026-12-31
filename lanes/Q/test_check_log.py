@@ -41,6 +41,15 @@ def fixture(arch="amd64"):
 
 
 class CheckLogTests(unittest.TestCase):
+    def test_staged_source_record(self):
+        report, lines = fixture()
+        report["gates"]["amd64"]["native"]["artifact"]["source_sha256"] = BINARY
+        record = "Q staged sources " + BINARY
+        check_log("amd64", report, "\n".join(lines + [record]))
+        for extra in ([], [record, record], ["Q staged sources " + MANIFEST]):
+            with self.assertRaisesRegex(ValueError, "source_sha256"):
+                check_log("amd64", report, "\n".join(lines + extra))
+
     def test_success_with_chatter(self):
         for arch in ("amd64", "arm64"):
             with self.subTest(arch=arch):

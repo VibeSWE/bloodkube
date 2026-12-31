@@ -23,6 +23,11 @@ one executable. No registry, runtime daemon or external service is needed.
 
 ## Managed Pods
 
+The combined executable exposes this mode as `bloodkube runtime manage`.
+Run `integration/run managed` for the [ARM64 follow-up](../../integration/q/reconciliation/README.md).
+The managed mode uses local probes. Routed workloads continue through F and E.
+The commands below use the standalone lane executable.
+
 The single binary has a managed mode separate from the original S3 replay.
 Use a private state directory with a pods.json array like this one.
 
@@ -90,7 +95,7 @@ The test did not induce OOM. Unscoped manager and slot invocations failed.
 * D1 uses S2's fixed single-file OCI fixture. The packer checks the manifest,
   config, layer and ELF architecture. The anchor imports the layout under
   its manifest digest, reads the verified executable extent back and
-  projects /uid and a fixture /resolv.conf. DNS is untested.
+  projects /uid and /etc/resolv.conf. The separate routed suite checks DNS.
 * D2 uses the frozen S3 v0 attempt input and compares all four fields of
   every output with the golden pack in both Blood and the live runner.
   Feed one ordered assignment stream per slot to bkd.decide. Node n1 is
@@ -182,6 +187,5 @@ lease and readiness publication at integration. Recovery assumes the same
 ordered fixture and a trusted private directory. The test simulated PID
 reuse and exercised actual process deaths. Kernel PID wraparound, power
 loss, legacy format migration, log rotation, arbitrary images or exec
-commands, network isolation, G0 and arm64 execution remain
-unverified or outside this lane. The S2 packer and assembly support amd64
+commands and network isolation remain outside this lane. The S2 packer and assembly support amd64
 and arm64. The namespace helper writes the marker.

@@ -21,6 +21,7 @@ _RECORDS = {
     "blood": re.compile(r"blood [0-9].*"),
     "oci_manifest/layout_sha256": re.compile(r"linux/\S+ (?:sha256:.*|.* layout .*)"),
     "sha256": re.compile(r"(?:[0-9A-Fa-f]{8,}|\S{64})\s+bloodkube"),
+    "source_sha256": re.compile(r"Q staged sources\b.*"),
     "controls": re.compile(r"PASS native controls\b.*"),
     "native pass": re.compile(r"Q native \S+ passed\b.*"),
 }
@@ -69,6 +70,9 @@ def check_log(arch: str, report: dict, log: str) -> None:
         "controls": f"PASS native controls {arch} {_CONTROLS}",
         "native pass": f"Q native {arch} passed {binary}",
     }
+    if "source_sha256" in artifact:
+        sources = _field(artifact, "source_sha256", path, _DIGEST)
+        expected["source_sha256"] = f"Q staged sources {sources}"
     seen = {}
     for number, line in enumerate(log.splitlines(), 1):
         for name, pattern in _RECORDS.items():
@@ -80,11 +84,11 @@ def check_log(arch: str, report: dict, log: str) -> None:
             if name == "Linux":
                 matches = re.fullmatch(rf"Linux [0-9]\S* {_MACHINES[arch]}", line)
             else:
-                matches = line == expected[name]
+                matches = line == expected.get(name)
             if not matches:
                 raise ValueError(f"{name}: log line {number} is malformed or disagrees with report for {arch}")
             break
-    for name in _RECORDS:
+    for name in (*expected, "Linux"):
         if name not in seen:
             raise ValueError(f"{name}: missing log record")
 

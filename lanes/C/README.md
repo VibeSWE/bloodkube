@@ -53,7 +53,9 @@ ok listed=0 picked=21 executed=21 passed=21 failed=0 skipped=0 refused=0
   pending recovery without a feasible node and reuse of released capacity
   by a waiting Pod within the same drain.
 
-Run just these four cases with `BLOOD_NO_VERDICT_CACHE=1 blood test -k C4`.
+The fifth C4 test checks that an older snapshot without Pod cursors requires a relist.
+
+Run just these five cases with `BLOOD_NO_VERDICT_CACHE=1 blood test -k C4`.
 
 ## Integration
 

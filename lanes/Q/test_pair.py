@@ -1,6 +1,8 @@
 """Recheck paired native reports offline, including contradictory evidence."""
 from copy import deepcopy
 from pathlib import Path
+import json
+import tempfile
 import unittest
 
 from pair import check_pair, validate
@@ -12,6 +14,24 @@ EVIDENCE = Path(__file__).resolve().parents[2] / "integration/q/evidence"
 class NativeReports(unittest.TestCase):
     def test_archives(self):
         check_pair({arch: EVIDENCE / f"{arch}.json" for arch in ("arm64", "amd64")}, logs=True)
+
+    def test_mixed_candidates(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = {}
+            for arch in ("arm64", "amd64"):
+                report = read(EVIDENCE / f"{arch}.json")
+                artifact = report["gates"][arch]["native"]["artifact"]
+                artifact["sha256"] = ("1" if arch == "arm64" else "2") * 64
+                with self.assertRaisesRegex(ValueError, "missing staged source"):
+                    validate(arch, report)
+                artifact["source_sha256"] = artifact["sha256"]
+                path = paths[arch] = Path(tmp) / f"{arch}.json"
+                path.write_text(json.dumps(report))
+            with self.assertRaisesRegex(ValueError, "different staged sources"):
+                check_pair(paths)
+            paths["amd64"] = EVIDENCE / "amd64.json"
+            with self.assertRaisesRegex(ValueError, "different staged sources"):
+                check_pair(paths)
 
     def test_contradictions(self):
         base = read(EVIDENCE / "amd64.json")
