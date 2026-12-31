@@ -136,6 +136,14 @@ The integration owner consumes one candidate hash per architecture. An external 
 
 A reproduced fault is a fixture for the next run. The primary measure of progress is the number of checks running with real providers and passing on both targets.
 
+## After G1
+
+| Gate | Goal | Requires | Plan |
+| --- | --- | --- | --- |
+| G2 | Integrated two-host run | [J](lanes/J/README.md), the N tunnel and G3's Node object | Not written |
+| G3 | First upstream conformance tests | G1 | [G3-CONFORMANCE.md](G3-CONFORMANCE.md) |
+| G4 | Deployable single node for any container image | G3 | [G4-SINGLE-NODE.md](G4-SINGLE-NODE.md) |
+
 ## Dispatch baseline
 
 The S1–S3 investigations are retained unmodified. S4 is a report and a copy of the trace data from VibeSWE/blood-dst commit 18df8e682d66eecf986fc8a2c6e5481697f0b80d. Its commands refer to that repository. G0 integration and testing use a separate directory. For each packet, put implementation in an independent package under lanes/<letter>/ or uniquely prefixed root Blood files. Leave the shared S3 inputs immutable. Make your own deterministic checks runnable from the root. Record exact results and unmet acceptance conditions. The first integration gates require real providers before acceptance.
