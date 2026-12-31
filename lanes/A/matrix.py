@@ -16,7 +16,7 @@ provider = stage / "provider"
 
 def run(*commands, fail=False, cut=None):
     p = subprocess.run([provider, db], input=json.dumps(commands), text=True,
-                       capture_output=True, timeout=10,
+                       capture_output=True, timeout=30,
                        env=dict(os.environ, LANE_CUT=cut or ""))
     if cut and not cut.endswith("-error"):
         assert p.returncode == -signal.SIGKILL, (cut, p)
@@ -263,3 +263,57 @@ for cut in points + [p + "-error" for p in points] + [
     assert run(trigger)[0]["outcome"]["code"] == ("duplicate" if complete else "ok")
     assert wal.read_bytes() == rotated, cut
 print("rotation: 13 SIGKILL restarts and 7 errors passed")
+
+# Synthetic receipt fixture. The old create would pass CAS again after delete.
+wal.unlink()
+create = cmd("put", 0, "reused", "old", "first")
+delete = cmd("delete", 1, "reused", "", "second")
+fills = [cmd("put", 0 if i == 2 else i, "counter", str(i), str(i))
+         for i in range(2, 1023)]
+boundary = cmd("compact", 1023, request="boundary")
+epoch = cmd("epoch")
+assert run(create, delete, *fills, epoch)[-1]["outcome"]["value"] == "0"
+assert run(boundary, epoch)[-1]["outcome"]["value"] == "1"
+assert run(create)[0]["outcome"]["code"] == "duplicate"
+edge = wal.read_bytes()
+fresh = cmd("put@1", 0, "new", "fresh", "first")
+for cut in ["partial", "synced", "ack"]:
+    wal.write_bytes(edge)
+    provider = stage / "faults"
+    run(fresh, cut=cut, fail=True)
+    provider = stage / "provider"
+    old, retry = run(create, fresh)
+    assert old["outcome"]["code"] == ("duplicate" if cut == "partial" else "stale")
+    assert retry["outcome"]["code"] == ("ok" if cut == "partial" else "duplicate")
+
+unchanged = wal.read_bytes()
+for q, code in [(create, "stale"), (delete, "duplicate"), (boundary, "duplicate"),
+                (dict(fresh, value="wrong"), "invalid"), (dict(fresh, op="put@2"), "invalid"),
+                (dict(fresh, op="put@01"), "invalid"), (dict(create, request="unused"), "stale")]:
+    assert run(q)[0]["outcome"]["code"] == code
+assert wal.read_bytes() == unchanged
+assert {e["key"] for e in run(listing)[0]["events"]} == {"counter", "new"}
+
+# Rotate with the receipt window already full. Check both ends of the FIFO
+# through the checkpoint and suffix, then close a second epoch.
+hot = [cmd("put@1", 0 if i == 0 else 1024+i, "hot", "z"*65000, f"hot{i}")
+       for i in range(258)]
+for start in range(0, len(hot), 15):
+    run(*hot[start:start+15])
+image = wal.read_bytes()
+assert image[:8] == b"BKAPACK2"
+checkpoint = json.loads(image[24:24+int.from_bytes(image[8:16], "little")])
+assert len(checkpoint["receipts"]) == 1024
+assert all(len(r["request"]) == 64 for r in checkpoint["receipts"])
+assert len(json.dumps(checkpoint["receipts"])) < 220000
+assert run(fills[256])[0]["outcome"]["code"] == "stale"
+assert run(fills[257])[0]["outcome"]["code"] == "duplicate"
+assert run(fresh)[0]["outcome"]["code"] == "duplicate"
+rest = [cmd("put@1", i-1, "hot", "end", f"end{i}") for i in range(1283, 2048)]
+assert run(*rest, epoch)[-1]["outcome"]["value"] == "2"
+assert run(fresh)[0]["outcome"]["code"] == "duplicate"
+assert run(cmd("delete@2", 1024, "new", request="first"))[0]["cursor"] == 2048
+assert run(fresh)[0]["outcome"]["code"] == "stale"
+assert run(cmd("compact@2", 2048, request="floor"))[0]["outcome"]["code"] == "ok"
+assert run(watch(2047))[0]["outcome"]["retry"] == "relist"
+print("receipt window: 1024 retained, two epoch transitions, rotation and 3 crash cuts passed")

@@ -8,6 +8,13 @@ blood check
 BLOOD_NO_VERDICT_CACHE=1 blood test
 ```
 
+The optional migration test uses git archive of local commit d326413 and tar.
+It builds the original writer in a temporary package and upgrades its data.
+
+```sh
+PYTHONOPTIMIZE=0 python3 lanes/A/upgrade.py
+```
+
 For the optional offline cross-build, set ZIG to the absolute Zig 0.14.0 executable.
 
 ```sh
@@ -66,18 +73,50 @@ content and request ID. A conflict needs a fresh read and new ID.
   Future cursors are invalid. Mutation reply cursors can include unrelated
   changes, so never substitute one for a watch cursor.
 
+## Retry window and client handoff
+
+The provider keeps the last 1,024 successful mutations in commit order.
+Compaction counts as a commit even though it does not advance the watch cursor.
+Reads, rejected proposals and duplicate deliveries do not consume slots.
+
+* Before a new write, read the current epoch with the read-only operation
+  `{"op":"epoch","request":"","key":"","revision":0,"value":""}`.
+  Cache its decimal outcome.value. The epoch is the committed log index
+  divided by 1,024, rounded down. Never derive it from a resource revision.
+* In epoch zero use the original v0 put, delete and compact operations.
+  In later epochs append @ and the epoch to the operation, e.g. `put@1`,
+  `delete@1` or `compact@1`. Choose a unique request ID within each epoch.
+  These scoped operations and the epoch read are lane extensions.
+* On an unknown outcome resend the exact command, including the original
+  epoch. A retained match returns duplicate and the original revision. Changed
+  content for the same retained ID returns invalid. A future epoch is invalid.
+* Once an epoch closes, a missing receipt from it returns stale with the
+  current epoch in value and no durable change. This includes new unscoped
+  writes after the first 1,024 commits. Unscoped clients must upgrade.
+  A stale response alone cannot establish whether an old write committed.
+  Reconcile against current state before issuing any new intent. Never
+  automatically retag an uncertain write with the new epoch.
+
+The store checks receipts before epoch freshness. Because a whole epoch fits
+in the window, an evicted ID always belongs to a closed epoch. Even a create
+retried after deletion cannot silently execute again.
+
 ## Automatic checkpoint rotation
 
 Before an accepted proposal would take the active WAL past 16 MiB, the writer
 serializes the last committed term and index, global revision, compaction floor,
-live rows, retained watch events and all successful request receipts. Each
-receipt keeps the ID, result revision and SHA-256 of the Blood JSON encoding
+live rows, retained watch events and the bounded receipt window. Each
+receipt keeps SHA-256 of the decimal epoch, colon and raw ID, the result
+revision and SHA-256 of the Blood JSON encoding
 of the S3 v0 command. Keep that encoding stable for retries across upgrades.
 
 The new file starts with the little-endian u64 marker 0x314b434150414b42,
-then one length-bounded CRC32C frame holding the v1 checkpoint. Normal proposal
+then one length-bounded CRC32C frame holding the v2 checkpoint. Normal proposal
 frames follow it. Legacy files begin directly with proposals and upgrade on
-first rotation. Older providers cannot read the new format.
+first rotation. V1 checkpoints store raw IDs in commit order. Recovery
+hashes the newest window as epoch zero and replays any legacy suffix.
+Upgrading a large v1 image may temporarily require memory for the original
+image. Older providers cannot read v2 checkpoints or scoped commands.
 
 1. Write and fsync store.wal.next in the same directory while holding both locks.
 2. Atomically rename it over store.wal, fsync the directory, then switch the
@@ -109,17 +148,23 @@ ELF files were produced. Only x86-64 ran.
   cut emitted success. A complete unsynced write remained visible on this host.
 * Synthetic corruption, reordered frame, lock contention, changed request,
   oversized body, two-key CAS, 64 retained events in eight pages, expiry and relist passed.
-
 * Synthetic hot-key writes crossed two real 16 MiB thresholds. The fixture
   checks a cold row, tombstone, explicit floor, duplicate and mismatched
   requests, stale CAS, subsequent automatic compaction and restart at revision
   522 after another write in the same process. The first rotation reduced
-  16,735,374 bytes to 224,180 bytes including the triggering write. Damaged
-  checkpoint headers and bodies failed without repair. Five partial suffix
-  cases recovered the checkpoint and reproduced identical bytes on retry.
+  the file to less than a quarter of its prior size including the triggering
+  write. Damaged checkpoint headers and bodies failed without repair.
+  Five partial suffix cases recovered the checkpoint and reproduced identical bytes on retry.
 * A separate rotation matrix exercises 13 SIGKILL restarts and seven injected
   failures during replacement and the first append. Every case reopens with
   the ordinary binary and checks the snapshot, replay, receipts and retry.
+* The synthetic receipt fixture crosses two epoch boundaries, injects three
+  crashes at first eviction, retries a deleted create, and checks the oldest
+  retained and newest expired IDs after rotation. The v2 checkpoint contains
+  exactly 1,024 fixed-size ID hashes and the serialized receipt array is below
+  220,000 bytes in this fixture.
+* The optional upgrade test checks 1,030 legacy WAL commits and 1,290 total
+  commits in a v1 checkpoint plus suffix, including a scoped write and restart.
 
 ## Limits
 
@@ -130,7 +175,5 @@ fsync. No arm64 runtime, multi-voter protocol, API/TLS or VM integration was
 tested. This increment provides single-key transactions and current snapshots.
 The active suffix is bounded independently of the checkpoint. Rotation is
 synchronous and holds the image in memory. Budget disk space for both files.
-Receipts are retained indefinitely, so the image grows with unique request IDs
-and live data. A serialized image above 256 MiB fails rotation before replacement.
-The driver is a fixture adapter and uses the v0 string fields, with delete and
-watch pages as local extensions.
+Live rows can still grow independently of the receipt window. A serialized image above 256 MiB fails rotation before replacement.
+The driver is a fixture adapter and uses the v0 string fields, with the local extensions described above.
