@@ -1,0 +1,53 @@
+namespace sone
+
+extern service Native {
+    fn reexec() -> i32 = "s1_reexec"
+    fn tls(reject: i32) -> i32 = "s1_tls"
+}
+
+fn accepts(saved: str, requested: str) -> bool {
+    !requested.is_empty() && saved == requested
+}
+
+// S2 replaces this body with its in-process entry point.
+pub fn embedded_oci(cluster: str) -> u8 {
+    78
+}
+
+pub fn main() fails { std.sys.IoError, std.Malformed } {
+    provide { std.sys.Host, std.os.Libc, Native } {
+        let a = std.os.args()
+        if a.len() == 1 && a[0] == "exec" {
+            std.sys.Stdio.write_out("before ${std.os.current_pid()}\n")?
+            let rc = Native.reexec()
+            std.sys.Stdio.eprintln("exec failed $rc")
+            std.os.exit(70)
+        } else if a.len() == 1 && a[0] == "child" {
+            std.sys.Stdio.write_out("after ${std.os.current_pid()}\n")?
+        } else if a.len() == 1 && (a[0] == "tls" || a[0] == "wrong-name") {
+            let rc = Native.tls(if a[0] == "tls" { 0 } else { 1 })
+            if rc != 0 { std.os.exit(rc.to_u8()) }
+        } else if a.len() == 2 && (a[0] == "start" || a[0] == "oci") && !a[1].is_empty() {
+            let id = a[1]
+            if std.sys.Fs.exists("identity")? {
+                if !accepts(std.sys.Fs.read_text("identity")?, id) {
+                    std.sys.Stdio.eprintln("identity mismatch")
+                    std.os.exit(65)
+                }
+            }
+            std.sys.Fs.write_durable("identity", id, .Stable)?
+            if a[0] == "oci" { std.os.exit(embedded_oci(id)) }
+            std.sys.Stdio.write_out("ready $id\n")?
+            let input = std.sys.Stdio.read_all_bytes(64)?
+        } else {
+            std.os.exit(64)
+        }
+    }
+}
+
+test "repeat, stale and empty identity" {
+    assert accepts("alpha", "alpha")
+    assert !accepts("alpha", "beta")
+    assert !accepts("", "")
+    assert !accepts("alpha\n", "alpha")
+}
