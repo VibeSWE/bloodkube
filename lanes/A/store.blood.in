@@ -6,10 +6,19 @@ struct Entry { term: u64, index: u64, command: S3StoreV0 }
 @derive(std.Json)
 struct Event { revision: u64, key: str, value: str, deleted: bool }
 
-struct Receipt { command: S3StoreV0, revision: u64 }
+@derive(std.Json)
+struct Receipt { request: str, digest: str, revision: u64 }
+
+fn fingerprint(q: S3StoreV0) -> str {
+    std.enc.hex_32(std.crypto.sha256(std.json.encode(q)))
+}
+
+fn receipt(q: S3StoreV0, revision: u64) -> Receipt {
+    Receipt { request: q.request.clone(), digest: fingerprint(q), revision }
+}
 
 struct State {
-    term: u64 = 0, committed: u64 = 0, revision: u64 = 0, floor: u64 = 0,
+    leader_term: u64 = 0, term: u64 = 0, committed: u64 = 0, revision: u64 = 0, floor: u64 = 0,
     bytes: u64 = 0, poisoned: bool = false,
     rows: Map<str, Event>, seen: Map<str, Receipt>, history: Vec<Event>
 }
@@ -32,7 +41,7 @@ fn result(code: str, value: str, effect: str) -> S3ResultV0 {
 fn reject(s: State, q: S3StoreV0) -> Option<S3ResultV0> {
     if q.request.is_empty() { return .Some(result("invalid", "", "")) }
     if s.seen.get_view(q.request) is .Some(old) {
-        if std.json.encode(old.command) != std.json.encode(q) { return .Some(result("invalid", "", "")) }
+        if old.digest != fingerprint(q) { return .Some(result("invalid", "", "")) }
         return .Some(result("duplicate", "${old.revision}", ""))
     }
     if q.op == "compact" {
@@ -58,7 +67,7 @@ fn apply_entry(mut s: State, e: Entry) -> S3ResultV0 {
             if item.revision > s.floor { keep.push(item.clone()) }
         }
         s.history = keep
-        s.seen.insert(q.request.clone(), Receipt { command: q.clone(), revision: s.floor })
+        s.seen.insert(q.request.clone(), receipt(q, s.floor))
         return result("ok", "", "floor ${s.floor}")
     }
     s.revision = s.revision + 1
@@ -74,14 +83,15 @@ fn apply_entry(mut s: State, e: Entry) -> S3ResultV0 {
         s.floor = rev - WINDOW
         s.history = s.history.slice(1, s.history.len())
     }
-    s.seen.insert(q.request.clone(), Receipt { command: q.clone(), revision: rev })
+    s.seen.insert(q.request.clone(), receipt(q, rev))
     result("ok", "$rev", "${q.op} ${q.key}=${q.value}@$rev")
 }
 
 fn recover(fd: i32) -> State needs { Disk } fails { Fault } {
     let s = empty_state()
+    let base = restore(fd, mut s)?
     loop {
-        let .Some(body) = read_frame(fd, mut s.bytes)? else { break }
+        let .Some(body) = read_frame(fd, base, mut s.bytes, false)? else { break }
         let e = std.json.decode<Entry>(body) catch { _ => fail .Corrupt }
         if e.index != s.committed + 1 || e.term < s.term || e.term > s.term + 1 || e.term == 0 {
             fail .Corrupt
@@ -91,17 +101,20 @@ fn recover(fd: i32) -> State needs { Disk } fails { Fault } {
     }
     // Exclusive lock, fixed membership {self}. Self-vote is implicit in
     // the first entry of this term. No vote can escape before that sync.
-    s.term = s.term + 1
+    s.leader_term = s.term + 1
     s
 }
 
-fn propose(fd: i32, mut s: State, q: S3StoreV0) -> S3ResultV0 needs { Disk } fails { Fault } {
+fn propose(dir: i32, fd: i32, mut s: State, q: S3StoreV0) -> S3ResultV0 needs { Disk } fails { Fault } {
     if s.poisoned { fail .Io }
     if reject(s, q) is .Some(r) { return r }
-    let e = Entry { term: s.term, index: s.committed + 1, command: q.clone() }
+    let e = Entry { term: s.leader_term, index: s.committed + 1, command: q.clone() }
     let b = frame(std.json.encode(e))?
-    if s.bytes + b.len() > MAX_LOG { fail .Limit }
     s.poisoned = true
+    if s.bytes + b.len() > MAX_LOG {
+        rotate(dir, fd, s)?
+        s.bytes = 0
+    }
     if Disk.write(fd, b) != 0 || Disk.sync(fd) != 0 { fail .Io }
     // Local stable match is quorum. A complete uncertain tail becomes
     // committed on recovery after read_frame's final sync.

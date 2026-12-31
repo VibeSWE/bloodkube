@@ -1,0 +1,68 @@
+namespace bloodkube
+
+// Reserved outside the legal WAL frame-length range.
+const CHECKPOINT_V1: u64 = 0x314b434150414b42
+const MAX_CHECKPOINT: u64 = 268435456
+
+@derive(std.Json)
+struct Checkpoint {
+    term: u64, committed: u64, revision: u64, floor: u64,
+    rows: Vec<Event>, history: Vec<Event>, receipts: Vec<Receipt>
+}
+
+fn rotate(dir: i32, fd: i32, s: State) needs { Disk } fails { Fault } {
+    let rows: Vec<Event> = []
+    for key in s.rows.keys_view() {
+        let .Some(row) = s.rows.get_view(key) else { fail .Corrupt }
+        rows.push(row.to_owned())
+    }
+    let receipts: Vec<Receipt> = []
+    for id in s.seen.keys_view() {
+        let .Some(r) = s.seen.get_view(id) else { fail .Corrupt }
+        receipts.push(r.to_owned())
+    }
+    let image = Checkpoint {
+        term: s.term, committed: s.committed, revision: s.revision, floor: s.floor,
+        rows, history: s.history.clone(), receipts
+    }
+    let b = std.bytes.Bytes.new()
+    b.push_u64_le(CHECKPOINT_V1)
+    b.push_bytes(encode_frame(std.json.encode(image), MAX_CHECKPOINT)?)
+    if Disk.install(dir, fd, b) != 0 { fail .Io }
+}
+
+// Return the offset of the first proposal. Legacy WALs start at byte zero.
+fn restore(fd: i32, mut s: State) -> u64 needs { Disk } fails { Fault } {
+    let marker = std.bytes.Bytes.zeroed(8)
+    let got = Disk.read(fd, 0, mut marker.slice_mut(0, 8))
+    if got < 0 { fail .Io }
+    // At three bytes a partial marker can be distinguished from any
+    // legal first proposal length (at most 0x010000).
+    if got >= 3 && got < 8 && marker.view_of()[2] > 1 { fail .Corrupt }
+    if got != 8 || std.bytes.load_u64_le(marker, 0) != CHECKPOINT_V1 { return 0 }
+    let pos: u64 = 0
+    let .Some(body) = read_frame(fd, 8, mut pos, true)? else { fail .Corrupt }
+    let cp = std.json.decode<Checkpoint>(body) catch { _ => fail .Corrupt }
+    if cp.term == 0 || cp.term > cp.committed || cp.revision > cp.committed ||
+        cp.floor > cp.revision || cp.revision - cp.floor != cp.history.len() ||
+        cp.history.len() > WINDOW || cp.receipts.len() != cp.committed { fail .Corrupt }
+    for row in cp.rows {
+        if row.deleted || row.key.is_empty() || row.revision == 0 ||
+            row.revision > cp.revision || s.rows.contains(row.key) { fail .Corrupt }
+        s.rows.insert(row.key.clone(), row.clone())
+    }
+    for r in cp.receipts {
+        if r.request.is_empty() || r.digest.len() != 64 || r.revision == 0 ||
+            r.revision > cp.revision || s.seen.contains(r.request) { fail .Corrupt }
+        s.seen.insert(r.request.clone(), r.clone())
+    }
+    for i in 0..cp.history.len() {
+        if cp.history[i].revision != cp.floor + i + 1 { fail .Corrupt }
+    }
+    s.history = cp.history
+    s.term = cp.term
+    s.committed = cp.committed
+    s.revision = cp.revision
+    s.floor = cp.floor
+    8 + pos
+}

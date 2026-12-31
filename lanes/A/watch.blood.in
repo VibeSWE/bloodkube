@@ -40,11 +40,11 @@ fn watch(s: State, after: u64) -> Reply {
     Reply { outcome: result("ok", "$cursor", ""), cursor, events: page }
 }
 
-fn dispatch(fd: i32, mut s: State, q: S3StoreV0) -> Reply needs { Disk } fails { Fault } {
+fn dispatch(dir: i32, fd: i32, mut s: State, q: S3StoreV0) -> Reply needs { Disk } fails { Fault } {
     if s.poisoned { fail .Io }
     if q.op == "list" { return snapshot(s) }
     if q.op == "watch" { return watch(s, q.revision) }
-    let outcome = propose(fd, mut s, q)?
+    let outcome = propose(dir, fd, mut s, q)?
     Reply { outcome, cursor: s.revision, events: [] }
 }
 

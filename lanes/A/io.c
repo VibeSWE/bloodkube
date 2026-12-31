@@ -1,4 +1,6 @@
 // Linux descriptor operations. The caller owns an existing private directory.
+#define _GNU_SOURCE
+#include <stdio.h>
 #include <fcntl.h>
 #include <stdint.h>
 #include <string.h>
@@ -11,14 +13,21 @@ int bk_a_open(const char *path, size_t n) {
     memcpy(name, path, n);
     name[n] = 0;
     int dir = open(name, O_DIRECTORY | O_RDONLY | O_CLOEXEC);
+    // Keep a stable lock across inode replacement, including failed installs.
     if (dir < 0) return -1;
+    if (flock(dir, LOCK_EX | LOCK_NB)) {
+        close(dir);
+        return -1;
+    }
+    return dir;
+}
+int bk_a_wal(int dir) {
     int fd = openat(dir, "store.wal", O_RDWR | O_CREAT | O_APPEND |
                     O_CLOEXEC | O_NOFOLLOW, 0600);
     if (fd >= 0 && (flock(fd, LOCK_EX | LOCK_NB) || fsync(dir))) {
         close(fd);
         fd = -1;
     }
-    close(dir);
     return fd;
 }
 void bk_a_close(int fd) { close(fd); }
@@ -37,3 +46,25 @@ int bk_a_write(int fd, const char *p, size_t n) {
     return write(fd, p, n) == (ssize_t)n ? 0 : -1;
 }
 int bk_a_sync(int fd) { return fsync(fd); }
+
+// Before rename, only the old inode is authoritative. After rename both
+// images describe the same committed state until the directory is durable.
+int bk_a_install(int dir, int fd, const char *data, size_t n) {
+    const char *tmp = "store.wal.next";
+    unlinkat(dir, tmp, 0);
+    int next = openat(dir, tmp, O_RDWR | O_CREAT | O_EXCL | O_APPEND |
+                      O_CLOEXEC | O_NOFOLLOW, 0600);
+    if (next < 0) return -1;
+    int ok = 0;
+    if (flock(next, LOCK_EX | LOCK_NB)) goto done;
+    if (write(next, data, n) != (ssize_t)n) goto done;
+    if (fsync(next)) goto done;
+    if (renameat(dir, tmp, dir, "store.wal")) goto done;
+    if (fsync(dir)) goto done;
+    if (dup3(next, fd, O_CLOEXEC) < 0) goto done;
+    ok = 1;
+done:
+    close(next);
+    if (!ok) unlinkat(dir, tmp, 0);
+    return ok ? 0 : -1;
+}

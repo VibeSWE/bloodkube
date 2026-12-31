@@ -3,13 +3,16 @@ namespace bloodkube
 pub fn main() fails { std.sys.IoError, std.Malformed, std.json.Bad, Fault } {
     provide { std.sys.Host, Disk } {
         let args = std.os.args()
-        let fd = Disk.open(args[0])
+        let dir = Disk.open(args[0])
+        if dir < 0 { fail .Io }
+        defer Disk.close(dir)
+        let fd = Disk.wal(dir)
         if fd < 0 { fail .Io }
         defer Disk.close(fd)
         let s = recover(fd)?
         let batch = std.json.decode<Vec<S3StoreV0>>(std.sys.Stdio.read_all_bytes(1048576)?.to_str()?)?
         for q in batch {
-            let r = dispatch(fd, mut s, q)?
+            let r = dispatch(dir, fd, mut s, q)?
             std.sys.Stdio.write_out("${std.json.encode(r)}\n")?
         }
     }

@@ -35,9 +35,11 @@ mkdir "$stage/data"
 
 The driver accepts one JSON array (up to 1 MiB), emits one Reply per line and
 acknowledges each command independently. For in-process integration use the
-driver's Disk.open, recover, dispatch and deferred close sequence. Keep one
-serialized owner per private, already durable directory. A nonblocking exclusive
-flock fences other cooperating writers. Never replace the WAL underneath it.
+driver's Disk.open (directory), Disk.wal, recover, dispatch and deferred close
+sequence. Pass both descriptors to dispatch. Keep one serialized owner per
+private, already durable directory. Nonblocking exclusive flocks on the directory
+and current file fence cooperating writers across inode replacement. Reserve
+store.wal and store.wal.next for this owner.
 Close and recover on any Fault. Retry an uncertain mutation with identical
 content and request ID. A conflict needs a fresh read and new ID.
 
@@ -64,6 +66,29 @@ content and request ID. A conflict needs a fresh read and new ID.
   Future cursors are invalid. Mutation reply cursors can include unrelated
   changes, so never substitute one for a watch cursor.
 
+## Automatic checkpoint rotation
+
+Before an accepted proposal would take the active WAL past 16 MiB, the writer
+serializes the last committed term and index, global revision, compaction floor,
+live rows, retained watch events and all successful request receipts. Each
+receipt keeps the ID, result revision and SHA-256 of the Blood JSON encoding
+of the S3 v0 command. Keep that encoding stable for retries across upgrades.
+
+The new file starts with the little-endian u64 marker 0x314b434150414b42,
+then one length-bounded CRC32C frame holding the v1 checkpoint. Normal proposal
+frames follow it. Legacy files begin directly with proposals and upgrade on
+first rotation. Older providers cannot read the new format.
+
+1. Write and fsync store.wal.next in the same directory while holding both locks.
+2. Atomically rename it over store.wal, fsync the directory, then switch the
+   open descriptor to the locked replacement. The old and new images represent
+   the same committed prefix. A crash before rename may leave a temporary file.
+   Recovery ignores it and the next rotation removes it.
+3. Append and sync the triggering proposal as usual. Recovery validates the
+   checkpoint before replaying the suffix. A recognized incomplete checkpoint
+   fails closed. Partial proposal repair is relative to the end of the image.
+   Rotation itself advances neither revision nor watch floor.
+
 ## Local evidence
 
 Linux x86_64, blood 0.0.28 (#acd77d33, store vintage #0a10e4f8).
@@ -83,8 +108,18 @@ ELF files were produced. Only x86-64 ran.
   receipt retry and final bytes with the ordinary provider. Only the post-ack
   cut emitted success. A complete unsynced write remained visible on this host.
 * Synthetic corruption, reordered frame, lock contention, changed request,
-  oversized body, 257 large writes followed by log capacity rejection,
-  two-key CAS, 64 retained events in eight pages, expiry and relist passed.
+  oversized body, two-key CAS, 64 retained events in eight pages, expiry and relist passed.
+
+* Synthetic hot-key writes crossed two real 16 MiB thresholds. The fixture
+  checks a cold row, tombstone, explicit floor, duplicate and mismatched
+  requests, stale CAS, subsequent automatic compaction and restart at revision
+  522 after another write in the same process. The first rotation reduced
+  16,735,374 bytes to 224,180 bytes including the triggering write. Damaged
+  checkpoint headers and bodies failed without repair. Five partial suffix
+  cases recovered the checkpoint and reproduced identical bytes on retry.
+* A separate rotation matrix exercises 13 SIGKILL restarts and seven injected
+  failures during replacement and the first append. Every case reopens with
+  the ordinary binary and checks the snapshot, replay, receipts and retry.
 
 ## Limits
 
@@ -93,8 +128,9 @@ storage that lies about flushes, or arbitrary media corruption. An unsynced
 proposal may disappear on power failure. The local filesystem must honor
 fsync. No arm64 runtime, multi-voter protocol, API/TLS or VM integration was
 tested. This increment provides single-key transactions and current snapshots.
-Compaction reclaims replay history in memory. It does not rewrite the 16 MiB
-WAL or evict receipts. Writes exceeding that cap fail before append. Durable
-checkpoint rotation is needed for sustained operation. The driver is a fixture
-adapter and uses the v0 string fields, with delete and watch pages as local
-extensions.
+The active suffix is bounded independently of the checkpoint. Rotation is
+synchronous and holds the image in memory. Budget disk space for both files.
+Receipts are retained indefinitely, so the image grows with unique request IDs
+and live data. A serialized image above 256 MiB fails rotation before replacement.
+The driver is a fixture adapter and uses the v0 string fields, with delete and
+watch pages as local extensions.
