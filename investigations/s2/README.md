@@ -2,7 +2,7 @@
 
 **Linux arm64 and amd64 passed in diskless KVM guests.** The arm64 host run
 covered the same interruption and recovery without a delegated leaf.
-The combined S1 binary remains untested.
+The combined S1/S2 executable also passed on both native targets.
 No simulator, service manager, external runtime, Blean or DST participated.
 
 ## Reproduce from the repository root
@@ -184,9 +184,58 @@ moved by writing its PID to cgroup.procs. Require the single matching PID,
 pids.current = 1, the same interruption assertions and an empty cgroup.procs
 after wait. The fixture leaves the pre-existing leaf with its owner.
 
-Repeat the budgeted VM run on both targets with the S1 combined binary.
-Pin compiler revisions in the build manifests. The two native Blood builds
-share a version and store vintage but have different revisions.
+### Combined S1/S2 VM results
+
+Use a checkout with Git object `2136dee7b1ac3284e4b696cd826f9e2032b9777a`
+available locally. This commit is on a separate line of development.
+The input script exports its S1 sources, G0 integration patch and compiler
+wrapper together with this checkout's S2 fixture. The runner applies the
+patch in scratch with zero fuzz. S1 dispatches `oci CLUSTER` in process
+after the identity check. S2 re-execs the same ELF with the worker role.
+There is no separate worker binary.
+
+Set QEMU, BUSYBOX and KERNEL as above for each native host. Set OPENSSL_BUILD
+to a native OpenSSL build containing include/, libcrypto.a and libssl.a.
+The two runs used existing 3.5.4 builds. Run from the repo root in Bash,
+or transport the same tar stream to a temporary directory on the target
+and run the last command there with the target's environment.
+
+```sh
+set -eo pipefail
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+investigations/s2/combined-inputs.sh | tar -C "$tmp" -xf -
+"$tmp/vm.sh" --combined
+```
+
+Both native Blood 0.0.28 revisions listed above passed check and both
+package tests. Builds used generic CPU, offline --opt 2 and the G0
+wrapper disabling loop and SLP vectorization for the Clang warning.
+A cached local build initially lacked the expected compiler flag trace.
+The runner now isolates compilation caches outside the staged package.
+Both ELFs embedded the same per-platform OCI layouts as the standalone
+tests and linked only libc dynamically with their system loaders.
+
+| Guest evidence | arm64 | amd64 |
+| --- | --- | --- |
+| Self-exec before and after | 77 → 77 | 76 → 76 |
+| start alpha, oci beta | ready alpha, 65 | ready alpha, 65 |
+| oci alpha anchor and probe | 73 and 84 | 72 and 83 |
+| pids.current / pids.max | 1 / 1 | 1 / 1 |
+| Worker reaped with SIGKILL | 85 | 84 |
+| Stale reply, recovered identity | stale, pod/2 PID 84 AB | stale, pod/2 PID 83 AB |
+| Final log, exit and teardown | ABC, 37, S2_VM_PASS | ABC, 37, S2_VM_PASS |
+
+Observed combined ELF SHA-256 values:
+
+- arm64 `263f5d7ee22787cf9ce96f47bb8a5a842dda943c2fe486095c9123bc80b391b7`
+- amd64 `b6fa7fc77548edac8424fd3b6e922b66c6d31205e8d5c8dcf6cb7631bc0d5840`
+
+The runner prints the static archive hashes and rejects dynamic libssl
+or libcrypto. The diskless guest checks identity persistence across
+invocations and rejects beta before any snapshot exists. These runs did
+not exercise TLS handshakes, host service restart or power loss. G0
+signoff and provider selection remain separate.
 
 ### S1 handoff
 

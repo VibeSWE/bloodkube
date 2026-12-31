@@ -3,16 +3,45 @@
 set -euo pipefail
 : "${QEMU:?path to native QEMU}" "${BUSYBOX:?path to static native BusyBox}" "${KERNEL:?path to native kernel image}"
 cd "$(dirname "$0")"
-tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT
-cp package.blood main.blood native.c probe.S pack.py "$tmp/"
+scratch=$(mktemp -d)
+tmp=$scratch/pkg
+mkdir "$tmp"
+trap 'rm -rf "$scratch"' EXIT
+cp main.blood native.c probe.S pack.py "$tmp/"
+case ${1:-} in
+    --combined)
+        provider=$(realpath "${OPENSSL_BUILD:?native OpenSSL build directory}")
+        cp investigations/s1/{host.blood,package.blood,bridge.c,probe.py} "$tmp/"
+        patch --batch -F0 -d "$tmp" -p1 < g0/combine.patch
+        mkdir -p "$tmp/vendor/lib"
+        cp -R "$provider/include" "$tmp/vendor/"
+        for lib in ssl crypto; do
+            cp "$provider/lib$lib.a" "$tmp/vendor/lib/libs1$lib.a"
+        done
+        if ! command -v clang >/dev/null; then export PATH="$HOME/.blood/native-tools:$PATH"; fi
+        export BLOOD_CC="$PWD/g0/clang-safe" G0_FLAGS="$tmp/flags"
+        export BLOOD_CPU=generic BLOOD_OFFLINE=1 BLOOD_NO_VERDICT_CACHE=1
+        export BLOOD_CACHE_DIR="$scratch/cache" BLOOD_RT_NOCACHE=1 BLOOD_OBJ_CACHE="$scratch/obj"
+        ;;
+    "") cp package.blood "$tmp/" ;;
+    *) exit 2 ;;
+esac
 cd "$tmp"
 mkdir -p guest/{bin,dev,etc,lib,proc,sys,work}
 python3 pack.py
 blood load .
 blood check
-blood test -k s2
-blood build --offline -o guest/s2
+blood test
+if [[ ${1:-} == --combined ]]; then
+    blood build sone.main --offline --opt 2 -o guest/s2
+    grep -q -- '-O2 .*-fno-vectorize -fno-slp-vectorize' flags
+    sha256sum vendor/lib/*.a guest/s2
+    readelf -d guest/s2 > dynamic
+    if grep -E 'NEEDED.*lib(ssl|crypto)' dynamic; then exit 1; fi
+    touch guest/combined
+else
+    blood build --offline -o guest/s2
+fi
 ldd guest/s2
 python3 -c 'from pathlib import Path; assert Path("image.tar").read_bytes() in Path("guest/s2").read_bytes()'
 mkdir guest/usr
@@ -34,6 +63,28 @@ cp "$BUSYBOX" guest/bin/busybox
 ln -s busybox guest/bin/sh
 echo 'tester:x:1000:1000::/work:/bin/sh' > guest/etc/passwd
 echo 'tester:x:1000:' > guest/etc/group
+cat > guest/run-test <<'TEST'
+#!/bin/sh
+set -e
+id
+test "$(id -u)" = 1000
+cat /proc/self/cgroup
+if [ ! -e /combined ]; then exec /s2; fi
+/s2 exec > trace
+cat trace
+read before pid < trace
+test "$before" = before
+test "$(tail -1 trace)" = "after $pid"
+/s2 start alpha </dev/null
+test "$(cat identity)" = alpha
+rc=0
+/s2 oci beta || rc=$?
+test "$rc" = 65
+test "$(cat identity)" = alpha
+test ! -e snapshot
+echo S1_IDENTITY_PASS
+exec /s2 oci alpha
+TEST
 cat > guest/init <<'INIT'
 #!/bin/sh
 export PATH=/bin
@@ -56,7 +107,7 @@ export S2_TEST_LEAF=/sys/fs/cgroup/test/probe
 cd /work
 sh -ec '
     echo $$ > /sys/fs/cgroup/test/anchor/cgroup.procs
-    exec setuidgid tester sh -ec "id; cat /proc/self/cgroup; exec /s2"
+    exec setuidgid tester sh /run-test
 '
 test ! -e root
 cat snapshot
