@@ -29,21 +29,41 @@ one executable. No registry, runtime daemon or external service is needed.
   a fixture. Only a start effect launches an image. A duplicate leaves the
   running attempt intact. An exit must match UID, attempt and node even
   when it carries a newer revision. The anchor owns pipes and waitpid.
-  Journal snapshots contain the assignment, PID, stdout records and status
-  (-1 while pending or running, PID 0 before launch). Publication uses
-  fsync, rename and directory fsync. Completed snapshots are hard-linked
-  as exit-PID before root removal. The logs command requires the current
-  UID/attempt. Historical records stay in the private directory.
-* D3 re-execs the same binary for each worker. It reloads the journal,
-  matches the requested key, checks the inherited pidfd against procfs
-  and tests liveness before and after namespace exec. The worker runs
-  /probe again inside the live sandbox as an exec readiness check. The
-  S2 fixture's expected response is ABC and exit 37. A helper inside
-  the mounted root writes the fixture marker u1 on first attachment only.
-  Subsequent workers verify it through /data, including the synthetic
-  replacement UID u2 with its own attempt 1. A local claim directory
-  survives sandbox cleanup. Startup also sweeps an injected incomplete
-  projection and pending write under the exclusive anchor lock.
+  Each launch gets a new generation. The checkpoint records this number,
+  the assignment and input cursor, PID, stdout and status. Pending and live
+  attempts use -1, interrupted attempts use -2 and the S2 exit is 37.
+  A pending launch has PID 0.
+* D3 re-execs the same binary for each worker. Resume requests include
+  UID/attempt@generation. The anchor passes a pidfd for its unreaped child.
+  The worker checks its PID and liveness and uses pidfd setns to join the
+  sandbox. The logs command still takes UID/attempt for the current view.
+  A namespace helper creates the fixture marker u1 only when missing on
+  first attachment. It verifies the marker through /data on each probe,
+  including for the synthetic replacement UID u2 with attempt 1.
+
+## Recovery and probes
+
+The exclusive anchor writes and fsyncs a temporary file, renames it to
+checkpoint, then fsyncs the directory. It publishes journal as a separate
+reader copy. Each exit-GENERATION is a separate synced file installed by
+an exclusive link. Replay accepts an existing archive only if identical.
+A crash between publication steps is recoverable. Startup validates the
+canonical checkpoint, status, log prefix and assignment against the same
+ordered input before sweeping abandoned sandbox paths. Malformed records,
+legacy journals without a checkpoint and conflicting archives fail closed.
+
+Worker loss leaves the live anchor in charge. Anchor death kills the
+namespace init via PR_SET_PDEATHSIG and disconnects the monitor. Restart
+archives an interrupted launch and retries its assignment under a fresh
+generation. A terminal checkpoint advances past its assignment. Recovery
+never signals a saved PID or uses it to re-enter a sandbox.
+
+The worker repeatedly runs /probe and checks ABC, exit 37, projections and
+the mounted marker. Helpers have a two-second alarm. Three consecutive
+successes release the startup gate within a ten-second deadline. After
+each sample the worker waits 50 ms on the anchor pipe and pidfd. It emits
+health transitions on stderr and stops on disconnect, process exit or
+retirement. The readiness stream is local to this fixture.
 
 ## Observed on Linux amd64
 
@@ -54,21 +74,30 @@ root test exited 0. The embedded manifest was
 The runner checked the imported layout byte for byte against the archive.
 
 ```text
-pid=2607438 stdout=A
-worker=2607439 adopted=2607438 exec=ABC/37 marker=verified
-worker=2607439 reaped SIGKILL
-worker=2607442 adopted=2607438 exec=ABC/37 marker=verified
-pid=2607438 stdout=B
-pid=2607438 stdout=C
-pid=2607438 exit=37
+worker=3073513 adopted=3073512 ready=1
+pid=3073512 samples=3
+worker=3073513 reaped SIGKILL
+worker=3073610 adopted=3073512 ready=1
+pid=3073512 samples=3
+pid=3073512 stdout=B
+pid=3073512 stdout=C
+pid=3073512 exit=37
 ```
 
-The results were ok (start u1/1), duplicate (u1/1), ok (start u1/2),
-stale (still u1/2), all with retry none. PID 2607445 ran u1/2 and
-2607449 ran u2/1. All three archives contained ABC and status 37.
-The final current log read returned ABC. Stale log and resume requests
-returned stale. The root and pending file were absent and claim/marker
-still contained u1 before temporary directory removal.
+The golden results were ok, duplicate, ok and stale, all with retry none.
+All three archives contained ABC and status 37. Current logs returned ABC.
+Stale log and resume requests returned stale.
+
+The runner also executes recovery.py in a fresh slot. With the anchor
+stopped via SIGSTOP, worker 3073971 reported ready=1, 0, 1 for PID 3073970
+as the fixture removed and restored resolv.conf. The test killed the
+anchor with SIGKILL and reaped its descendants as a child subreaper.
+Recovery archived generation 1 as interrupted and completed generations
+2 through 4 with the original marker inode. Further checks covered lock
+contention, stale generations, a torn journal, an absent terminal archive,
+idempotent restart, and refusal of malformed and inconsistent checkpoints.
+The PID reuse fixture assigned the test process PID to generations 5 and
+6. Both histories survived and replay completed at generation 9.
 
 Real primitives exercised include clone with user, mount and PID namespaces,
 UID/GID maps, private mount propagation, bind mount, chroot, setns, fork,
@@ -79,9 +108,10 @@ waitpid, flock, fsync, rename, link and unlink. No host mounts were changed.
 
 This is a serialized fixture driver for one trusted workload and one local
 claim. Wire the assignment source, node identity, claim selection, network
-lease and readiness publication at integration. The live anchor must survive
-worker death. Full anchor or machine recovery, PID reuse in the archive,
-log rotation, arbitrary images or exec commands, continuous probe scheduling,
-cgroup limits, network isolation, G0 and arm64 execution remain unverified
-or outside this lane fixture. The S2 packer and assembly support amd64 and
-arm64. The marker writer is the namespace helper, not the S2 assembly.
+lease and readiness publication at integration. Recovery assumes the same
+ordered fixture and a trusted private directory. The test simulated PID
+reuse and exercised actual process deaths. Kernel PID wraparound, power
+loss, legacy format migration, log rotation, arbitrary images or exec
+commands, cgroup limits, network isolation, G0 and arm64 execution remain
+unverified or outside this lane. The S2 packer and assembly support amd64
+and arm64. The namespace helper writes the marker.

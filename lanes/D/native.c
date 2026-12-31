@@ -2,6 +2,9 @@
 #include <err.h>
 #include <errno.h>
 #include <sys/file.h>
+#include <sys/prctl.h>
+#include <poll.h>
+#include <stdint.h>
 #include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -77,13 +80,24 @@ void bkd_collect(void) {
     discard("root", AT_REMOVEDIR);
 }
 
-void bkd_init(void) {
+int bkd_init(void) {
     int lock = open(".", O_DIRECTORY | O_CLOEXEC);
     CHECK(lock);
     CHECK(flock(lock, LOCK_EX | LOCK_NB));
     discard("pending", 0);
+    struct stat st;
+    if (lstat("checkpoint", &st) == 0) {
+        REQUIRE(S_ISREG(st.st_mode));
+        return 1;
+    }
+    REQUIRE(errno == ENOENT);
+    // Never silently reset a slot containing a legacy or orphan journal.
+    REQUIRE(lstat("journal", &st) < 0 && errno == ENOENT);
+    return 0;
+}
+
+void bkd_setup(void) {
     bkd_collect();
-    alarm(30);
     save(DIGEST, image, sizeof image, 0400);
     if (mkdir("claim", 0700) < 0 && errno != EEXIST) err(1, "claim");
     int claim = open("claim", O_DIRECTORY | O_NOFOLLOW);
@@ -92,6 +106,9 @@ void bkd_init(void) {
 }
 
 void bkd_commit(const char *record, size_t n) {
+    // The first rename is the commit point. The second copy is a
+    // replaceable view for readers, including re-executed workers.
+    save("checkpoint", record, n, 0600);
     save("journal", record, n, 0600);
 }
 
@@ -124,6 +141,7 @@ static void run_image(int in, int out) {
 static int launch(void *unused) {
     close(input[1]);
     close(output[0]);
+    CHECK(prctl(PR_SET_PDEATHSIG, SIGKILL));
     receive_byte(input[0]);
     REQUIRE(getuid() == 0 && getpid() == 1);
     CHECK(mount(NULL, "/", NULL, MS_REC | MS_PRIVATE, NULL));
@@ -180,10 +198,32 @@ int bkd_finish(void) {
     return status;
 }
 
-void bkd_archive(void) {
+void bkd_archive(uint64_t generation) {
     char name[64];
-    snprintf(name, sizeof name, "exit-%d", probe);
-    CHECK(link("journal", name));
+    snprintf(name, sizeof name, "exit-%llu", (unsigned long long)generation);
+    // Keep history independent of both mutable paths. Never overwrite an
+    // existing generation even if the recovered cursor is inconsistent.
+    int source = open("checkpoint", O_RDONLY | O_NOFOLLOW);
+    CHECK(source);
+    char record[4096];
+    ssize_t count = read(source, record, sizeof record);
+    REQUIRE(count > 0 && count < sizeof record);
+    close(source);
+    int tmp = open("pending", O_WRONLY | O_CREAT | O_EXCL, 0600);
+    CHECK(tmp);
+    REQUIRE(write(tmp, record, count) == count);
+    CHECK(fsync(tmp));
+    CHECK(close(tmp));
+    if (link("pending", name) < 0) {
+        // Recovery can repeat the archive step after its directory sync.
+        REQUIRE(errno == EEXIST);
+        int a = open(name, O_RDONLY | O_NOFOLLOW);
+        CHECK(a);
+        char old[sizeof record];
+        REQUIRE(read(a, old, sizeof old) == count && !memcmp(old, record, count));
+        close(a);
+    }
+    CHECK(unlink("pending"));
     int fd = open(".", O_DIRECTORY);
     CHECK(fd);
     CHECK(fsync(fd));
@@ -192,7 +232,9 @@ void bkd_archive(void) {
 
 // Only the anchor hands out descriptors. A worker never looks up a
 // process from the journal's numeric PID alone.
-enum { LIVE = 100, READY, GATE };
+enum { LIVE = 100, READY, STOP };
+static pid_t monitor;
+static int stop_fd;
 
 static int target(int pid, const char *suffix) {
     char path[80];
@@ -214,18 +256,18 @@ static void verify(const char *path, const char *expected, size_t n) {
 // Enter namespaces in a single-threaded helper. PID membership takes
 // effect on fork. Execute the image entrypoint again as a readiness probe.
 static void enter(int pid, const char *uid, size_t len, const char *marker, size_t size, int create) {
-    int user = target(pid, "ns/user"), mnt = target(pid, "ns/mnt");
-    int ns = target(pid, "ns/pid"), root = target(pid, "root");
-    CHECK(setns(user, CLONE_NEWUSER));
-    CHECK(setns(mnt, CLONE_NEWNS));
-    CHECK(setns(ns, CLONE_NEWPID));
+    int root = target(pid, "root");
+    // The anchor retains the unreaped child. Join through its pidfd,
+    // never through a fresh namespace lookup by numeric PID.
+    CHECK(setns(LIVE, CLONE_NEWUSER | CLONE_NEWNS | CLONE_NEWPID));
     CHECK(fchdir(root));
     CHECK(chroot("."));
     CHECK(chdir("/"));
     verify("/uid", uid, len);
     verify("/resolv.conf", "nameserver 127.0.0.1\n", 21);
-    if (create) {
+    if (create && access("/data/marker", F_OK) < 0 && errno == ENOENT) {
         CHECK(chdir("/data"));
+        discard("pending", 0);
         save("marker", marker, size, 0600);
         CHECK(chdir("/"));
     }
@@ -236,6 +278,7 @@ static void enter(int pid, const char *uid, size_t len, const char *marker, size
     pid_t child = fork();
     CHECK(child);
     if (!child) {
+        CHECK(prctl(PR_SET_PDEATHSIG, SIGKILL));
         REQUIRE(getpid() > 1);
         run_image(in[0], out[1]);
     }
@@ -261,18 +304,50 @@ void bkd_adopt(int pid, const char *uid, size_t len, const char *marker, size_t 
     snprintf(match, sizeof match, "\nPid:\t%d\n", pid);
     REQUIRE(strstr(info, match));
     CHECK(syscall(SYS_pidfd_send_signal, LIVE, 0, NULL, 0));
-    pid_t helper = fork();
-    CHECK(helper);
-    if (!helper) enter(pid, uid, len, marker, size, create);
-    REQUIRE(reap(helper) == 0);
-    CHECK(syscall(SYS_pidfd_send_signal, LIVE, 0, NULL, 0));
-    fprintf(stderr, "worker=%d adopted=%d exec=ABC/37 marker=verified\n", getpid(), pid);
-    send_byte(READY);
-    if (create) for (;;) pause();
-    send_byte(GATE);
+    struct pollfd watch[] = {{STOP, POLLIN, 0}, {LIVE, POLLIN, 0}};
+    int last = -1, samples = 0;
+    for (;;) {
+        pid_t helper = fork();
+        CHECK(helper);
+        if (!helper) {
+            alarm(2);
+            enter(pid, uid, len, marker, size, create);
+        }
+        int status;
+        REQUIRE(waitpid(helper, &status, 0) == helper);
+        int healthy = WIFEXITED(status) && WEXITSTATUS(status) == 0;
+        CHECK(poll(watch, 2, 0));
+        if (watch[0].revents || watch[1].revents) return;
+        if (healthy != last) {
+            fprintf(stderr, "worker=%d adopted=%d ready=%d\n", getpid(), pid, healthy);
+            last = healthy;
+        }
+        if (healthy) create = 0;
+        if (samples < 3) {
+            samples = healthy ? samples + 1 : 0;
+            if (samples == 3) {
+                fprintf(stderr, "pid=%d samples=3\n", pid);
+                send_byte(READY);
+                close(READY);
+            }
+        }
+        // Wait between completed probes, with immediate cancellation on
+        // anchor disconnect or pidfd exit. Never overlap namespace helpers.
+        CHECK(poll(watch, 2, 50));
+        if (watch[0].revents || watch[1].revents) return;
+    }
+}
+
+void bkd_stop(void) {
+    close(stop_fd);
+    REQUIRE(reap(monitor) == 0);
+    monitor = 0;
 }
 
 void bkd_worker(const char *id, size_t len, int interrupt) {
+    REQUIRE(!monitor);
+    int stop[2];
+    CHECK(pipe2(stop, O_CLOEXEC));
     char request[256];
     REQUIRE(len < sizeof request && !memchr(id, 0, len));
     memcpy(request, id, len);
@@ -284,11 +359,14 @@ void bkd_worker(const char *id, size_t len, int interrupt) {
     if (!worker) {
         CHECK(dup2(live, LIVE));
         CHECK(dup2(ready[1], READY));
-        CHECK(dup2(input[1], GATE));
+        CHECK(dup2(stop[0], STOP));
         execl("/proc/self/exe", "worker", interrupt ? "first" : "resume", request, NULL);
         _exit(127);
     }
+    close(stop[0]);
     close(ready[1]);
+    struct pollfd startup = {ready[0], POLLIN, 0};
+    REQUIRE(poll(&startup, 1, 10000) == 1);
     receive_byte(ready[0]);
     close(ready[0]);
     if (interrupt) {
@@ -297,7 +375,12 @@ void bkd_worker(const char *id, size_t len, int interrupt) {
         REQUIRE(waitpid(worker, &status, 0) == worker && WIFSIGNALED(status) &&
                 WTERMSIG(status) == SIGKILL);
         fprintf(stderr, "worker=%d reaped SIGKILL\n", worker);
-    } else REQUIRE(reap(worker) == 0);
+        close(stop[1]);
+    } else {
+        monitor = worker;
+        stop_fd = stop[1];
+        send_byte(input[1]);
+    }
     int status;
     REQUIRE(waitpid(probe, &status, WNOHANG) == 0);
 }
