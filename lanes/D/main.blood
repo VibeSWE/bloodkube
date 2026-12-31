@@ -8,7 +8,7 @@ extern service Linux {
     fn commit(data: [u8]) = "bkd_commit"
     fn start() -> i32 = "bkd_start"
     fn record() -> u8 = "bkd_record"
-    fn worker(id: [u8], interrupt: i32) = "bkd_worker"
+    fn worker(id: [u8], mode: i32) = "bkd_worker"
     fn adopt(pid: i32, uid: [u8], marker: [u8], create: i32) = "bkd_adopt"
     fn release() = "bkd_release"
     fn archive(generation: u64) = "bkd_archive"
@@ -75,19 +75,30 @@ fn valid_state(state: Journal) -> bool {
     state.pid > 0 && (state.logs == "A" || state.logs == "AB")
 }
 
+fn recover(saved: Journal, raw: str) needs { Linux } {
+    if saved.status == -1 {
+        checkpoint(saved.generation, saved.cursor, saved.active, saved.pid, saved.logs, -2)
+    } else {
+        Linux.commit(raw)
+    }
+    Linux.archive(saved.generation)
+}
+
 fn read_state() -> Journal needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
     std.json.decode<Journal>(std.sys.Fs.read_text("journal")?)?
 }
 
-fn launch(generation: u64, cursor: u64, a: S3AttemptV0, interrupt: i32) -> i32 needs { Linux } fails { std.Malformed } {
+// Mode 0 resumes the shared S2 claim, 1 injects worker death, and 2
+// initializes the managed Pod's private claim on first use.
+fn launch(generation: u64, cursor: u64, a: S3AttemptV0, mode: i32) -> i32 needs { Linux } fails { std.Malformed } {
     checkpoint(generation, cursor, a, 0, "", -1)
     Linux.prepare(a.uid)
     let pid = Linux.start()
     let logs = std.bytes.Bytes.new()
     logs.push_byte(Linux.record())
     checkpoint(generation, cursor, a, pid, logs.to_str()?, -1)
-    if interrupt == 1 { Linux.worker("${key(a)}@$generation", 1) }
-    Linux.worker("${key(a)}@$generation", 0)
+    if mode == 1 { Linux.worker("${key(a)}@$generation", 1) }
+    Linux.worker("${key(a)}@$generation", if mode == 2 { 2 } else { 0 })
     logs.push_byte(Linux.record())
     checkpoint(generation, cursor, a, pid, logs.to_str()?, -1)
     pid
@@ -109,8 +120,16 @@ fn retire(a: S3AttemptV0, pid: i32) needs { Linux, std.sys.Fs } fails { std.Malf
 }
 
 pub fn main() fails { std.sys.IoError, std.Malformed, std.json.Bad } {
-    provide { std.sys.Host, Linux } {
+    provide { std.sys.Host, Linux, Manager } {
         let args = std.os.args()
+        if args.len() == 1 && args[0] == "manage" {
+            manage()?
+            return
+        }
+        if args.len() == 2 && args[0] == "pod" {
+            pod(args[1])?
+            return
+        }
         if args.len() > 0 {
             assert args.len() == 2
             let state = read_state()?
@@ -124,9 +143,10 @@ pub fn main() fails { std.sys.IoError, std.Malformed, std.json.Bad } {
                 std.sys.Stdio.write_out(state.logs)?
                 return
             }
-            assert args[0] == "first" || args[0] == "resume"
+            assert args[0] == "first" || args[0] == "create" || args[0] == "resume"
             assert state.status == -1 && state.pid > 0 && state.logs == "A"
-            Linux.adopt(state.pid, state.active.uid, "u1", if args[0] == "first" { 1 } else { 0 })
+            let marker = if args[0] == "create" { state.active.uid.clone() } else { "u1" }
+            Linux.adopt(state.pid, state.active.uid, marker, if args[0] == "resume" { 0 } else { 1 })
             return
         }
         let existing = Linux.init()
@@ -148,12 +168,7 @@ pub fn main() fails { std.sys.IoError, std.Malformed, std.json.Bad } {
             begin = saved.cursor
             // No live anchor owns this directory. A PID on disk alone is
             // never authority to enter namespaces or signal a process.
-            if saved.status == -1 {
-                checkpoint(generation, begin, saved.active, saved.pid, saved.logs, -2)
-            } else {
-                Linux.commit(raw)
-            }
-            Linux.archive(generation)
+            recover(saved, raw)
             if saved.status >= 0 {
                 active = saved.active.clone()
                 begin = begin + 1

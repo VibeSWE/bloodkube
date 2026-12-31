@@ -1,0 +1,125 @@
+namespace bkd
+
+extern service Manager {
+    fn init() = "bkd_manager"
+    fn verify(uid: [u8]) = "bkd_verify_slot"
+    fn slot(uid: [u8], pids: u64, memory: u64, cpu: u64) = "bkd_slot"
+    fn next() -> i32 = "bkd_next"
+    fn route(index: u64, event: [u8]) -> i32 = "bkd_route"
+    fn shutdown() -> i32 = "bkd_shutdown"
+}
+
+@derive(std.Json)
+struct Budget { uid: str, pids: u64, memoryMiB: u64, cpuMillis: u64 }
+
+fn valid_budget(b: Budget) -> bool {
+    if b.uid.is_empty() || b.uid.len() > 63 { return false }
+    for i in 0..b.uid.len() {
+        let c = b.uid.byte(i)
+        if c != 45 && !(c >= 97 && c <= 122) && !(c >= 48 && c <= 57) { return false }
+    }
+    b.pids >= 5 && b.pids <= 65536 && b.memoryMiB >= 16 && b.memoryMiB <= 1048576 && b.cpuMillis >= 10 && b.cpuMillis <= 1000000
+}
+
+test "pod budgets reject unsafe names and invalid limits" {
+    let b = Budget { uid: "alpha-2", pids: 16, memoryMiB: 64, cpuMillis: 250 }
+    assert valid_budget(b)
+    b.uid = "../alpha"
+    assert !valid_budget(b)
+    b.uid = "beta"
+    b.cpuMillis = 0
+    assert !valid_budget(b)
+    b.cpuMillis = 500
+    b.pids = 1
+    assert !valid_budget(b)
+}
+
+fn request() -> str needs { Manager } fails { std.Malformed } {
+    let line = std.bytes.Bytes.new()
+    loop {
+        let c = Manager.next()
+        if c < 0 {
+            assert line.len() == 0
+            break
+        }
+        if c == 10 { break }
+        assert line.len() < 4096
+        line.push_byte(c.to_u8())
+    }
+    line.to_str()?
+}
+
+fn respond(result: S3ResultV0) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out("${std.json.encode(result)}\n")?
+}
+
+fn manage() needs { Manager, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    let budgets = std.json.decode<Vec<Budget>>(std.sys.Fs.read_text("pods.json")?)?
+    assert budgets.len() > 0 && budgets.len() <= 64
+    for i in 0..budgets.len() {
+        assert valid_budget(budgets[i])
+        for j in 0..i { assert budgets[i].uid != budgets[j].uid }
+    }
+    Manager.init()
+    for b in budgets { Manager.slot(b.uid, b.pids, b.memoryMiB, b.cpuMillis) }
+    loop {
+        let line = request()?
+        if line.is_empty() { break }
+        let event = std.json.decode<S3AttemptV0>(line)?
+        let code = "unknownPod"
+        for i in 0..budgets.len() {
+            if budgets[i].uid == event.uid {
+                code = if Manager.route(i, "$line\n") == 1 { "" } else { "unavailable" }
+                break
+            }
+        }
+        if !code.is_empty() {
+            respond(S3ResultV0 { code: code, value: key(event), effect: "", retry: "none" })?
+        }
+    }
+    assert Manager.shutdown() == 1
+}
+
+fn pod(uid: str) needs { Manager, Linux, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    Manager.verify(uid)
+    let active = initial()
+    let generation: u64 = 0
+    let pid: i32 = 0
+    let interrupted = false
+    if Linux.init() == 1 {
+        let raw = std.sys.Fs.read_text("checkpoint")?
+        let saved = std.json.decode<Journal>(raw)?
+        assert std.json.encode(saved) == raw && valid_state(saved)
+        assert saved.active.uid == uid && saved.active.node == "n1" && saved.active.op == "assign"
+        generation = saved.generation
+        active = saved.active.clone()
+        interrupted = saved.status < 0
+        assert generation > 0
+        recover(saved, raw)
+    }
+    Linux.setup()
+    loop {
+        let line = request()?
+        if line.is_empty() { break }
+        let event = std.json.decode<S3AttemptV0>(line)?
+        assert event.uid == uid
+        let result = decide(active, event)
+        if interrupted && result.code == "duplicate" { result = decide(initial(), event) }
+        if !result.effect.is_empty() {
+            if pid > 0 { retire(active, pid)? }
+            generation = generation + 1
+            active = event.clone()
+            pid = launch(generation, event.revision, active, 2)?
+            interrupted = false
+        } else if result.code == "ok" && event.op == "exit" {
+            if pid > 0 {
+                retire(active, pid)?
+                pid = 0
+            } else {
+                result.code = "stale"
+            }
+        }
+        respond(result)?
+    }
+    if pid > 0 { retire(active, pid)? }
+}

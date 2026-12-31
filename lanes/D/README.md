@@ -1,7 +1,9 @@
 # D · Worker and volumes
 
 From the repository root, run as an unprivileged Linux user with Blood,
-a C compiler, Python 3, procfs and user namespaces enabled.
+a C compiler, Python 3, procfs and user namespaces enabled. The multi-Pod
+test also requires a user systemd manager with delegated cgroup v2 cpu,
+memory and pids controllers. Missing delegation fails the test.
 
 ```sh
 lanes/D/run.sh
@@ -16,6 +18,70 @@ runner copies S2 pack.py and probe.S unchanged and stages the shared Blood
 DTOs with a namespace substitution. Python is used at build and test time.
 The offline build embeds the entire architecture-specific OCI archive in
 one executable. No registry, runtime daemon or external service is needed.
+
+## Managed Pods
+
+The single binary has a managed mode separate from the original S3 replay.
+Use a private state directory with a pods.json array like this one.
+
+```json
+[
+  {"uid":"alpha","pids":24,"memoryMiB":96,"cpuMillis":250},
+  {"uid":"beta","pids":32,"memoryMiB":128,"cpuMillis":500}
+]
+```
+
+With the built binary in that directory, run the manager in a fresh
+delegated user scope. The integration test in multi.py runs this sequence
+automatically from the temporary build.
+
+```sh
+systemd-run --user --scope --quiet --unit="bkd-$(cat /proc/sys/kernel/random/uuid)" \
+  -p Delegate=yes ./worker manage
+```
+
+Send one S3 v0 assignment or exit per line on stdin. Keep the stream open
+to keep Pods running. For example, the last event here stops only alpha.
+
+```jsonl
+{"op":"assign","uid":"alpha","attempt":1,"node":"n1","revision":1}
+{"op":"assign","uid":"beta","attempt":1,"node":"n1","revision":2}
+{"op":"exit","uid":"alpha","attempt":1,"node":"n1","revision":3}
+```
+
+The manager routes requests in order and returns one JSON result per
+line. Pod lifetimes and probes overlap. An unknown UID returns unknownPod.
+A disconnected anchor returns unavailable. These two transport results
+are local extensions. EOF retires active attempts, reaps anchors and
+removes the Pod cgroups. Each pod-UID directory retains its own claim,
+checkpoint and history. Read current logs from that directory with
+`../worker logs UID/ATTEMPT`. A terminal attempt stays terminal on replay.
+Send a higher attempt to start again. A matching assignment after an
+interrupted checkpoint retries with a new generation.
+
+Budgets are fixed at startup for 1–64 distinct UIDs of 1–63 lowercase
+ASCII letters, digits or hyphens. The manager moves itself under manager/
+before enabling subtree controllers. It creates one sibling leaf per UID,
+writes and reads back pids.max, memory.max and cpu.max, and enables
+memory.oom.group. CPU uses millicores and a 100 ms period. The anchor
+enters its leaf before executing the Blood runtime. Budgets include the
+anchor, namespace init, worker, probe helpers and exec children. Reserve
+headroom for those processes. The manager refuses to start outside a
+bkd-*.scope and has no unbudgeted fallback. The original no-argument
+fixture remains independent of cgroup delegation.
+
+## Managed test evidence
+
+On Linux amd64, alpha PID 3166215 and beta PID 3166268 ran concurrently
+in distinct leaves with the limits above. Alpha replacement PID 3166660
+retained its leaf and rejected a late exit for attempt 1. Beta kept its
+original PID and journal through alpha retirement. Restart replay rejected
+a duplicate launch and beta attempt 2 ran as PID 3166770. Both leaves
+were removed on shutdown. The third idle test slot had 64 MiB, 100
+millicores and 12 tasks. A bounded CPU workload recorded 13 throttled
+periods. A fork at 12 tasks returned EAGAIN and incremented pids.events.
+Memory enforcement was verified by membership and memory.max readback.
+The test did not induce OOM. Unscoped manager and slot invocations failed.
 
 ## Integration handoff
 
@@ -67,7 +133,7 @@ retirement. The readiness stream is local to this fixture.
 
 ## Observed on Linux amd64
 
-Blood 0.0.28 passed lane check and 2/2 uncached tests. The offline build
+Blood 0.0.28 passed lane check and 3/3 uncached tests. The offline build
 warned about Clang 23.1.3 loop vectorization. Root check and uncached
 root test exited 0. The embedded manifest was
 `sha256:2513ce76e19eb4721563a8e2d6704af05a4e5e2868e9417f50833dce99818fce`.
@@ -106,12 +172,14 @@ waitpid, flock, fsync, rename, link and unlink. No host mounts were changed.
 
 ## Limits
 
-This is a serialized fixture driver for one trusted workload and one local
-claim. Wire the assignment source, node identity, claim selection, network
+Each slot runs the trusted S2 workload and one local claim. The manager
+serializes event handling, so a slow startup delays subsequent commands.
+It does not dynamically resize budgets or automatically respawn a failed
+anchor. Wire the assignment source, node identity, claim selection, network
 lease and readiness publication at integration. Recovery assumes the same
 ordered fixture and a trusted private directory. The test simulated PID
 reuse and exercised actual process deaths. Kernel PID wraparound, power
 loss, legacy format migration, log rotation, arbitrary images or exec
-commands, cgroup limits, network isolation, G0 and arm64 execution remain
+commands, network isolation, G0 and arm64 execution remain
 unverified or outside this lane. The S2 packer and assembly support amd64
 and arm64. The namespace helper writes the marker.

@@ -344,7 +344,7 @@ void bkd_stop(void) {
     monitor = 0;
 }
 
-void bkd_worker(const char *id, size_t len, int interrupt) {
+void bkd_worker(const char *id, size_t len, int mode) {
     REQUIRE(!monitor);
     int stop[2];
     CHECK(pipe2(stop, O_CLOEXEC));
@@ -360,7 +360,7 @@ void bkd_worker(const char *id, size_t len, int interrupt) {
         CHECK(dup2(live, LIVE));
         CHECK(dup2(ready[1], READY));
         CHECK(dup2(stop[0], STOP));
-        execl("/proc/self/exe", "worker", interrupt ? "first" : "resume", request, NULL);
+        execl("/proc/self/exe", "worker", mode == 1 ? "first" : mode == 2 ? "create" : "resume", request, NULL);
         _exit(127);
     }
     close(stop[0]);
@@ -369,7 +369,7 @@ void bkd_worker(const char *id, size_t len, int interrupt) {
     REQUIRE(poll(&startup, 1, 10000) == 1);
     receive_byte(ready[0]);
     close(ready[0]);
-    if (interrupt) {
+    if (mode == 1) {
         CHECK(kill(worker, SIGKILL));
         int status;
         REQUIRE(waitpid(worker, &status, 0) == worker && WIFSIGNALED(status) &&
