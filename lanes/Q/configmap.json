@@ -1,0 +1,7 @@
+{
+  "source": "S4 conditional ConfigMap comparison, local 1.37.3 contract fixture",
+  "path": "/api/v1/namespaces/default/configmaps/q-counter",
+  "initial": {"lastOp": "A", "value": "1"},
+  "update": {"lastOp": "B", "value": "2"},
+  "reference": [["POST", 201], ["PUT", 200], ["PUT", 409], ["GET", 200]]
+}
