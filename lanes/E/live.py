@@ -177,17 +177,30 @@ def services(server, client):
     ask(client, 'dns', False, [])
     change('endpoint', dict(events[0], revision=4))
     ask(client, 'dns', True, [POD])
+    assert lease(server, 'u1', code='duplicate', attempt=3) == POD
+    ask(client, 'dns', False, [POD])
+    lease(server, 'u1', 'delete', attempt=3)
+    ask(client, 'dns', True, [])
+    assert lease(server, 'u1', attempt=4) == POD
+    ask(client, 'dns', False, [])
+    change('endpoint', dict(events[0], revision=4), 'stale')
+    ask(client, 'dns', True, [])
+    change('endpoint', dict(events[0], revision=5))
+    ask(client, 'dns', False, [POD])
+    print('E2 replacement at same IP waits for fresh readiness')
     change('service', dict(svc, deleted=True, revision=3))
     change('service', svc, 'stale')
     ask(client, 'dns', False, [], 'svc.ns.svc.cluster.local', 3)
     ask(client, 'tcp', VIP, 8081, False)
+    change('endpoint', dict(events[0], revision=6))
     change('service', dict(svc, revision=4))
     ask(client, 'tcp', VIP, 8081, False)
-    change('endpoint', dict(events[0], revision=4), 'stale')
+    change('endpoint', dict(events[0], revision=6), 'stale')
     ask(client, 'tcp', VIP, 8081, False)
-    change('endpoint', dict(events[0], revision=5))
+    change('endpoint', dict(events[0], revision=7))
     ask(client, 'tcp', VIP, 8081)
     print('E3 UDP/TCP DNS, readiness, deletion, replay and Service recreation OK')
+    return 4
 
 
 def run(argv, exercise=services):
@@ -240,9 +253,9 @@ def run(argv, exercise=services):
     ask(client, 'denied')
     ask(client, 'tcp', POD, 8080)
     print('E1 Pod IP echo and E2 denied TCP/8082, route restrictions OK')
-    exercise(server, client)
+    server_attempt = exercise(server, client) or 3
     for child, uid in [(server, 'u1'), (client, 'u2')]:
-        attempt = 3 if uid == 'u1' else 1
+        attempt = server_attempt if uid == 'u1' else 1
         lease(child, uid, 'delete', attempt=attempt)
         lease(child, uid, 'delete', 'duplicate', attempt)
         ask(child, 'clean')

@@ -18,7 +18,7 @@ fn owned(pool: Pool, uid: str) -> i32 {
     0
 }
 
-fn bind_request(mut pool: Pool, b: Bind) -> Reply needs { Linux } {
+fn bind_request(mut pool: Pool, mut p: Projection, b: Bind) -> Reply needs { Linux } {
     let next = pool.clone()
     let r = apply(mut next, b.request)
     if r.code != "ok" { return r }
@@ -31,6 +31,14 @@ fn bind_request(mut pool: Pool, b: Bind) -> Reply needs { Linux } {
         if add != 0 { assert Linux.link(add, 0) == 0 }
         return reply("linkError", "", "")
     }
+    // A retained row includes released attempts. Also discard updates
+    // delivered in the gap before the next attempt acquired its address.
+    for old in pool.rows {
+        if old.uid == b.request.uid {
+            withdraw_uid(mut p, old.uid)
+            break
+        }
+    }
     pool = move next
     r
 }
@@ -42,7 +50,7 @@ fn port(s: Service) -> u16 {
 
 fn command(mut pool: Pool, mut p: Projection, line: str) -> Reply needs { Linux } fails { std.json.Bad } {
     if line.starts_with("lease ") {
-        return bind_request(mut pool, std.json.decode<Bind>(line[6..line.len()])?)
+        return bind_request(mut pool, mut p, std.json.decode<Bind>(line[6..line.len()])?)
     }
     if line.starts_with("endpoint ") {
         return endpoint(mut p, std.json.decode<Endpoint>(line[9..line.len()])?)

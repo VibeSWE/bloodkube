@@ -28,10 +28,11 @@ expected = json.loads(Path('golden.json').read_text())['results']
 # A fresh Pod starts at attempt one. A delayed assignment for the old Pod
 # and a duplicated final exit must not start or retire another sandbox.
 replacement = dict(op='assign', uid='u2', attempt=1, node='n1', revision=4)
-done = dict(replacement, op='exit', revision=5)
-events.extend([replacement, events[2], done, done])
+redelivery = dict(events[2], revision=5)
+done = dict(replacement, op='exit', revision=6)
+events.extend([replacement, events[2], redelivery, done, done])
 expected += [dict(code=code, effect=effect, value='u2/1', retry='none')
-             for code, effect in [('ok', 'start u2/1'), ('stale', ''), ('ok', ''), ('ok', '')]]
+             for code, effect in [('ok', 'start u2/1'), ('stale', ''), ('stale', ''), ('ok', ''), ('ok', '')]]
 state = Path('runtime-state')
 state.mkdir(mode=0o700)
 (state/'input.json').write_text(json.dumps(events))

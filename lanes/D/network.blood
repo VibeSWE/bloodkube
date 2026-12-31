@@ -21,12 +21,15 @@ fn configure_service() needs { Linux } fails { std.Malformed, std.json.Bad } {
     assert result.code == "ok"
 }
 
-fn lease(a: S3AttemptV0, pid: i32, op: str, expected: str) needs { Linux } fails { std.Malformed, std.json.Bad } {
+pub enum LeaseFailure { Rejected }
+
+fn lease(a: S3AttemptV0, pid: i32, op: str, expected: str) needs { Linux } fails { LeaseFailure, std.Malformed, std.json.Bad } {
     let q = S3LeaseV0 { op: op.clone(), uid: a.uid.clone(), attempt: a.attempt, sandbox: key(a) }
     let b = Binding { request: q, pid }
     let result = request("lease ${std.json.encode(b)}")?
-    assert result.code == expected
-    if op == "add" { assert result.value == "10.0.0.1" }
+    if result.code != expected || (op == "add" && result.value != "10.0.0.1") {
+        fail LeaseFailure.Rejected
+    }
 }
 
 fn publish(a: S3AttemptV0, state: str) needs { Linux } fails { std.Malformed, std.json.Bad } {

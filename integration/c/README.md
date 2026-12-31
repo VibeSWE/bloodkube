@@ -1,6 +1,6 @@
 # I1 · API-driven reconciliation
 
-C at `5a9cb2f` joins the A/B/D/E/F baseline at `d9b82d9`. One BloodKube executable serves the API, schedules the workload, supervises its processes and programs the node network. See the [ARM64 run](evidence/arm64.log) and [AMD64 run](evidence/amd64.log) for the binary hashes and observed identities.
+C at `5a9cb2f` joins the A/B/D/E/F baseline at `d9b82d9` and includes the D/E lease and readiness fixes from `1796951`. One BloodKube executable serves the API, schedules the workload, supervises its processes and programs the node network. See the [ARM64 run](evidence/arm64.log) and [AMD64 run](evidence/amd64.log) for the binary hashes and observed identities.
 
 ## Reproduce
 
@@ -17,6 +17,8 @@ lanes/F/run.sh
 lanes/D/run.sh
 # With the pinned Go modules already in the local cache
 lanes/B/run
+lanes/E/run portable
+lanes/E/run
 ```
 
 The test provisions temporary certificates in an isolated network. It applies the combined n1 role and invokes `bloodkube start --controllers`. This explicit profile needs a fresh API store on first use. It rejects recorded assignments and persists a mode marker, so plain `start` cannot accidentally serve the same store with the controllers off. The existing API-only and recorded sandbox tests continue to use plain `start`.

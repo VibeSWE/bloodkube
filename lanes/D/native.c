@@ -135,7 +135,8 @@ static int launch(void *unused) {
     (void)unused;
     close(input[1]);
     close(output[0]);
-    receive_byte(input[0]);
+    char gate;
+    if (read(input[0], &gate, 1) != 1 || gate != 'g') return 1;
     REQUIRE(getuid() == 0 && getpid() == 1);
     CHECK(mount(NULL, "/", NULL, MS_REC | MS_PRIVATE, NULL));
     CHECK(mount("claim", "root/data", NULL, MS_BIND, NULL));
@@ -174,6 +175,15 @@ int bkd_start(void) {
     live = syscall(SYS_pidfd_open, probe, 0);
     CHECK(live);
     return probe;
+}
+
+// A rejected lease must never release the child through the start gate.
+void bkd_cancel(void) {
+    close(input[1]);
+    close(output[0]);
+    close(live);
+    while (waitpid(probe, NULL, 0) < 0 && errno == EINTR) {}
+    bkd_collect();
 }
 
 void bkd_go(void) { send_byte(input[1]); }
