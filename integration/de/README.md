@@ -26,6 +26,6 @@ For the focused test use `integration/de/run`. For the storage fault matrix and 
 
 ## Gate status
 
-This covers the D/E portion of [I3](../../WORKSTREAMS.md) with a surviving anchor, a recorded assignment stream, one local claim, one disposable node and a fixed Service. The [I3 run](../f/README.md) adds F supervision. B and C will supply live resource changes. Anchor loss, reboot, a general image importer, cgroup enforcement in this combined path and G1 remain open. Run only in the private temporary directories created by the harness. The runtime owns and sweeps known paths in its working directory.
+This covers the D/E portion of [I3](../../WORKSTREAMS.md) with a surviving anchor, a recorded assignment stream, one local claim, one disposable node and a fixed Service. The [I3 run](../f/README.md) adds F supervision. B and C will supply live resource changes. Anchor loss, a general image importer and cgroup enforcement in this combined path remain open. The [G1 runs](../g1/README.md) separately cover installation and reboot. Run only in the private temporary directories created by the harness. The runtime owns and sweeps known paths in its working directory.
 
 The linker warns about static glibc name service dependencies in the embedded test workload. Both target builds resolved the name inside a minimal chroot with no shared libraries installed there. Other libc versions and resolver configurations require separate qualification. The outer Blood host still needs the system loader and glibc.

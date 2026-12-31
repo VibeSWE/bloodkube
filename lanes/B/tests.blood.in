@@ -136,3 +136,20 @@ test "fixture list and resume isolate namespaces and retain the compaction bound
     list.cursor = "bogus"
     assert serve(mut db, "admin", list).code == 400
 }
+
+test "controller dependencies reject invalid or unowned writes without changing the revision" {
+    let db = fixture()
+    let config = request("POST", "/api/v1/namespaces/ns/configmaps",
+        "{\"metadata\":{\"name\":\"settings\"},\"data\":{\"message\":\"bad value\"}}")
+    config.controlled = true
+    assert serve(mut db, "admin", config).code == 422
+    config.body = "{\"metadata\":{\"name\":\"settings\"},\"data\":{\"message\":\"ok-2\"}}"
+    assert serve(mut db, "system:node:n1", config).code == 403
+    assert serve(mut db, "admin", config).code == 201
+    assert latest(db, "ConfigMap", "ns", "settings").config == "ok-2"
+    let claim = request("POST", "/api/v1/namespaces/ns/persistentvolumeclaims",
+        "{\"metadata\":{\"name\":\"data\"},\"spec\":{\"storageClassName\":\"remote\",\"accessModes\":[\"ReadWriteOnce\"],\"resources\":{\"requests\":{\"storage\":\"1Mi\"}}}}")
+    claim.controlled = true
+    assert serve(mut db, "admin", claim).code == 422
+    assert db.revision == 1
+}

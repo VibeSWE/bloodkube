@@ -1,6 +1,6 @@
 # BloodKube feasibility investigations
 
-A single Blood executable per target should bootstrap a Kubernetes cluster with an integrated runtime, network, DNS, identity and storage. The first milestone is an offline Linux install on amd64 and arm64. This repository begins with the feasibility work only.
+A single Blood executable per target should bootstrap a Kubernetes cluster with an integrated runtime, network, DNS, identity and storage. The first milestone is an offline Linux install on amd64 and arm64. The integrated candidate now runs the packaged workload in offline KVM guests on both architectures.
 
 [Investigation briefs and handoffs](FEASIBILITY.md) describe the four independent experiments. The first three use this checkout. The replay investigation uses the Blood DST source tree. Each investigation returns its own reproducible evidence. Combining results into one candidate and signing off G0 are separate steps.
 
@@ -19,3 +19,5 @@ The [durable API](integration/b/README.md) connects B to A’s WAL and F’s mTL
 [API-driven reconciliation](integration/c/README.md) adds C to the same binary. Run `integration/run c` to deploy the packaged workload from an empty node, exercise service discovery and replace the Pod with its volume intact. Run `integration/run` for all five integration suites with one build.
 
 [Q verification](integration/q/README.md) runs the native fault corpus and all five suites against one candidate. Use `integration/run q --report /tmp/bloodkube-q.json` to preserve a machine-readable report. The native runs and the clean-guest G1 gate are tracked separately.
+
+[G1 offline boot and client qualification](integration/g1/README.md) passed on ARM64 and AMD64. Each installation ran the packaged workload twice, first through stock kubectl on an isolated link and then through the installed binary's embedded CLI without a NIC. Guest network traces cover installation and both lifecycles.

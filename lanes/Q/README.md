@@ -139,6 +139,6 @@ The separate stock command performs one read-only TLS EndpointSlice GET
 through an explicitly supplied isolated loopback listener for ns/svc, with
 a public test CA and empty kubeconfig. It requires an independently prepared
 test link allowing that read. It never opens a listener on the guest. The
-offline VM has no such link. Full authenticated stock and embedded CLI
-workloads on both targets remain G1 integration work. Neither a fixture
+offline VM has no such link. The [G1 integration runner](../../integration/g1/README.md) separately
+exercises both clients on both targets with guest network tracing. Neither a fixture
 pass nor a guest assertion alone promotes G1.

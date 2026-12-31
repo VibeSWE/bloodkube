@@ -1,6 +1,7 @@
 namespace bloodkube
 
 extern service Http {
+    fn upgrade(key: [u8], output: [u8]) -> i32 = "fh_upgrade"
     fn head(mut buf: [u8]) -> i32 = "fh_head"
     fn body(mut buf: [u8]) -> i32 = "fh_body"
     fn chunks(mut buf: [u8]) -> i32 = "fh_chunks"
@@ -8,9 +9,9 @@ extern service Http {
     fn publish(path: [u8], proto: i32, data: [u8]) = "fh_publish"
 }
 
-struct Call { principal: str, request: machinery.Request }
+struct Call { principal: str, request: machinery.Request, key: str }
 
-fn parse_head(head: str) -> Option<Call> needs { Http } {
+fn parse_head(head: str, controlled: bool) -> Option<Call> needs { Http } {
     if head == "" { return .None }
     let lines = head.split("\r\n")
     let first = lines[0].split(" ")
@@ -19,6 +20,16 @@ fn parse_head(head: str) -> Option<Call> needs { Http } {
     if target.len() > 2 { return .None }
     let req = machinery.Request { method: first[1].clone(), path: target[0].clone(),
         body: "", accept: "", watch: false, cursor: "" }
+    let exec = controlled && req.path == "/api/v1/namespaces/ns/pods/demo-0/exec"
+    let logs = controlled && req.path == "/api/v1/namespaces/ns/pods/demo-0/log"
+    let key = ""
+    let websocket = false
+    let connection = false
+    let protocol = false
+    let version = false
+    let container = false
+    let commands: u64 = 0
+    let stdout = false
     let length: u64 = 0
     let have_length = false
     let chunked = false
@@ -29,6 +40,16 @@ fn parse_head(head: str) -> Option<Call> needs { Http } {
         if parts.len() < 2 || parts[0] == "" || parts[0] != parts[0].trim() { return .None }
         let name = std.text.ascii_lower_str(parts[0])
         let value = parts[1].trim()
+        if exec {
+            if name == "sec-websocket-key" {
+                if key != "" || value.len() != 24 { return .None }
+                key = value.clone()
+            }
+            if name == "upgrade" { websocket = std.text.ascii_lower_str(value) == "websocket" }
+            if name == "connection" { connection = std.text.ascii_lower_str(value) == "upgrade" }
+            if name == "sec-websocket-protocol" { protocol = value == "v5.channel.k8s.io" }
+            if name == "sec-websocket-version" { version = value == "13" }
+        }
         if name == "expect" || name == "content-encoding" { return .None }
         if name == "transfer-encoding" {
             if chunked || have_length || parts.len() != 2 || value != "chunked" { return .None }
@@ -61,6 +82,15 @@ fn parse_head(head: str) -> Option<Call> needs { Http } {
         for pair in target[1].split("&") {
             let kv = pair.split("=")
             if kv.len() != 2 || kv[1] == "" { return .None }
+            if exec || logs {
+                if pair == "container=probe" && !container { container = true }
+                else if exec && ((commands == 0 && pair == "command=%2Fprobe") || (commands == 1 && pair == "command=inspect")) {
+                    commands += 1
+                } else if exec && pair == "stdout=true" { stdout = true }
+                else if kv[0] != "timeout" && !(exec && pair == "stderr=true") { return .None }
+                continue
+            }
+            if controlled && req.method == "POST" && (pair == "fieldManager=kubectl-create" || pair == "fieldValidation=Ignore") { continue }
             if req.method != "GET" && kv[0] != "timeout" { return .None }
             if kv[0] == "watch" && !req.watch {
                 if kv[1] != "1" && kv[1] != "true" { return .None }
@@ -75,7 +105,9 @@ fn parse_head(head: str) -> Option<Call> needs { Http } {
             }
         }
     }
-    .Some(Call { principal: first[0].clone(), request: req })
+    if (exec || logs) && (!container || req.method != "GET" || req.body != "") { return .None }
+    if exec && !(websocket && connection && protocol && version && key != "" && commands == 2 && stdout) { return .None }
+    .Some(Call { principal: first[0].clone(), request: req, key })
 }
 
 fn send_api(response: machinery.Response, stream: str) needs { fhost.Host, Http } {
@@ -91,8 +123,32 @@ fn send_api(response: machinery.Response, stream: str) needs { fhost.Host, Http 
     } else { let _ = fhost.Host.reply(msg) }
 }
 
-fn api_server() -> u8 needs { fhost.Host, Http, Disk, std.sys.Stdio, std.sys.Fs }
-    fails { std.sys.IoError, Fault } {
+// Resolve the current Pod on every request. The supervisor also checks
+// this UID against its live pidfd before forwarding to the anchor.
+fn pod_stream(s: State, call: Call) needs { Http, fhost.Host } fails { Fault } {
+    if call.principal != "admin" {
+        send_api(machinery.problem(403, "Forbidden", false), "")
+        return
+    }
+    let pod = machinery.latest(projection(s)?, "Pod", "ns", "demo-0")
+    if pod.uid == "" || pod.ready != 1 || (call.key != "" && pod.config == "") {
+        send_api(machinery.problem(404, "NotFound", false), "")
+        return
+    }
+    let op = if call.key == "" { "logs" } else { "inspect" }
+    let buf = Vec.filled<u8>(256, 0)
+    let n = fhost.Host.query("query $op ${pod.uid}", mut buf)
+    if n <= 0 {
+        send_api(machinery.problem(503, "ServiceUnavailable", false), "")
+    } else if call.key == "" {
+        send_api(machinery.Response { code: 200, media: "text/plain", body: buf.slice(0, n.to_u64()) }, "")
+    } else {
+        let _ = Http.upgrade(call.key, buf[0..n.to_u64()])
+    }
+}
+
+fn api_server(test_link: bool) -> u8 needs { fhost.Host, Http, Disk, std.sys.Stdio, std.sys.Fs, bkd.Linux }
+    fails { std.sys.IoError, Fault, bkd.LeaseFailure, std.Malformed, std.json.Bad } {
     std.sys.Fs.make_dir_all("api")?
     let dir = Disk.open("api")
     if dir < 0 { fail .Io }
@@ -108,7 +164,8 @@ fn api_server() -> u8 needs { fhost.Host, Http, Disk, std.sys.Stdio, std.sys.Fs 
         std.sys.Fs.write_durable("api/controllers", "v1", .Stable)?
     }
     let _ = projection(state)?
-    let port = fhost.Host.listen()
+    if controlled { bkd.preflight()? }
+    let port = fhost.Host.listen(if test_link { 1 } else { 0 })
     if port < 1 { return 70 }
     std.sys.Stdio.write_out("$port\n")?
     let pending = false
@@ -123,8 +180,12 @@ fn api_server() -> u8 needs { fhost.Host, Http, Disk, std.sys.Stdio, std.sys.Fs 
         if n < 0 { return 70 }
         if n == 0 { continue }
         let head = std.text.from_utf8_slice(buf[0..n.to_u64()]) ?? ""
-        let .Some(call) = parse_head(head) else {
+        let .Some(call) = parse_head(head, controlled) else {
             send_api(machinery.problem(400, "BadRequest", false), "")
+            continue
+        }
+        if controlled && (call.request.path == "/api/v1/namespaces/ns/pods/demo-0/log" || call.key != "") {
+            pod_stream(state, call)?
             continue
         }
         call.request.controlled = controlled

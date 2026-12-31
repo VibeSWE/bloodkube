@@ -20,6 +20,7 @@ int fh_lock(int exclusive) {
 #include <errno.h>
 #include <poll.h>
 #include <signal.h>
+#include <sched.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <sys/prctl.h>
@@ -36,9 +37,12 @@ static int control = -1, sandbox = -1, lease = -1;
 // replace a sandbox. The new server relists and reasserts its desired UID.
 enum { SERVER_LINK = 101 };
 static int dynamic, bridge = -1, routed;
-static char bound[32], binding_revision[24];
+static char bound[32], binding_revision[24], config[49];
 
-int fh_enable(void) {
+static int test_link;
+
+int fh_enable(int enable_test_link) {
+    test_link = enable_test_link;
     if (mkdir("workload", 0700) && errno != EEXIST) return 0;
     dynamic = 1;
     return 1;
@@ -59,6 +63,17 @@ static int exchange(int fd, const char *bytes, size_t n) {
 
 int fh_sync(const char *bytes, size_t n) {
     return n > 0 && n < 4096 && exchange(SERVER_LINK, bytes, n);
+}
+
+static int query(int fd, const char *msg, size_t n, char *out, size_t cap) {
+    struct pollfd p = {fd, POLLIN, 0};
+    if (send(fd, msg, n, MSG_NOSIGNAL) != (ssize_t)n || poll(&p, 1, 5000) <= 0) return -1;
+    ssize_t got = recv(fd, out, cap, MSG_TRUNC);
+    return got > 0 && (size_t)got <= cap ? (int)got : -1;
+}
+
+int fh_query(const char *msg, size_t n, char *out, size_t cap) {
+    return query(SERVER_LINK, msg, n, out, cap);
 }
 
 static int receive_sandbox(void) {
@@ -113,8 +128,10 @@ int fh_anchor(int start) {
     pid_t pid = fork();
     if (!pid) {
         if (!workload_dir() || dup2(pair[1], STDOUT_FILENO) < 0) _exit(70);
+        // Keep the node data plane off the guest management interface.
+        if ((test_link || config[0]) && unshare(CLONE_NEWNET)) _exit(70);
         if (dynamic)
-            execl("/proc/self/exe", "bk", "runtime", "bound", bound, binding_revision, NULL);
+            execl("/proc/self/exe", "bk", "runtime", "bound", bound, binding_revision, config, NULL);
         else execl("/proc/self/exe", "bk", "runtime", "anchor", NULL);
         _exit(70);
     }
@@ -194,6 +211,10 @@ int fh_start(int server) {
             else execl("/proc/self/exe", "bk", "service", "worker", "managed", NULL);
             _exit(70);
         }
+        if (server && test_link) {
+            execl("/proc/self/exe", "bk", "service", "server", "--test-link", NULL);
+            _exit(70);
+        }
         execl("/proc/self/exe", "bk", "service", server ? "server" : "worker", NULL);
         _exit(70);
     }
@@ -234,14 +255,16 @@ static int reconcile_command(char *msg) {
         return fh_start(0) == 0;
     }
     if (!strncmp(msg, "prepare ", 8)) {
-        char uid[32], revision[24], tail;
-        if (sscanf(msg+8, "%31s %23[0-9]%c", uid, revision, &tail) != 2 ||
+        char uid[32], revision[24], message[49] = {0}, tail;
+        int fields = sscanf(msg+8, "%31s %23[0-9] %48[A-Za-z0-9_-]%c", uid, revision, message, &tail);
+        if ((fields != 2 && fields != 3) ||
             uid[0] != 'u' || !uid[1] || strspn(uid+1, "0123456789") != strlen(uid+1)) return 0;
         if (!strcmp(bound, uid)) return sandbox >= 0;
         fh_stop(0);
         if (!drain_anchor()) return 0;
         strcpy(bound, uid);
         strcpy(binding_revision, revision);
+        strcpy(config, message);
         return fh_anchor(1);
     }
     if (sandbox < 0) return 0;
@@ -274,6 +297,16 @@ int fh_event(void) {
             if (n <= 0) { close(bridge); bridge = -1; continue; }
             if ((size_t)n >= sizeof msg) return -2;
             msg[n] = 0;
+            if (!strncmp(msg, "query ", 6)) {
+                char result[256], *uid = strchr(msg+6, ' ');
+                if (uid) *uid++ = 0;
+                const char *op = msg+6;
+                int got = uid && sandbox >= 0 && !strcmp(uid, bound) &&
+                    (!strcmp(op, "inspect") || !strcmp(op, "logs"))
+                    ? query(control, op, strlen(op), result, sizeof result) : -1;
+                (void)send(bridge, result, got > 0 ? (size_t)got : 0, MSG_NOSIGNAL);
+                continue;
+            }
             if (!reconcile_command(msg)) return -2;
             (void)send(bridge, "K", 1, MSG_NOSIGNAL);
             continue;
@@ -313,4 +346,14 @@ int fh_feasible(void) {
     } else if (errno != ENOENT) ok = 0;
     close(dir);
     return ok;
+}
+
+// The packaged local volume is retained across claim and Pod deletion.
+int fh_provision(void) {
+    if (!fh_feasible()) return 0;
+    int dir = open("workload", O_DIRECTORY | O_NOFOLLOW | O_RDONLY | O_CLOEXEC);
+    if (dir < 0) return 0;
+    int ok = !mkdirat(dir, "claim", 0700) || errno == EEXIST;
+    close(dir);
+    return ok && fh_feasible();
 }

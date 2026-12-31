@@ -37,7 +37,10 @@ for path, obj in routes.items():
 print('    ""\n}')
 
 # The integrated local controller also exposes JSON read models.
-routes["/api/v1"]["resources"].append(resource("Service", actions=["create", "delete", "list", "get", "watch"]))
+for kind in ("Service", "ConfigMap", "PersistentVolumeClaim"):
+    routes["/api/v1"]["resources"].append(resource(kind, actions=["create", "delete", "list", "get", "watch"]))
+for sub in ("log", "exec"):
+    routes["/api/v1"]["resources"].append(resource("Pod", "/" + sub, ["get"]))
 reads = ["get", "list", "watch"]
 routes["/apis/apps/v1"]["resources"].append(resource("ReplicaSet", actions=reads))
 gv = "discovery.k8s.io/v1"

@@ -31,12 +31,16 @@ fn projection(s: State) -> machinery.Store fails { Fault } {
 // One writer owns the WAL. A candidate change never survives rejection or
 // escapes to a client until A has committed and synced the exact same revision.
 fn transact(dir: i32, fd: i32, mut s: State, principal: str, req: machinery.Request) -> machinery.Response
-    needs { Disk, Http } fails { Fault } {
+    needs { Disk, Http, fhost.Host } fails { Fault } {
     let db = projection(s)?
     let before = db.history.len()
     let response = machinery.serve(mut db, principal, req)
     if db.history.len() == before { return response }
-    commit_api(dir, fd, mut s, db.history[before])?
+    let event = db.history[before]
+    if event.obj.kind == "PersistentVolumeClaim" && event.action == "ADDED" && fhost.Host.provision() == 0 {
+        return machinery.problem(503, "ServiceUnavailable", false)
+    }
+    commit_api(dir, fd, mut s, event)?
     response
 }
 
@@ -51,6 +55,8 @@ fn commit_api(dir: i32, fd: i32, mut s: State, e: machinery.Event) needs { Disk,
     let outcome = propose(dir, fd, mut s, command)?
     if outcome.code != "ok" || s.revision != e.obj.rv { fail .Corrupt }
     let path = if e.obj.kind == "Pod" { "/api/v1/namespaces/${e.obj.ns}/pods" }
+        else if e.obj.kind == "ConfigMap" { "/api/v1/namespaces/${e.obj.ns}/configmaps" }
+        else if e.obj.kind == "PersistentVolumeClaim" { "/api/v1/namespaces/${e.obj.ns}/persistentvolumeclaims" }
         else if e.obj.kind == "Service" { "/api/v1/namespaces/${e.obj.ns}/services" }
         else if e.obj.kind == "EndpointSlice" { "/apis/discovery.k8s.io/v1/namespaces/${e.obj.ns}/endpointslices" }
         else if e.obj.kind == "ReplicaSet" { "/apis/apps/v1/namespaces/${e.obj.ns}/replicasets" }

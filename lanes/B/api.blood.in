@@ -6,7 +6,7 @@ namespace machinery
 pub struct Object {
     kind: str, ns: str, name: str, uid: str, rv: u64,
     node: str, phase: str, label: str, desired: u64, ready: u64,
-    packaged: bool = false, owner: str = "", target: str = ""
+    packaged: bool = false, owner: str = "", target: str = "", config: str = ""
 }
 @derive(std.Json)
 pub struct Event { action: str, obj: Object }
@@ -72,6 +72,8 @@ pub fn serve(mut db: Store, principal: str, req: Request) -> Response {
         else if req.controlled && apps && plural == "replicasets" { "ReplicaSet" }
         else if slices && plural == "endpointslices" { "EndpointSlice" }
         else if !apps && !slices && plural == "pods" { "Pod" }
+        else if req.controlled && !apps && !slices && plural == "configmaps" { "ConfigMap" }
+        else if req.controlled && !apps && !slices && plural == "persistentvolumeclaims" { "PersistentVolumeClaim" }
         else if req.controlled && !apps && !slices && plural == "services" { "Service" }
         else { return problem(404, "NotFound", false) }
     let ns = parts[base + 1].clone()
@@ -128,12 +130,37 @@ pub fn serve(mut db: Store, principal: str, req: Request) -> Response {
         ((req.method == "PUT" || rv != "") && rv != "${obj.rv}") {
         return problem(409, "Conflict", pb)
     }
+    if remove && (kind == "ConfigMap" || kind == "PersistentVolumeClaim") &&
+        latest(db, "Deployment", ns, "demo").config != "" && latest(db, "Deployment", ns, "demo").uid != "" {
+        return problem(409, "Conflict", false)
+    }
     if req.controlled && !remove {
-        if kind == "Service" {
+        if kind == "ConfigMap" || kind == "PersistentVolumeClaim" {
+            if !create || ns != "ns" { return problem(422, "Invalid", false) }
+            if kind == "ConfigMap" {
+                let data = body.get("data") ?? std.json.Value.Null
+                let entries = std.json.decode<Map<str,str>>(std.json.encode(data)) catch { _ => return problem(422, "Invalid", false) }
+                if entries.len() != 1 { return problem(422, "Invalid", false) }
+                obj.config = entries.get("message") ?? ""
+                if supplied != "settings" || !validMessage(obj.config) { return problem(422, "Invalid", false) }
+            } else if supplied != "data" || !claimSpec(body) { return problem(422, "Invalid", false) }
+            obj.packaged = true
+        } else if kind == "Service" {
             if !create || !serviceSpec(obj, body) { return problem(422, "Invalid", false) }
             obj.packaged = true
         } else if kind == "Deployment" && sub == "" {
             if !deploymentSpec(obj, body) { return problem(422, "Invalid", false) }
+            let mode = mountMode(body)
+            if mode == "invalid" || (!create && (mode == "explicit") != (obj.config != "")) {
+                return problem(422, "Invalid", false)
+            }
+            if mode == "explicit" {
+                let settings = latest(db, "ConfigMap", ns, "settings")
+                if settings.uid == "" || latest(db, "PersistentVolumeClaim", ns, "data").uid == "" {
+                    return problem(422, "Invalid", false)
+                }
+                obj.config = settings.config.clone()
+            }
             obj.packaged = true
         } else if obj.packaged || (kind == "Pod" && ns == "ns" && supplied == "demo-0") {
             return problem(403, "Forbidden", false)

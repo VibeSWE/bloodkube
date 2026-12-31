@@ -104,3 +104,38 @@ void fh_publish(const char *path, size_t len, int proto, const char *data, size_
             drop(c);
     }
 }
+
+// Kubernetes v5.channel.k8s.io over RFC 6455. No stdin, TTY or continuing
+// stream. Emit one bounded stdout message, a success status and normal close.
+static size_t frame(unsigned char *dst, int channel, const char *data, size_t n) {
+    unsigned char *p = dst;
+    *p++ = 0x82;
+    if (n < 125) *p++ = (unsigned char)(n+1);
+    else {
+        *p++ = 126;
+        *p++ = (unsigned char)((n+1) >> 8);
+        *p++ = (unsigned char)(n+1);
+    }
+    *p++ = (unsigned char)channel;
+    memcpy(p, data, n);
+    return (size_t)(p-dst) + n;
+}
+
+int fh_upgrade(const char *key, size_t len, const char *data, size_t n) {
+    static const char guid[] = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
+    static const char status[] = "{\"kind\":\"Status\",\"apiVersion\":\"v1\",\"status\":\"Success\"}";
+    unsigned char input[24 + sizeof guid - 1], digest[EVP_MAX_MD_SIZE], accept[32], out[768];
+    unsigned int size;
+    if (len != 24 || n > 256) return 0;
+    memcpy(input, key, len);
+    memcpy(input+len, guid, sizeof guid - 1);
+    if (!EVP_Digest(input, sizeof input, digest, &size, EVP_sha1(), NULL) || size != 20 ||
+        EVP_EncodeBlock(accept, digest, size) != 28) return 0;
+    size_t used = snprintf((char *)out, sizeof out,
+        "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n"
+        "Sec-WebSocket-Accept: %s\r\nSec-WebSocket-Protocol: v5.channel.k8s.io\r\n\r\n", accept);
+    used += frame(out+used, 1, data, n);
+    used += frame(out+used, 3, status, sizeof status-1);
+    memcpy(out+used, "\x88\x02\x03\xe8", 4);
+    return fh_reply((const char *)out, used+4);
+}

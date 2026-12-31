@@ -74,6 +74,7 @@ fn control_step(dir: i32, fd: i32, mut s: State, mut observed: bool) -> bool nee
     if c.rows[0].finalized { return false }
     if rs.uid == "" {
         let replica = child("ReplicaSet", "demo-rs", c.rows[0].owner)
+        replica.config = app.config.clone()
         replica.desired = app.desired
         return write_child(dir, fd, mut s, replica, "ADDED")?
     }
@@ -85,6 +86,7 @@ fn control_step(dir: i32, fd: i32, mut s: State, mut observed: bool) -> bool nee
         let next = c.rows[0].pods[0]
         if next.uid != "u${s.revision + 1}" { fail .Corrupt }
         let pending = child("Pod", "demo-0", next.owner)
+        pending.config = app.config.clone()
         pending.phase = "Pending"
         return write_child(dir, fd, mut s, pending, "ADDED")?
     }
@@ -99,7 +101,7 @@ fn control_step(dir: i32, fd: i32, mut s: State, mut observed: bool) -> bool nee
         }
         // D transfers the live pidfd only after leasing the IP from E and
         // observing the embedded process's listening socket and marker.
-        if !observed { supervisor("prepare ${pod.uid} ${pod.rv}")? }
+        if !observed { supervisor("prepare ${pod.uid} ${pod.rv} ${pod.config}")? }
         let serving = svc.uid != "" && svc.label == pod.label
         let event = S3EndpointV0 { service: "ns/svc", uid: pod.uid.clone(), address: "10.0.0.1",
             revision: if serving { svc.rv } else { s.revision }, state: if serving { "ready" } else { "deleted" } }
