@@ -1,5 +1,7 @@
 # E1–E3 · Single-node networking
 
+See the [combined A and E review](../../integration/ae/README.md) for subsequent native results on both CPUs and the current integration limits.
+
 Run from the repository root as an ordinary user. No sudo, external network,
 named namespaces, system resolver edits, firewall edits or host services are needed.
 

@@ -1,0 +1,39 @@
+Linux 7.3.0-11-1-ARCH aarch64
+blood 0.0.28 (#cfa97bf2, store vintage #b6a0044a)
+ok: check
+ok listed=0 picked=17 executed=17 passed=17 failed=0 skipped=0 refused=0
+ok: check
+ok listed=0 picked=2 executed=2 passed=2 failed=0 skipped=0 refused=0
+ok: built bloodkube.main -> provider
+S3 v0 store: 7/7 exact across process restarts
+torn WAL: 570 byte cuts over 5 entries, repair + retry
+corruption, writer exclusion, size limit and request mismatch passed
+64-event retention, 8-page replay, multi-key CAS and relist passed
+ok: built bloodkube.main -> faults
+30 SIGKILL restarts + 5 injected sync errors: all prefixes and retries passed
+ok: check
+ok listed=0 picked=7 executed=7 passed=7 failed=0 skipped=0 refused=0
+ok: check
+ok listed=0 picked=7 executed=7 passed=7 failed=0 skipped=0 refused=0
+ok: built network.main -> node
+node: ELF 64-bit LSB pie executable, ARM aarch64, version 1 (SYSV), dynamically linked, interpreter /lib/ld-linux-aarch64.so.1, for GNU/Linux 3.7.0, stripped
+E1 release after sandbox exit OK
+E1 failed bind rollback, live v0 replacement and stale delete OK
+E1 Pod IP echo and E2 denied TCP/8082, route restrictions OK
+E2 ClusterIP echo OK
+E3 UDP/TCP DNS, readiness, deletion, replay and Service recreation OK
+Cleanup OK: both peers removed, baseline addresses, no routes or listeners
+ok: check
+ok listed=0 picked=9 executed=9 passed=9 failed=0 skipped=0 refused=0
+ok: built bloodkube.main -> bloodkube
+1fb298d6d1ff843b9c087216a7b3dc76e67eca9fda0ba80177a9b78e733098fc  bloodkube
+E1 release after sandbox exit OK
+E1 failed bind rollback, live v0 replacement and stale delete OK
+E1 Pod IP echo and E2 denied TCP/8082, route restrictions OK
+A+E watch, CAS conflict, retry, UDP DNS and live forwarding passed
+Cleanup OK: both peers removed, baseline addresses, no routes or listeners
+E1 release after sandbox exit OK
+E1 failed bind rollback, live v0 replacement and stale delete OK
+E1 Pod IP echo and E2 denied TCP/8082, route restrictions OK
+A+E restart, expired watch, relist, TCP DNS, withdrawal and deletion passed
+Cleanup OK: both peers removed, baseline addresses, no routes or listeners

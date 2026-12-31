@@ -26,6 +26,13 @@ pub fn service(mut p: Projection, s: Service) -> str {
         if std.json.encode(s) == std.json.encode(p.svc) { return "duplicate" }
         return "stale"
     }
+    // Preserve per-member revision fences across deletion. A new Service
+    // with the same name must receive fresh readiness before forwarding.
+    if s.deleted {
+        for i in 0..p.members.len() {
+            if p.members[i].service == s.key { p.members[i].state = "deleted" }
+        }
+    }
     p.svc = s.clone()
     "ok"
 }
@@ -100,4 +107,26 @@ test "E2 membership respects service, readiness and current address owner" {
     s.deleted = false
     assert service(mut p, s) == "stale"
     assert targets(p, pool).is_empty()
+}
+
+test "E2 service recreation needs a fresh ready endpoint" {
+    let p = empty()
+    let pool = Pool { rows: [Lease { uid: "a", attempt: 1, slot: 1, sandbox: "s" }], limit: 2 }
+    let s = Service { key: "ns/svc", revision: 1, deleted: false, headless: false,
+                      clusterIP: "10.96.0.1", port: 80, targetPort: 8080 }
+    let e = Endpoint { service: "ns/svc", uid: "a", address: "10.0.0.1", revision: 7, state: "ready" }
+    assert service(mut p, s) == "ok"
+    assert endpoint(mut p, e).code == "ok"
+    s.revision = 2
+    s.deleted = true
+    assert service(mut p, s) == "ok"
+    s.revision = 3
+    s.deleted = false
+    assert service(mut p, s) == "ok"
+    assert targets(p, pool).is_empty()
+    let _ = endpoint(mut p, e)
+    assert targets(p, pool).is_empty()
+    e.revision = 8
+    assert endpoint(mut p, e).code == "ok"
+    assert targets(p, pool).len() == 1
 }

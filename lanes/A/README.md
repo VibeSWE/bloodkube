@@ -1,5 +1,7 @@
 # A1–A3 persistence
 
+See the [combined A and E review](../../integration/ae/README.md) for subsequent native results on both CPUs and the current integration limits.
+
 Run from the repository root on Linux with Blood, a C compiler and Python 3.
 
 ```sh

@@ -191,7 +191,14 @@ int e_link(int slot, int pid) {
     if (slot < 1 || slot > 2) return -1;
     char name[16], path[64];
     snprintf(name, sizeof name, "bke%d", slot);
-    if (!pid) return link_op(if_nametoindex(name), RTM_DELLINK);
+    if (!pid) {
+        // Peer namespace teardown can win the race with an explicit release.
+        // Only an absent interface is equivalent to a successful deletion.
+        unsigned index = if_nametoindex(name);
+        if (!index) return errno == ENODEV ? 0 : -1;
+        if (!link_op(index, RTM_DELLINK)) return 0;
+        return !if_nametoindex(name) && errno == ENODEV ? 0 : -1;
+    }
     snprintf(path, sizeof path, "/proc/%d/ns/net", pid);
     int ns = open(path, O_RDONLY | O_CLOEXEC);
     if (ns < 0) return -1;

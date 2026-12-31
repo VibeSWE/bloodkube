@@ -5,3 +5,7 @@ A single Blood executable per target should bootstrap a Kubernetes cluster with 
 [Investigation briefs and handoffs](FEASIBILITY.md) describe the four independent experiments. The first three use this checkout. The replay investigation uses the Blood DST source tree. Each investigation returns its own reproducible evidence. Combining results into one candidate and signing off G0 are separate steps.
 
 The starting package uses Blood 0.0.28. Run `blood check` and `blood test` at the root. Record any platform or toolchain mismatch with the investigation that observed it.
+
+## Integrated providers
+
+[Verified G0](g0/README.md) records the initial native Linux feasibility tests. [Persistence and networking](integration/ae/README.md) describes the combined role binary, review fixes and restart test. Run `integration/ae/check` to exercise the full A and E suites on Linux.

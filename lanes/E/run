@@ -10,6 +10,7 @@ if [[ ${1:-} == portable ]]; then
     echo 'Package { name: "network" }' >"$stage/package.blood"
 else
     cp live.py *.c "$stage/"
+    cp main.blood.in "$stage/main.blood"
     cp node.blood.in "$stage/node.blood"
     cat >"$stage/package.blood" <<'MANIFEST'
 Package {
@@ -25,7 +26,7 @@ cd "$stage"
 blood check
 BLOOD_NO_VERDICT_CACHE=1 blood test
 if [[ ${1:-} != portable ]]; then
-    blood build network.main --opt 1 -o node
+    blood build network.main --offline --opt 1 -o node
     file node
     timeout 30 unshare -Urnpf --mount-proc python3 -u live.py "$(readlink /proc/self/ns/net)"
 fi

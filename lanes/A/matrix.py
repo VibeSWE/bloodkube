@@ -14,6 +14,12 @@ wal = db / "store.wal"
 provider = stage / "provider"
 
 
+# Bad invocation or input must not create a WAL or start recovery.
+for args, payload in [([], "[]"), ([db, db], "[]"), ([db], "[")]:
+    bad = subprocess.run([provider, *args], input=payload, text=True, capture_output=True, timeout=5)
+    assert bad.returncode > 0 and not bad.stdout and not wal.exists(), bad
+
+
 def run(*commands, fail=False, cut=None):
     p = subprocess.run([provider, db], input=json.dumps(commands), text=True,
                        capture_output=True, timeout=10,
@@ -130,8 +136,8 @@ inject("wal.blood", "extern service Disk {", '''extern service Disk {
 inject("store.blood", "    s.poisoned = false", '''    Disk.cut("synced")
     s.poisoned = false''')
 inject("driver.blood", "        std.sys.Stdio.write_out", '''        Disk.cut("applied")
-            std.sys.Stdio.write_out''')
-inject("driver.blood", 'n")?', 'n")?\n            Disk.cut("ack")')
+        std.sys.Stdio.write_out''')
+inject("driver.blood", 'n")?', 'n")?\n        Disk.cut("ack")')
 inject("io.c", "int bk_a_write", '''
 #include <stdlib.h>
 #include <signal.h>
@@ -156,7 +162,7 @@ inject("io.c", "return fsync(fd);", '''
         if (at("sync-error")) return -1;
     }
     return fsync(fd);''')
-subprocess.run(["blood", "build", "-o", "faults"], cwd=stage, check=True)
+subprocess.run(["blood", "build", "--offline", "--opt", "1", "-o", "faults"], cwd=stage, check=True)
 for i, op in enumerate(ops):
     for cut in ["before", "partial", "written", "sync-error", "synced", "applied", "ack"]:
         wal.write_bytes(prefixes[i])

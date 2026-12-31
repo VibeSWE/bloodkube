@@ -9,7 +9,7 @@ sh lanes/A/stage.sh "$stage"
     cd "$stage"
     blood check
     BLOOD_NO_VERDICT_CACHE=1 blood test
-    blood build -o provider
+    blood build --offline --opt 1 -o provider
 )
 python3 lanes/A/matrix.py "$stage"
 if [ "${CROSS_ARM64:-0}" = 1 ]; then

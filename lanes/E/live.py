@@ -8,6 +8,10 @@ import socket
 import struct
 import subprocess
 import sys
+import time
+
+if not __debug__:
+    raise RuntimeError("the namespace driver requires assertions")
 
 NODE = '10.0.0.254'
 VIP = '10.96.0.1'
@@ -148,80 +152,116 @@ def lease(child, uid, action='add', code='ok', attempt=1):
                   sandbox='sandbox-' + uid, attempt=attempt)), code)
 
 
-assert os.getpid() == 1 and os.readlink('/proc/self/ns/net') != sys.argv[1]
-assert socket.if_nameindex() == [(1, 'lo')]
-subprocess.run(['ip', 'link', 'set', 'lo', 'up'], check=True)
-baseline = addresses()
-rules = subprocess.check_output(['ip', '-4', 'rule'])
-server, client = start(), start()
-assert len({server[2], client[2], os.readlink('/proc/self/ns/net')}) == 3
-node = subprocess.Popen(['./node'], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
-assert node.stdout.readline() == 'ready\n'
-assert b'dport 8082 prohibit' in subprocess.check_output(['ip', '-4', 'rule'])
-# Failed acquisition must leave the first address available for the real add.
-leases = json.load(open('investigations/s3/inputs/lease.json'))
-golden = json.load(open('investigations/s3/golden/lease.json'))
-change('lease', dict(pid=1, request=leases[0]), 'linkError')
-for request, expected in zip(leases, golden['results'], strict=True):
-    owner = server if request['sandbox'] == 's1' else client
-    value = change('lease', dict(pid=owner[0], request=request), expected['code'])
-    assert value == expected['value']
-ask(server, 'clean')
-ask(client, 'policy', POD)
-change('lease', dict(pid=client[0], request=dict(leases[2], op='delete')))
-ask(client, 'clean')
-print('E1 failed bind rollback, live v0 replacement and stale delete OK')
-assert lease(server, 'u1', attempt=3) == POD
-assert lease(server, 'u1', code='duplicate', attempt=3) == POD
-assert lease(client, 'u2') == '10.0.0.2'
-for child, peer in [(server, '10.0.0.2'), (client, POD)]:
-    ask(child, 'policy', peer)
-for name in ['all', 'bke1', 'bke2']:
-    assert open(f'/proc/sys/net/ipv4/conf/{name}/rp_filter').read().strip() == '1'
-ask(server, 'serve')
-ask(client, 'denied')
-ask(client, 'tcp', POD, 8080)
-print('E1 Pod IP echo and E2 denied TCP/8082, route restrictions OK')
-svc = dict(key='ns/svc', revision=1, deleted=False, headless=False,
-           clusterIP=VIP, port=8081, targetPort=8080)
-events = json.load(open('investigations/s3/inputs/endpoint.json'))
-change('service', svc)
-ask(client, 'tcp', VIP, 8081, False)
-change('endpoint', events[0])
-ask(client, 'tcp', VIP, 8081)
-print('E2 ClusterIP echo OK')
-for child in [server, client]:
-    for tcp in [False, True]:
-        ask(child, 'dns', tcp, [VIP])
-ask(client, 'dns', False, [], 'absent.ns.svc.cluster.local', 3)
-ask(client, 'dns', True, [], 'svc.ns.svc.cluster.local', 0, 28)
-change('endpoint', events[1], 'duplicate')
-change('endpoint', events[2])
-ask(client, 'tcp', VIP, 8081, False)
-ask(client, 'dns', False, [VIP])
-change('service', dict(svc, headless=True, revision=2, clusterIP=''))
-ask(client, 'dns', True, [])
-change('endpoint', events[3])
-change('endpoint', events[4], 'stale')
-ask(client, 'dns', False, [])
-change('endpoint', dict(events[0], revision=4))
-ask(client, 'dns', True, [POD])
-change('service', dict(svc, deleted=True, revision=3))
-change('service', svc, 'stale')
-ask(client, 'dns', False, [], 'svc.ns.svc.cluster.local', 3)
-ask(client, 'tcp', VIP, 8081, False)
-print('E3 UDP/TCP DNS, readiness, deletion and replay OK')
-for child, uid in [(server, 'u1'), (client, 'u2')]:
-    attempt = 3 if uid == 'u1' else 1
-    lease(child, uid, 'delete', attempt=attempt)
-    lease(child, uid, 'delete', 'duplicate', attempt)
-    ask(child, 'clean')
-    child[1].send(b'["stop"]')
-    assert os.waitpid(child[0], 0)[1] == 0
-node.stdin.close()
-assert node.wait(timeout=5) == 0
-assert subprocess.check_output(['ip', '-4', 'rule']) == rules
-assert addresses() == baseline and socket.if_nameindex() == [(1, 'lo')]
-assert not subprocess.check_output(['ip', '-4', 'route'])
-assert not subprocess.check_output(['ss', '-H', '-lntu'])
-print('Cleanup OK: both peers removed, baseline addresses, no routes or listeners')
+def services(server, client):
+    svc = dict(key='ns/svc', revision=1, deleted=False, headless=False,
+               clusterIP=VIP, port=8081, targetPort=8080)
+    events = json.load(open('investigations/s3/inputs/endpoint.json'))
+    change('service', svc)
+    ask(client, 'tcp', VIP, 8081, False)
+    change('endpoint', events[0])
+    ask(client, 'tcp', VIP, 8081)
+    print('E2 ClusterIP echo OK')
+    for child in [server, client]:
+        for tcp in [False, True]:
+            ask(child, 'dns', tcp, [VIP])
+    ask(client, 'dns', False, [], 'absent.ns.svc.cluster.local', 3)
+    ask(client, 'dns', True, [], 'svc.ns.svc.cluster.local', 0, 28)
+    change('endpoint', events[1], 'duplicate')
+    change('endpoint', events[2])
+    ask(client, 'tcp', VIP, 8081, False)
+    ask(client, 'dns', False, [VIP])
+    change('service', dict(svc, headless=True, revision=2, clusterIP=''))
+    ask(client, 'dns', True, [])
+    change('endpoint', events[3])
+    change('endpoint', events[4], 'stale')
+    ask(client, 'dns', False, [])
+    change('endpoint', dict(events[0], revision=4))
+    ask(client, 'dns', True, [POD])
+    change('service', dict(svc, deleted=True, revision=3))
+    change('service', svc, 'stale')
+    ask(client, 'dns', False, [], 'svc.ns.svc.cluster.local', 3)
+    ask(client, 'tcp', VIP, 8081, False)
+    change('service', dict(svc, revision=4))
+    ask(client, 'tcp', VIP, 8081, False)
+    change('endpoint', dict(events[0], revision=4), 'stale')
+    ask(client, 'tcp', VIP, 8081, False)
+    change('endpoint', dict(events[0], revision=5))
+    ask(client, 'tcp', VIP, 8081)
+    print('E3 UDP/TCP DNS, readiness, deletion, replay and Service recreation OK')
+
+
+def run(argv, exercise=services):
+    global node
+    assert os.getpid() == 1 and os.readlink('/proc/self/ns/net') != sys.argv[1]
+    assert socket.if_nameindex() == [(1, 'lo')]
+    subprocess.run(['ip', 'link', 'set', 'lo', 'up'], check=True)
+    baseline = addresses()
+    rules = subprocess.check_output(['ip', '-4', 'rule'])
+    server, client = start(), start()
+    gone, final = start(), start()  # Fork before creating the control pipe so EOF is observable.
+    assert len({server[2], client[2], os.readlink('/proc/self/ns/net')}) == 3
+    node = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    assert node.stdout.readline() == 'ready\n'
+    assert b'dport 8082 prohibit' in subprocess.check_output(['ip', '-4', 'rule'])
+    # Failed acquisition must leave the first address available for the real add.
+    leases = json.load(open('investigations/s3/inputs/lease.json'))
+    golden = json.load(open('investigations/s3/golden/lease.json'))
+    change('lease', dict(pid=1, request=leases[0]), 'linkError')
+    for request, expected in zip(leases, golden['results'], strict=True):
+        owner = server if request['sandbox'] == 's1' else client
+        value = change('lease', dict(pid=owner[0], request=request), expected['code'])
+        assert value == expected['value']
+    ask(server, 'clean')
+    ask(client, 'policy', POD)
+    change('lease', dict(pid=client[0], request=dict(leases[2], op='delete')))
+    ask(client, 'clean')
+    # Kernel teardown removes a veth pair when the sandbox exits first.
+    assert lease(gone, 'gone') == POD
+    ask(gone, 'policy', '10.0.0.2')
+    gone[1].send(b'["stop"]')
+    assert os.waitpid(gone[0], 0)[1] == 0
+    gone[1].close()
+    for _ in range(100):
+        if 'bke1' not in dict(socket.if_nameindex()).values():
+            break
+        time.sleep(0.01)
+    assert 'bke1' not in dict(socket.if_nameindex()).values()
+    lease(gone, 'gone', 'delete')
+    print('E1 release after sandbox exit OK')
+    print('E1 failed bind rollback, live v0 replacement and stale delete OK')
+    assert lease(server, 'u1', attempt=3) == POD
+    assert lease(server, 'u1', code='duplicate', attempt=3) == POD
+    assert lease(client, 'u2') == '10.0.0.2'
+    for child, peer in [(server, '10.0.0.2'), (client, POD)]:
+        ask(child, 'policy', peer)
+    for name in ['all', 'bke1', 'bke2']:
+        assert open(f'/proc/sys/net/ipv4/conf/{name}/rp_filter').read().strip() == '1'
+    ask(server, 'serve')
+    ask(client, 'denied')
+    ask(client, 'tcp', POD, 8080)
+    print('E1 Pod IP echo and E2 denied TCP/8082, route restrictions OK')
+    exercise(server, client)
+    for child, uid in [(server, 'u1'), (client, 'u2')]:
+        attempt = 3 if uid == 'u1' else 1
+        lease(child, uid, 'delete', attempt=attempt)
+        lease(child, uid, 'delete', 'duplicate', attempt)
+        ask(child, 'clean')
+        child[1].send(b'["stop"]')
+        assert os.waitpid(child[0], 0)[1] == 0
+    # Leave a live link for the role's deferred cleanup on EOF.
+    assert lease(final, 'final') == POD
+    node.stdin.close()
+    assert node.wait(timeout=5) == 0
+    ask(final, 'clean')
+    final[1].send(b'["stop"]')
+    assert os.waitpid(final[0], 0)[1] == 0
+    final[1].close()
+    assert subprocess.check_output(['ip', '-4', 'rule']) == rules
+    assert addresses() == baseline and socket.if_nameindex() == [(1, 'lo')]
+    assert not subprocess.check_output(['ip', '-4', 'route'])
+    assert not subprocess.check_output(['ss', '-H', '-lntu'])
+    print('Cleanup OK: both peers removed, baseline addresses, no routes or listeners')
+
+
+if __name__ == '__main__':
+    run(['./node'])
