@@ -180,7 +180,7 @@ Create the cluster CA on the node, issue and renew server, node and admin certif
 
 Find the AMD64 worker failure by rerunning the original suite under its lower CPU quota. Automate the reference app, soak and upgrade runs. Extend the G3 ledger with the new passes, and run all 462 tests once more as information.
 
-Prepare the first tagged release: reproducible binaries for both architectures, checksums, signatures, a dependency list, a license, install and recovery instructions, and a plain list of what is unsupported. Move from the pinned OpenSSL 3.5.4 to a currently patched release, and recheck the Clang vectorizer warning.
+Prepare the first tagged release: reproducible binaries for both architectures, checksums, signatures, a dependency list, third-party license notices, install and recovery instructions, and a plain list of what is unsupported. Move from the pinned OpenSSL 3.5.4 to a currently patched release, and recheck the Clang vectorizer warning.
 
 **Pass when** — Both architectures satisfy every condition in *Pass when*, and someone who did not build BloodKube completes the reference app using only the published instructions.
 
@@ -223,9 +223,9 @@ G4 is not conformance. It leaves out more than one node, high availability, RBAC
 
 Until RBAC arrives, only administrators can change the cluster. ServiceAccount tokens identify a Pod but grant nothing beyond discovery, and node credentials keep their existing node-only scope. Secrets are not encrypted in the store. A NetworkPolicy object must be refused, not accepted and left unenforced.
 
-## Decisions to make first
+## Decisions
 
-1. **Privileges.** Recommended: a small root service that owns mounts, cgroups and networking, with every Pod in its own user namespace. Fully unprivileged operation is safer, but limits networking and file ownership and needs extra host setup.
-2. **Supported systems.** Recommended: Debian 13 and Ubuntu 26.04 LTS on both architectures. Each extra distribution adds a full gate run.
-3. **Claim sizes.** Recommended: treat the requested size as a scheduling value, as many local provisioners do, and protect the node with disk-pressure limits. Hard limits need filesystem quotas that a default install may not have.
-4. **License.** The public repository has none, so nobody else has clear permission to use a release. Choose one before Q6.
+1. **BloodKube runs as a small root service** that owns mounts, cgroups and networking. Every Pod gets its own user namespace.
+2. **The first supported systems are Debian 13 and Ubuntu 26.04 LTS** on both architectures. Each extra distribution adds a full gate run.
+3. **Claim sizes are not hard limits.** The requested size is a scheduling value, and disk-pressure limits protect the node. The documentation must say so.
+4. **The license is Apache 2.0.** See [LICENSE](LICENSE).
