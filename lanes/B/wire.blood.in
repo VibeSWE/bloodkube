@@ -4,13 +4,19 @@ fn jsonResponse(code: u64, data: str) -> Response {
     Response { code: code, media: "application/json", body: std.bytes.of_str(data) }
 }
 
-fn version(kind: str) -> str { if kind == "Pod" { "v1" } else { "apps/v1" } }
+fn version(kind: str) -> str {
+    if kind == "Pod" || kind == "Service" { return "v1" }
+    if kind == "EndpointSlice" { return "discovery.k8s.io/v1" }
+    "apps/v1"
+}
 
 fn objectJson(o: Object) -> str {
     let labels = Map.new<str,str>()
+    if o.kind == "EndpointSlice" { labels.insert("kubernetes.io/service-name", "svc") }
     if o.label != "" { labels.insert("app", o.label.clone()) }
     let meta = Metadata { name: o.name.clone(), r#namespace: o.ns.clone(), uid: o.uid.clone(),
         resourceVersion: "${o.rv}", labels: labels }
+    if o.packaged { return packagedJson(o, meta) }
     if o.kind == "Pod" {
         return std.json.encode(Pod { apiVersion: "v1", kind: "Pod", metadata: meta,
             spec: PodSpec { nodeName: o.node.clone() }, status: PodStatus { phase: o.phase.clone() } })

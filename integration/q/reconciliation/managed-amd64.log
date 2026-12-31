@@ -1,0 +1,49 @@
+Linux 7.2.5-3-omarchy x86_64
+blood 0.0.28 (#5cdd2c22, store vintage #0a10e4f8)
+investigations/s3/schema.json: OK
+investigations/s3/golden/resource.json: OK
+investigations/s3/golden/store.json: OK
+investigations/s3/golden/auth.json: OK
+investigations/s3/inputs/resource.json: OK
+investigations/s3/inputs/store.json: OK
+investigations/s3/inputs/auth.json: OK
+libssl.a: OK
+libcrypto.a: OK
+/usr/bin/ld: /dev/shm/bkf.GRXMZXqs/tmp/ccOMONI4.o: in function `main':
+probe.c:(.text+0x116): warning: Using 'getaddrinfo' in statically linked applications requires at runtime the shared libraries from the glibc version used for linking
+linux/amd64 sha256:25d2ddddfde7b13ab17ffb7b3f0325caba66d8aab37787e69cf805dac232adb3 layout 5121d416ec4c915ff05021128e2df5a40780ee442561f094ecdc3e19509246cb
+ok: check
+ok listed=0 picked=17 executed=17 passed=17 failed=0 skipped=0 refused=0
+ok: built bloodkube.main -> bloodkube
+14ed9d05347ab26bd95b3f0d6e13a6ed2545091fa6e9b8d6db9c642d98ac5b46  bloodkube
+ 0x0000000000000001 (NEEDED)             Shared library: [libc.so.6]
+pid=3462310 stdout=A
+worker=3462311 adopted=3462310 ready=1
+pid=3462310 samples=3
+pid=3462310 stdout=B
+pid=3462325 stdout=A
+worker=3462326 adopted=3462325 ready=1
+pid=3462325 samples=3
+pid=3462325 stdout=B
+alpha 3462310 pod-alpha limits verified
+beta 3462325 pod-beta limits verified
+kernel denied fork at pids.max=12, CPU throttled periods 15
+pid=3462310 stdout=C
+pid=3462310 exit=37
+pid=3462572 stdout=A
+worker=3462573 adopted=3462572 ready=1
+pid=3462572 samples=3
+pid=3462572 stdout=B
+alpha 3462572 pod-alpha limits verified
+pid=3462572 stdout=C
+pid=3462572 exit=37
+pid=3462325 stdout=C
+pid=3462325 exit=37
+pid=3462618 stdout=A
+worker=3462619 adopted=3462618 ready=1
+pid=3462618 samples=3
+pid=3462618 stdout=B
+beta 3462618 pod-beta limits verified
+pid=3462618 stdout=C
+pid=3462618 exit=37
+independent replacement, stale exit, replay and cgroup cleanup passed

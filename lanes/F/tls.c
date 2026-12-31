@@ -3,6 +3,7 @@
 #include <openssl/ssl.h>
 #include <openssl/x509v3.h>
 #include <signal.h>
+#include <poll.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/time.h>
@@ -158,4 +159,10 @@ int fh_get(int port, const char *path, size_t len, char *out, size_t cap) {
     }
     finish();
     return result;
+}
+
+// Permit a pending scheduler to retry without an incoming API request.
+int fh_incoming(void) {
+    struct pollfd p = {listener, POLLIN, 0};
+    return poll(&p, 1, 500);
 }

@@ -14,13 +14,13 @@
 
 #define REQUIRE(ok) do { if (!(ok)) { dprintf(2, "probe: %s (errno %d)\n", #ok, errno); _exit(99); } } while (0)
 
-static char uid[3];
+static char uid[32];
+static size_t uid_len;
 
 static void marker(void) {
     int fd = open("/data/marker", O_WRONLY | O_CREAT | O_EXCL, 0600);
     if (fd >= 0) {
-        REQUIRE(!strcmp(uid, "u1"));
-        REQUIRE(write(fd, uid, 2) == 2 && !fsync(fd));
+        REQUIRE(write(fd, uid, uid_len) == (ssize_t)uid_len && !fsync(fd));
         close(fd);
         fd = open("/data", O_DIRECTORY | O_RDONLY);
         REQUIRE(fd >= 0 && !fsync(fd));
@@ -30,9 +30,11 @@ static void marker(void) {
         REQUIRE(errno == EEXIST);
         dprintf(2, "pid1 marker retained\n");
     }
-    char data[3];
+    char data[sizeof uid];
     fd = open("/data/marker", O_RDONLY);
-    REQUIRE(fd >= 0 && read(fd, data, sizeof data) == 2 && !memcmp(data, "u1", 2));
+    REQUIRE(fd >= 0);
+    ssize_t n = read(fd, data, sizeof data);
+    REQUIRE(n > 1 && n < (ssize_t)sizeof data && data[0] == 'u');
     close(fd);
 }
 
@@ -49,7 +51,7 @@ static void serve(void) {
         REQUIRE(poll(fds, 2, -1) > 0);
         if (fds[1].revents & POLLIN) {
             int peer = accept(listener, NULL, NULL);
-            REQUIRE(peer >= 0 && send(peer, uid, 2, MSG_NOSIGNAL) == 2);
+            REQUIRE(peer >= 0 && send(peer, uid, uid_len, MSG_NOSIGNAL) == (ssize_t)uid_len);
             close(peer);
         }
         if (fds[0].revents) {
@@ -60,28 +62,41 @@ static void serve(void) {
     }
 }
 
-static void check_service(void) {
+static void check_service(int direct) {
     struct addrinfo hints = {.ai_family=AF_INET, .ai_socktype=SOCK_STREAM}, *result;
-    int rc = getaddrinfo("svc.ns.svc.cluster.local.", "8081", &hints, &result);
+    int rc = getaddrinfo(direct ? "10.0.0.1" : "svc.ns.svc.cluster.local.", direct ? "8080" : "8081", &hints, &result);
     REQUIRE(rc == 0);
     struct sockaddr_in *address = (struct sockaddr_in *)result->ai_addr;
-    REQUIRE(ntohl(address->sin_addr.s_addr) == 0x0a600001);
+    REQUIRE(ntohl(address->sin_addr.s_addr) == (direct ? 0x0a000001 : 0x0a600001));
     int fd = socket(AF_INET, SOCK_STREAM, 0);
     REQUIRE(fd >= 0 && !connect(fd, result->ai_addr, result->ai_addrlen));
     freeaddrinfo(result);
-    char data[2];
-    REQUIRE(recv(fd, data, 2, MSG_WAITALL) == 2 && !memcmp(uid, data, 2));
+    char data[sizeof uid];
+    REQUIRE(recv(fd, data, sizeof data, MSG_WAITALL) == (ssize_t)uid_len && !memcmp(uid, data, uid_len));
     close(fd);
-    dprintf(2, "sandbox DNS svc.ns.svc.cluster.local -> 10.96.0.1:8081 TCP uid=%s\n", uid);
+    if (direct) dprintf(2, "sandbox Pod IP TCP uid=%s\n", uid);
+    else dprintf(2, "sandbox DNS svc.ns.svc.cluster.local -> 10.96.0.1:8081 TCP uid=%s\n", uid);
     REQUIRE(write(1, "A\nB\nC\n", 6) == 6);
 }
 
-int main(void) {
+int main(int argc, char **argv) {
     if (getpid() != 1) alarm(15);
+    // Managed slots use their own claim and no routed E lease.
+    if (argc == 2 && !strcmp(argv[1], "local")) {
+        char gate;
+        REQUIRE(write(1, "A\n", 2) == 2);
+        REQUIRE(read(0, &gate, 1) == 1 && gate == 'g');
+        REQUIRE(write(1, "B\n", 2) == 2);
+        REQUIRE(read(0, &gate, 1) == 1 && gate == 'g');
+        REQUIRE(write(1, "C\n", 2) == 2);
+        return 37;
+    }
     int file = open("/uid", O_RDONLY);
-    REQUIRE(file >= 0 && read(file, uid, sizeof uid) == 2);
+    REQUIRE(file >= 0);
+    uid_len = read(file, uid, sizeof uid);
+    REQUIRE(uid_len > 1 && uid_len < sizeof uid && uid[0] == 'u');
     close(file);
     if (getpid() == 1) serve();
-    else check_service();
+    else check_service(argc == 2 && !strcmp(argv[1], "direct"));
     return 37;
 }

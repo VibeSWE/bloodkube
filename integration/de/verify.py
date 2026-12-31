@@ -89,3 +89,18 @@ for key, expected_log in [('u2/1', 'ABC'), ('u1/2', 'stale')]:
 assert socket.if_nameindex() == [(1, 'lo')] and inventory() == baseline
 print('PASS D+E: one PID across worker SIGKILL, three sandboxes, four live DNS/TCP checks')
 print('PASS volume retained, stale attempts fenced, logs archived, links/routes/rules/listeners restored')
+
+# A restart must reconstruct the retired UID fence from the input prefix.
+# The newer delivery for u1 follows the saved u2 assignment on disk.
+assert (state/'checkpoint').read_bytes() == (state/'journal').read_bytes()
+saved = json.loads((state/'checkpoint').read_text())
+assert saved['generation'] == 3 and saved['cursor'] == 4
+assert sp.check_output([exe, 'runtime', 'resume', 'u2/1@2'], cwd=state, env=env, text=True) == 'stale'
+(state/'journal').write_bytes(b'{')
+replay = sp.run([exe, 'runtime'], cwd=state, env=env, capture_output=True, text=True,
+                stdin=sp.DEVNULL, timeout=15, check=True)
+assert [json.loads(line) for line in replay.stdout.splitlines()] == expected[5:]
+assert 'stdout=A' not in replay.stderr and len(list(state.glob('exit-*'))) == 3
+assert (state/'checkpoint').read_bytes() == (state/'journal').read_bytes()
+assert inventory() == baseline
+print('PASS checkpoint repaired reader journal and replay fenced retired UID without relaunch')

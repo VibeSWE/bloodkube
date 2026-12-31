@@ -64,6 +64,8 @@ Implement the role planner, install journal, supervisor, pinned TLS provider, sc
 
 ### Q · Test harness
 
+**Native acceptance passed on Linux ARM64 and AMD64.** The [verification report](integration/q/README.md) separates candidate replay, simulation and proof results. Clean-guest G1 and Blean correspondence remain pending.
+
 **Verification** · Requires G0
 
 Wire production transitions to deterministic providers. Prepare the independent stock client, clean-host runner, fault corpus and selected Blean obligations.
@@ -73,6 +75,8 @@ Wire production transitions to deterministic providers. Prepare the independent 
 ## Three integration tests that run independently
 
 ### I1 · Reconcile
+
+**Passed on native Linux ARM64 and AMD64** with A’s durable store and a live D/E sandbox. See the [controller review and evidence](integration/c/README.md).
 
 **Control loops** · Requires B, C
 

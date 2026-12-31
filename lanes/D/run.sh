@@ -4,7 +4,7 @@ export PYTHONOPTIMIZE=0
 cd "$(dirname "$0")"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-cp package.blood runtime.blood network.blood main.blood native.c peer.c ../../investigations/s2/pack.py ../../investigations/s2/probe.S "$tmp/"
+cp multi.py recovery.py manager.blood manager.c package.blood runtime.blood network.blood main.blood native.c peer.c ../../investigations/s2/pack.py ../../investigations/s2/probe.S "$tmp/"
 sed 's/^namespace bloodkube$/namespace bkd/' ../../s3_v0.blood > "$tmp/contracts.blood"
 cp ../../investigations/s3/inputs/attempt.json "$tmp/input.json"
 cp ../../investigations/s3/golden/attempt.json "$tmp/golden.json"
@@ -52,3 +52,6 @@ assert all(r["logs"] == "ABC" and r["status"] == 37 for r in history)
 assert json.loads(Path("journal").read_text()) in history
 print("v0 golden matched, 3 exits, marker retained, sandbox collected")
 PY
+cd ..
+python3 recovery.py
+python3 multi.py

@@ -32,6 +32,35 @@ int fh_lock(int exclusive) {
 static pid_t anchor;
 static int control = -1, sandbox = -1, lease = -1;
 
+// This socket belongs to the supervisor, so replacing a server need not
+// replace a sandbox. The new server relists and reasserts its desired UID.
+enum { SERVER_LINK = 101 };
+static int dynamic, bridge = -1, routed;
+static char bound[32], binding_revision[24];
+
+int fh_enable(void) {
+    if (mkdir("workload", 0700) && errno != EEXIST) return 0;
+    dynamic = 1;
+    return 1;
+}
+
+int fh_linked(void) {
+    int type;
+    socklen_t len = sizeof type;
+    return !getsockopt(SERVER_LINK, SOL_SOCKET, SO_TYPE, &type, &len) && type == SOCK_SEQPACKET;
+}
+
+static int exchange(int fd, const char *bytes, size_t n) {
+    struct pollfd p = {fd, POLLIN, 0};
+    char answer;
+    return send(fd, bytes, n, MSG_NOSIGNAL) == (ssize_t)n &&
+        poll(&p, 1, 20000) > 0 && recv(fd, &answer, 1, 0) == 1 && answer == 'K';
+}
+
+int fh_sync(const char *bytes, size_t n) {
+    return n > 0 && n < 4096 && exchange(SERVER_LINK, bytes, n);
+}
+
 static int receive_sandbox(void) {
     struct pollfd p = {control, POLLIN, 0};
     if (poll(&p, 1, 8000) <= 0) return -1;
@@ -54,7 +83,7 @@ static int drain_anchor(void) {
     if (sandbox >= 0) close(sandbox);
     if (control >= 0) close(control);
     control = sandbox = -1;
-    if (!anchor) return 0;
+    if (!anchor) return 1;
     int status;
     for (int i = 0; i < 500; ++i) {
         pid_t rc = waitpid(anchor, &status, WNOHANG);
@@ -84,7 +113,9 @@ int fh_anchor(int start) {
     pid_t pid = fork();
     if (!pid) {
         if (!workload_dir() || dup2(pair[1], STDOUT_FILENO) < 0) _exit(70);
-        execl("/proc/self/exe", "bk", "runtime", "anchor", NULL);
+        if (dynamic)
+            execl("/proc/self/exe", "bk", "runtime", "bound", bound, binding_revision, NULL);
+        else execl("/proc/self/exe", "bk", "runtime", "anchor", NULL);
         _exit(70);
     }
     close(pair[1]);
@@ -99,10 +130,15 @@ int fh_anchor(int start) {
 
 // Preserve the worker lease across the transition from credential check
 // to runtime adoption. Neither descriptor is needed by the server.
-int fh_attach(void) {
+int fh_attach(const char *uid, size_t n, int route) {
     if (lease < 0 || fcntl(100, F_GETFD) < 0 || !workload_dir() ||
         fcntl(lease, F_SETFD, 0) < 0) return 0;
-    execl("/proc/self/exe", "bk", "runtime", "attach", NULL);
+    if (n) {
+        if (n >= sizeof bound) return 0;
+        memcpy(bound, uid, n);
+        bound[n] = 0;
+        execl("/proc/self/exe", "bk", "runtime", "adopt", bound, route ? "service" : "direct", NULL);
+    } else execl("/proc/self/exe", "bk", "runtime", "attach", NULL);
     return 0;
 }
 
@@ -117,6 +153,7 @@ int fh_claim(int server) {
 static pid_t children[2];
 
 void fh_stop(int server) {
+    if (server && bridge >= 0) { close(bridge); bridge = -1; }
     pid_t pid = children[server];
     if (pid > 0) {
         kill(pid, SIGTERM);
@@ -139,21 +176,32 @@ void fh_stop(int server) {
 int fh_start(int server) {
     int p[2];
     if (pipe(p)) return -1;
+    int channel[2] = {-1, -1};
+    if (dynamic && server && socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0, channel)) {
+        close(p[0]); close(p[1]); return -1;
+    }
     pid_t owner = getpid(), pid = fork();
     if (pid == 0) {
         close(p[0]);
         if (prctl(PR_SET_PDEATHSIG, SIGTERM) || getppid() != owner ||
             dup2(p[1], STDOUT_FILENO) < 0) _exit(70);
         close(p[1]);
+        if (channel[1] >= 0 && dup2(channel[1], SERVER_LINK) < 0) _exit(70);
         if (!server && sandbox >= 0) {
             if (dup2(sandbox, 100) < 0) _exit(70);
-            execl("/proc/self/exe", "bk", "service", "worker", "managed", NULL);
+            if (dynamic) execl("/proc/self/exe", "bk", "service", "worker", "bound",
+                               bound, routed ? "service" : "direct", NULL);
+            else execl("/proc/self/exe", "bk", "service", "worker", "managed", NULL);
             _exit(70);
         }
         execl("/proc/self/exe", "bk", "service", server ? "server" : "worker", NULL);
         _exit(70);
     }
     close(p[1]);
+    if (channel[1] >= 0) {
+        close(channel[1]);
+        bridge = channel[0];
+    }
     if (pid < 0) { close(p[0]); return -1; }
     children[server] = pid;
     struct pollfd fd = {p[0], POLLIN, 0};
@@ -175,6 +223,38 @@ int fh_start(int server) {
 
 void fh_idle(void) { for (;;) pause(); }
 
+// Commands are serialized with service restarts. P waits for D readiness,
+// network commands wait for E, W waits for the authenticated worker probe.
+static int reconcile_command(char *msg) {
+    if (!strcmp(msg, "stop")) {
+        if (!bound[0]) return 1;
+        fh_stop(0);
+        if (!drain_anchor()) return 0;
+        bound[0] = 0;
+        return fh_start(0) == 0;
+    }
+    if (!strncmp(msg, "prepare ", 8)) {
+        char uid[32], revision[24], tail;
+        if (sscanf(msg+8, "%31s %23[0-9]%c", uid, revision, &tail) != 2 ||
+            uid[0] != 'u' || !uid[1] || strspn(uid+1, "0123456789") != strlen(uid+1)) return 0;
+        if (!strcmp(bound, uid)) return sandbox >= 0;
+        fh_stop(0);
+        if (!drain_anchor()) return 0;
+        strcpy(bound, uid);
+        strcpy(binding_revision, revision);
+        return fh_anchor(1);
+    }
+    if (sandbox < 0) return 0;
+    if (!strncmp(msg, "service ", 8) || !strncmp(msg, "endpoint ", 9))
+        return exchange(control, msg, strlen(msg));
+    if (strcmp(msg, "direct") && strcmp(msg, "routed")) return 0;
+    int via_service = !strcmp(msg, "routed");
+    if (children[0] && routed == via_service) return 1;
+    fh_stop(0);
+    routed = via_service;
+    return fh_start(0) == 0;
+}
+
 // stdin: s/w restart a service, q or EOF drains the group.
 int fh_event(void) {
     for (;;) {
@@ -184,10 +264,20 @@ int fh_event(void) {
                 return i + 2;
             }
         }
-        struct pollfd fds[] = {{0, POLLIN, 0}, {control, POLLIN, 0}, {sandbox, POLLIN, 0}};
-        int rc = poll(fds, 3, 100);
+        struct pollfd fds[] = {{0, POLLIN, 0}, {control, POLLIN, 0}, {sandbox, POLLIN, 0}, {bridge, POLLIN, 0}};
+        int rc = poll(fds, 4, 100);
         if (rc > 0 && (fds[1].revents || fds[2].revents)) return -2;
         if (rc < 0 && errno != EINTR) return -2;
+        if (rc > 0 && fds[3].revents) {
+            char msg[4096];
+            ssize_t n = recv(bridge, msg, sizeof msg, MSG_TRUNC);
+            if (n <= 0) { close(bridge); bridge = -1; continue; }
+            if ((size_t)n >= sizeof msg) return -2;
+            msg[n] = 0;
+            if (!reconcile_command(msg)) return -2;
+            (void)send(bridge, "K", 1, MSG_NOSIGNAL);
+            continue;
+        }
         if (rc > 0) {
             char c;
             if (read(0, &c, 1) != 1 || c == 'q') return -1;
@@ -204,4 +294,23 @@ int fh_running(int server) {
     int state = !flock(fd, LOCK_SH | LOCK_NB) ? 0 : errno == EWOULDBLOCK ? 1 : -1;
     close(fd);
     return state;
+}
+
+// A local slot requires an authenticated worker lease and room for the
+// private claim. Check without changing a user-supplied path.
+int fh_feasible(void) {
+    if (fh_running(0) != 1) return 0;
+    int dir = open("workload", O_DIRECTORY | O_NOFOLLOW | O_RDONLY | O_CLOEXEC);
+    if (dir < 0) return 0;
+    struct stat st;
+    int ok = !fstat(dir, &st) && st.st_uid == geteuid() && !(st.st_mode & 077)
+        && !faccessat(dir, ".", W_OK | X_OK, 0);
+    int claim = openat(dir, "claim", O_DIRECTORY | O_NOFOLLOW | O_RDONLY | O_CLOEXEC);
+    if (claim >= 0) {
+        ok = ok && !fstat(claim, &st) && st.st_uid == geteuid() && !(st.st_mode & 077)
+            && !faccessat(claim, ".", W_OK | X_OK, 0);
+        close(claim);
+    } else if (errno != ENOENT) ok = 0;
+    close(dir);
+    return ok;
 }

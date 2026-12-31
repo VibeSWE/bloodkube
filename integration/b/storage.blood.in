@@ -30,22 +30,37 @@ fn projection(s: State) -> machinery.Store fails { Fault } {
 
 // One writer owns the WAL. A candidate change never survives rejection or
 // escapes to a client until A has committed and synced the exact same revision.
-fn transact(fd: i32, mut s: State, principal: str, req: machinery.Request) -> machinery.Response
+fn transact(dir: i32, fd: i32, mut s: State, principal: str, req: machinery.Request) -> machinery.Response
     needs { Disk, Http } fails { Fault } {
     let db = projection(s)?
     let before = db.history.len()
     let response = machinery.serve(mut db, principal, req)
     if db.history.len() == before { return response }
-    let e = db.history[before].clone()
+    commit_api(dir, fd, mut s, db.history[before])?
+    response
+}
+
+fn commit_api(dir: i32, fd: i32, mut s: State, e: machinery.Event) needs { Disk, Http } fails { Fault } {
+    if e.obj.rv != s.revision + 1 { fail .Corrupt }
     let key = object_key(e.obj)
     let op = if e.action == "DELETED" { "delete" } else { "put" }
-    let command = S3StoreV0 { op: op.clone(), request: "api-${e.obj.rv}",
+    let scope = epoch(s)
+    let scoped = if scope == 0 { op.clone() } else { "$op@$scope" }
+    let command = S3StoreV0 { op: scoped, request: "api-${e.obj.rv}",
         revision: current(s, key), key: key.clone(), value: std.json.encode(e) }
-    let outcome = propose(fd, mut s, command)?
+    let outcome = propose(dir, fd, mut s, command)?
     if outcome.code != "ok" || s.revision != e.obj.rv { fail .Corrupt }
     let path = if e.obj.kind == "Pod" { "/api/v1/namespaces/${e.obj.ns}/pods" }
+        else if e.obj.kind == "Service" { "/api/v1/namespaces/${e.obj.ns}/services" }
+        else if e.obj.kind == "EndpointSlice" { "/apis/discovery.k8s.io/v1/namespaces/${e.obj.ns}/endpointslices" }
+        else if e.obj.kind == "ReplicaSet" { "/apis/apps/v1/namespaces/${e.obj.ns}/replicasets" }
         else { "/apis/apps/v1/namespaces/${e.obj.ns}/deployments" }
     Http.publish(path, 0, machinery.change(e, false).body)
-    Http.publish(path, 1, machinery.change(e, true).body)
-    response
+    if !e.obj.packaged { Http.publish(path, 1, machinery.change(e, true).body) }
+}
+
+test "I2 values from before the controller projection still decode" {
+    let old = "{\"action\":\"ADDED\",\"obj\":{\"kind\":\"Pod\",\"ns\":\"ns\",\"name\":\"p\",\"uid\":\"u1\",\"rv\":1,\"node\":\"n1\",\"phase\":\"\",\"label\":\"\",\"desired\":1,\"ready\":0}}"
+    let e = std.json.decode<machinery.Event>(old)?
+    assert !e.obj.packaged && e.obj.owner == "" && e.obj.target == ""
 }

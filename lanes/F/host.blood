@@ -2,7 +2,12 @@ namespace fhost
 
 pub extern service Host {
     fn anchor(start: i32) -> i32 = "fh_anchor"
-    fn attach() -> i32 = "fh_attach"
+    fn enable() -> i32 = "fh_enable"
+    fn linked() -> i32 = "fh_linked"
+    fn feasible() -> i32 = "fh_feasible"
+    fn incoming() -> i32 = "fh_incoming"
+    fn sync(command: [u8]) -> i32 = "fh_sync"
+    fn attach(uid: [u8], route: i32) -> i32 = "fh_attach"
     fn running(server: i32) -> i32 = "fh_running"
     fn get(port: i32, path: [u8], mut buf: [u8]) -> i32 = "fh_get"
     fn lock(exclusive: i32) -> i32 = "fh_lock"
@@ -117,7 +122,7 @@ pub fn serve() -> u8 needs { Host, std.sys.Fs, std.sys.Stdio } fails { std.sys.I
     }
 }
 
-fn supervise(role: str, cluster: str, node: str, managed: bool) -> u8 needs { Host } {
+fn supervise(role: str, cluster: str, node: str, managed: bool, dynamic: bool) -> u8 needs { Host } {
     let server = services(role).contains("server")
     let worker = services(role).contains("worker")
     // Preflight the entire installed role before starting any child.
@@ -151,7 +156,7 @@ fn supervise(role: str, cluster: str, node: str, managed: bool) -> u8 needs { Ho
         if Host.start(which) < 0 { rc = 70; break }
     }
     Host.stop(0)
-    if managed && Host.anchor(0) == 0 { rc = 70 }
+    if (managed || dynamic) && Host.anchor(0) == 0 { rc = 70 }
     Host.stop(1)
     rc
 }
@@ -183,25 +188,36 @@ fn dispatch(a: Vec<str>) -> u8 needs { Host, std.sys.Fs, std.sys.Stdio } fails {
         if !services(r[3]).contains("worker") || Host.credentials(0, r[1], r[2]) == 0 { return 77 }
         return get_pod(a[3], a[4])?
     }
+    if a.len() == 2 && a[0] == "start" && a[1] == "--controllers" {
+        if r[3] != "combined" || r[2] != "n1" || std.sys.Fs.exists("workload/input.json")? ||
+            std.sys.Fs.exists("assignment")? || Host.enable() == 0 { return 77 }
+        return supervise(r[3], r[1], r[2], false, true)
+    }
     if a.len() == 1 && a[0] == "start" {
         let managed = services(r[3]).contains("worker") && std.sys.Fs.exists("workload/input.json")?
         if managed && (r[2] != "n1" || !std.sys.Fs.exists("assignment")? ||
             std.sys.Fs.read_text("assignment")? != "ns/p u1 n1") { return 77 }
-        return supervise(r[3], r[1], r[2], managed)
+        return supervise(r[3], r[1], r[2], managed, false)
     }
     let managed_worker = a.len() == 3 && a[0] == "service" && a[1] == "worker" && a[2] == "managed"
-    if managed_worker || (a.len() == 2 && a[0] == "service") {
+    let bound = a.len() == 5 && a[0] == "service" && a[1] == "worker" && a[2] == "bound"
+    if bound || managed_worker || (a.len() == 2 && a[0] == "service") {
         if !((a[1] == "server" || a[1] == "worker") && services(r[3]).contains(a[1])) { return 77 }
         let server: i32 = if a[1] == "server" { 1 } else { 0 }
         if Host.claim(server) == 0 { return 75 }
         if Host.credentials(server, r[1], r[2]) == 0 { return 77 }
         // The entry point provides the server loop after this preflight.
         if server == 1 { return 0 }
+        if bound {
+            if r[2] != "n1" || !label(a[3]) { return 77 }
+            let _ = Host.attach(a[3], if a[4] == "service" { 1 } else { 0 })
+            return 70
+        }
         if managed_worker {
             if !std.sys.Fs.exists("workload/input.json")? { return 77 }
             if r[2] != "n1" || !std.sys.Fs.exists("assignment")? ||
                 std.sys.Fs.read_text("assignment")? != "ns/p u1 n1" { return 77 }
-            let _ = Host.attach()
+            let _ = Host.attach("", 0)
             return 70
         }
         if std.sys.Fs.exists("workload/input.json")? { return 77 }

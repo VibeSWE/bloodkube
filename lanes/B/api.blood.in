@@ -5,7 +5,8 @@ namespace machinery
 @derive(std.Json)
 pub struct Object {
     kind: str, ns: str, name: str, uid: str, rv: u64,
-    node: str, phase: str, label: str, desired: u64, ready: u64
+    node: str, phase: str, label: str, desired: u64, ready: u64,
+    packaged: bool = false, owner: str = "", target: str = ""
 }
 @derive(std.Json)
 pub struct Event { action: str, obj: Object }
@@ -14,7 +15,7 @@ pub fn fixture() -> Store { Store { history: [], floor: 0, revision: 0 } }
 pub fn compact(mut db: Store) { db.floor = db.revision }
 
 pub struct Request {
-    method: str, path: str, body: str, accept: str, watch: bool, cursor: str, limit: u64 = 0
+    method: str, path: str, body: str, accept: str, watch: bool, cursor: str, limit: u64 = 0, controlled: bool = false
 }
 pub struct Response { code: u64, media: str, body: Vec<u8> }
 
@@ -29,7 +30,7 @@ fn validOptionalText(v: std.json.Value, key: str) -> bool {
     item.is_str()
 }
 
-fn latest(db: Store, kind: str, ns: str, name: str) -> Object {
+pub fn latest(db: Store, kind: str, ns: str, name: str) -> Object {
     let found = Object { kind: kind.clone(), ns: ns.clone(), name: name.clone(),
         uid: "", rv: 0, node: "", phase: "", label: "", desired: 1, ready: 0 }
     for e in db.history {
@@ -49,29 +50,40 @@ fn allowed(principal: str, method: str, sub: str, obj: Object) -> bool {
 }
 
 pub fn serve(mut db: Store, principal: str, req: Request) -> Response {
-    let info = discovery(req.path)
+    let info = if req.controlled { fullDiscovery(req.path) } else { discovery(req.path) }
     if (req.watch || req.limit != 0 || req.cursor != "") && (req.method != "GET" || info != "") { return problem(400, "BadRequest", false) }
     if info != "" && req.method == "GET" && !acceptsJson(req.accept) {
         return problem(406, "NotAcceptable", false)
     }
     if info != "" && req.method == "GET" { return jsonResponse(200, info) }
     let apps = req.path.starts_with("/apis/apps/v1/namespaces/")
-    let base: u64 = if apps { 4 } else { 3 }
+    let slices = req.controlled && req.path.starts_with("/apis/discovery.k8s.io/v1/namespaces/")
+    let base: u64 = if apps || slices { 4 } else { 3 }
     let parts = req.path.split("/")
-    if (!apps && !req.path.starts_with("/api/v1/namespaces/")) ||
+    if (!apps && !slices && !req.path.starts_with("/api/v1/namespaces/")) ||
         parts.len() < base + 3 || parts.len() > base + 5 ||
-        parts[base + 1] == "" || parts[base + 2] != (if apps { "deployments" } else { "pods" }) {
+        parts[base + 1] == "" {
         return problem(404, "NotFound", false)
     }
     let collection = parts.len() == base + 3
     let sub = parts.get(base + 4) ?? ""
-    let kind = if apps { "Deployment" } else { "Pod" }
+    let plural = parts[base + 2]
+    let kind = if apps && plural == "deployments" { "Deployment" }
+        else if req.controlled && apps && plural == "replicasets" { "ReplicaSet" }
+        else if slices && plural == "endpointslices" { "EndpointSlice" }
+        else if !apps && !slices && plural == "pods" { "Pod" }
+        else if req.controlled && !apps && !slices && plural == "services" { "Service" }
+        else { return problem(404, "NotFound", false) }
     let ns = parts[base + 1].clone()
     let name = parts.get(base + 3) ?? ""
-    let pb = protobuf(req.accept)
+    let pb = !req.controlled && protobuf(req.accept)
     let obj = latest(db, kind, ns, name)
     if !allowed(principal, req.method, sub, obj) { return problem(403, "Forbidden", pb) }
-    if !acceptable(req.accept) { return problem(406, "NotAcceptable", false) }
+    if (req.controlled && !acceptsJson(req.accept)) || !acceptable(req.accept) { return problem(406, "NotAcceptable", false) }
+    if (kind == "ReplicaSet" || kind == "EndpointSlice") && req.method != "GET" {
+        return problem(403, "Forbidden", pb)
+    }
+    if sub != "" && kind != "Pod" && kind != "Deployment" { return problem(404, "NotFound", pb) }
     if (sub != "" && sub != "status" && (apps || sub != "binding")) ||
         (!collection && name == "") || req.path.ends_with("/") { return problem(404, "NotFound", pb) }
     if (req.watch && !collection) || (req.limit != 0 && (!collection || req.watch)) {
@@ -116,6 +128,17 @@ pub fn serve(mut db: Store, principal: str, req: Request) -> Response {
         ((req.method == "PUT" || rv != "") && rv != "${obj.rv}") {
         return problem(409, "Conflict", pb)
     }
+    if req.controlled && !remove {
+        if kind == "Service" {
+            if !create || !serviceSpec(obj, body) { return problem(422, "Invalid", false) }
+            obj.packaged = true
+        } else if kind == "Deployment" && sub == "" {
+            if !deploymentSpec(obj, body) { return problem(422, "Invalid", false) }
+            obj.packaged = true
+        } else if obj.packaged || (kind == "Pod" && ns == "ns" && supplied == "demo-0") {
+            return problem(403, "Forbidden", false)
+        }
+    }
     if bind {
         let target = body.get("target") ?? std.json.Value.Null
         if obj.node != "" { return problem(409, "Conflict", pb) }
@@ -138,9 +161,11 @@ pub fn serve(mut db: Store, principal: str, req: Request) -> Response {
         if apps {
             let count = spec.get("replicas") ?? std.json.Value.from_u64(1)
             obj.desired = count.as_u64() ?? 2147483648
+            if req.controlled && obj.desired > 1 { return problem(422, "Invalid", false) }
             if obj.desired > 2147483647 { return problem(422, "Invalid", pb) }
         } else if create { obj.node = field(spec, "nodeName") }
     }
+    if obj.packaged { obj.label = "demo" }
     obj.rv = next
     let action = if create { "ADDED" } else if remove { "DELETED" } else { "MODIFIED" }
     db.revision = next

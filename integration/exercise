@@ -1,0 +1,26 @@
+#!/bin/bash
+# Called from the private staging directory after the shared candidate build.
+set -euo pipefail
+suite=${1:?suite required}
+stage=$PWD
+case "$suite" in c|b|f|de|ae) ;; *) exit 2 ;; esac
+repo=$(cd "$(dirname "$0")/.." && pwd)
+host=$(readlink /proc/self/ns/net)
+if [[ $suite == c ]]; then
+    timeout 100 unshare -Urnpf --mount-proc python3 -Bu control_test.py "$host"
+fi
+if [[ $suite == b ]]; then
+    timeout 90 unshare -Urnpf --mount-proc python3 -Bu api_test.py "$host"
+fi
+if [[ $suite == f ]]; then
+    (cd "$repo/lanes/F"; python3 -Bu test.py "$stage/bloodkube" --api)
+    timeout 110 unshare -Urnpf --mount-proc python3 -Bu supervise.py "$host"
+fi
+if [[ $suite == de ]]; then
+    timeout 70 unshare -Urnpf --mount-proc python3 -u verify.py "$host"
+fi
+if [[ $suite == ae ]]; then
+    for phase in first restart; do
+        timeout 45 unshare -Urnpf --mount-proc python3 -u replay.py "$host" "$phase"
+    done
+fi

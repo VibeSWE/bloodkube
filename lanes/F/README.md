@@ -1,6 +1,6 @@
 # F · Linux host and identity
 
-[Integrated F/D/E](../../integration/f/README.md) covers the current supervisor, both architectures and the live runtime hook. [Integrated B/A/F](../../integration/b/README.md) serves persisted Pods over mTLS. The standalone F test exercises the idle worker without a workload.
+[Integrated F/D/E](../../integration/f/README.md) covers the current supervisor, both architectures and the live runtime hook. [Integrated B/A/F](../../integration/b/README.md) serves persisted Pods over mTLS. [Integrated C](../../integration/c/README.md) adds the optional `start --controllers` profile for the combined n1 role. The standalone F test exercises the idle worker without a workload.
 
 Run from the repository root as an ordinary user. The runner stages this standalone package outside the checkout, builds offline, exercises one executable and deletes the temporary directories. It prefers matching native G0 archives and otherwise uses system OpenSSL development files. Python 3, the OpenSSL CLI, readelf and a native Blood toolchain are test dependencies. No registration, live install, network dependency or other lane is required.
 

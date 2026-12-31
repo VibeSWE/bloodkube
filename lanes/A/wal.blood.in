@@ -2,6 +2,8 @@ namespace bloodkube
 
 extern service Disk {
     fn open(path: [u8]) -> i32 = "bk_a_open"
+    fn wal(dir: i32) -> i32 = "bk_a_wal"
+    fn install(dir: i32, fd: i32, data: [u8]) -> i32 = "bk_a_install"
     fn close(fd: i32) = "bk_a_close"
     fn read(fd: i32, pos: u64, mut dst: [u8]) -> i64 = "bk_a_read"
     fn trim(fd: i32, pos: u64) -> i32 = "bk_a_trim"
@@ -14,7 +16,11 @@ const MAX_FRAME: u64 = 65536
 const MAX_LOG: u64 = 16777216
 
 fn frame(body: str) -> std.bytes.Bytes fails { Fault } {
-    if body.is_empty() || body.len() > MAX_FRAME { fail .Limit }
+    encode_frame(body, MAX_FRAME)?
+}
+
+fn encode_frame(body: str, limit: u64) -> std.bytes.Bytes fails { Fault } {
+    if body.is_empty() || body.len() > limit { fail .Limit }
     let b = std.bytes.Bytes.new()
     b.push_u64_le(body.len())
     let check = std.hash.crc32c(b)
@@ -24,18 +30,19 @@ fn frame(body: str) -> std.bytes.Bytes fails { Fault } {
     b
 }
 
-fn read_frame(fd: i32, mut pos: u64) -> Option<str> needs { Disk } fails { Fault } {
+fn read_frame(fd: i32, base: u64, mut pos: u64, checkpoint: bool) -> Option<str> needs { Disk } fails { Fault } {
     let h = std.bytes.Bytes.zeroed(16)
-    let got = Disk.read(fd, pos, mut h.slice_mut(0, 16))
+    let got = Disk.read(fd, base + pos, mut h.slice_mut(0, 16))
     if got < 0 { fail .Io }
     if got == 16 {
         let n = std.bytes.load_u64_le(h, 0)
-        if n == 0 || n > MAX_FRAME || std.hash.crc32c(h.view_range(0, 8)) != std.bytes.load_u32_le(h, 8) {
+        let limit = if checkpoint { MAX_CHECKPOINT } else { MAX_FRAME }
+        if n == 0 || n > limit || std.hash.crc32c(h.view_range(0, 8)) != std.bytes.load_u32_le(h, 8) {
             fail .Corrupt
         }
-        if pos + 16 + n > MAX_LOG { fail .Limit }
+        if !checkpoint && pos + 16 + n > MAX_LOG { fail .Limit }
         let b = std.bytes.Bytes.zeroed(n)
-        let size = Disk.read(fd, pos + 16, mut b.slice_mut(0, n))
+        let size = Disk.read(fd, base + pos + 16, mut b.slice_mut(0, n))
         if size < 0 { fail .Io }
         if size.to_u64() == n {
             if std.hash.crc32c(b) != std.bytes.load_u32_le(h, 12) { fail .Corrupt }
@@ -43,8 +50,9 @@ fn read_frame(fd: i32, mut pos: u64) -> Option<str> needs { Disk } fails { Fault
             return .Some(b.to_str() catch { _ => fail .Corrupt })
         }
     }
+    if checkpoint { fail .Corrupt }
     // Fence even a complete but previously unsynced last proposal before serving.
-    if got != 0 && Disk.trim(fd, pos) != 0 { fail .Io }
+    if got != 0 && Disk.trim(fd, base + pos) != 0 { fail .Io }
     if Disk.sync(fd) != 0 { fail .Io }
     .None
 }

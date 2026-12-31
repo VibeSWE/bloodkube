@@ -1,0 +1,49 @@
+namespace verification
+
+@derive(std.Json)
+struct Event { service: str, uid: str, address: str, revision: u64, state: str }
+@derive(std.Json)
+struct ResultRow { code: str, value: str, effect: str, retry: str }
+
+// v0 has one service and one Pod lifetime. Preserve the deletion watermark.
+fn project(events: Vec<Event>, omit: bool) -> Vec<ResultRow> {
+    let rows = Vec.new<ResultRow>()
+    let watermark: u64 = 0
+    let route = ""
+    for e in events {
+        let code = "ok"
+        let effect = ""
+        if e.revision <= watermark {
+            code = if e.revision == watermark { "duplicate" } else { "stale" }
+        } else {
+            watermark = e.revision
+            effect = "${e.state} ${e.uid}@$watermark"
+            route = if e.state == "ready" && !omit { e.address.clone() } else { "" }
+        }
+        rows.push(ResultRow { code, value: route.clone(), effect, retry: "none" })
+    }
+    rows
+}
+
+test "withdrawal survives replay and missing endpoint is observable" {
+    let ready = Event { service: "ns/svc", uid: "u1", address: "ip", revision: 1, state: "ready" }
+    let gone = Event { service: "ns/svc", uid: "u1", address: "ip", revision: 3, state: "deleted" }
+    let rows = project([ready.clone(), gone, ready.clone()], false)
+    assert rows[0].value == "ip"
+    assert rows[2].code == "stale" && rows[2].value == ""
+    assert project([ready], true)[0].value == ""
+}
+
+pub fn main() fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        let input = std.sys.Stdio.read_all_bytes(65536)?.to_str()?
+        if args[0] == "endpoint" || args[0] == "omit" {
+            let events = std.json.decode<Vec<Event>>(input)?
+            std.sys.Stdio.write_out(std.json.encode(project(events, args[0] == "omit")))?
+        } else {
+            let draw = std.json.decode<Draw>(input)?
+            std.sys.Stdio.write_out(std.json.encode(replay(draw, args[0] == "inject")))?
+        }
+    }
+}
