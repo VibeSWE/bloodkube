@@ -79,7 +79,20 @@ static struct sockaddr_in local(int port) {
                                 .sin_addr.s_addr = htonl(INADDR_LOOPBACK)};
 }
 
-int fh_listen(void) {
+// The test link is a two-host documentation subnet inside the G1 VM.
+// Never use a wildcard or fall back to another interface.
+static int test_listener = -1;
+
+int fh_listen(int test_link) {
+    if (test_link) {
+        struct sockaddr_in test = local(6443);
+        test.sin_addr.s_addr = htonl(0xc0000202);
+        test_listener = socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
+        if (test_listener < 0 ||
+            setsockopt(test_listener, SOL_SOCKET, SO_BINDTODEVICE, "eth0", sizeof("eth0")) ||
+            bind(test_listener, (void *)&test, sizeof test) || listen(test_listener, 8))
+            return -1;
+    }
     struct sockaddr_in addr = local(0);
     socklen_t n = sizeof(addr);
     listener = socket(AF_INET, SOCK_STREAM, 0);
@@ -101,8 +114,25 @@ static void finish(void) {
     close(conn);
 }
 
+static int incoming(int timeout) {
+    struct pollfd fds[] = {{listener, POLLIN, 0}, {test_listener, POLLIN, 0}};
+    int rc = poll(fds, 2, timeout);
+    if (rc <= 0) return rc;
+    if (fds[0].revents & POLLIN) return listener;
+    if (fds[1].revents & POLLIN) return test_listener;
+    return -1;
+}
+
 int fh_receive(char *out, size_t cap) {
-    conn = accept(listener, NULL, NULL);
+    int fd = incoming(-1);
+    if (fd < 0) return -1;
+    struct sockaddr_in peer;
+    socklen_t len = sizeof peer;
+    conn = accept(fd, (void *)&peer, &len);
+    if (conn >= 0 && fd == test_listener && peer.sin_addr.s_addr != htonl(0xc0000201)) {
+        close(conn);
+        return 0;
+    }
     if (conn < 0) return -1;
     char cn[96];
     if (begin() && SSL_accept(session) == 1 &&
@@ -163,6 +193,5 @@ int fh_get(int port, const char *path, size_t len, char *out, size_t cap) {
 
 // Permit a pending scheduler to retry without an incoming API request.
 int fh_incoming(void) {
-    struct pollfd p = {listener, POLLIN, 0};
-    return poll(&p, 1, 500);
+    return incoming(500);
 }

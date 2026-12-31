@@ -1,4 +1,4 @@
-"""Boot the offline installation prefix of G1 in two native KVM guests."""
+"""Check G1 installation, sandbox preflight and stock kubectl in two native KVM boots."""
 import argparse
 import json
 from pathlib import Path
@@ -16,6 +16,7 @@ ROOT = HERE.parents[1]
 sys.path[:0] = [str(ROOT / "lanes/Q"), str(ROOT / "lanes/F")]
 from providers import MACHINES, audit, digest
 from fixtures import provision
+import link
 
 
 def require(ok, reason):
@@ -26,23 +27,30 @@ def require(ok, reason):
 def verify_trace(arch, phase, lines):
     """Accept only a complete, ordered trace from the specified boot."""
     identity = f"v0 red n1 combined linux/{arch} 0.0.28"
-    expected = [f"boot {phase} ([a-f0-9-]{{36}})", "interfaces lo"]
+    expected = [f"boot {phase} ([a-f0-9-]{{36}})"]
     if phase == "install":
-        expected.extend(["blank", "plan", "install " + re.escape(identity),
+        expected.extend(["interfaces lo", "blank", "plan", "install " + re.escape(identity),
                          "duplicate " + re.escape(identity)])
     else:
-        expected.extend(["recovered " + re.escape(identity), "conflicting-node-denied",
-                         r"processes (\d+) (\d+) (\d+)",
-                         r"loopback 127\.0\.0\.1:(\d+)", "unassigned-denied", "stopped"])
+        expected.extend(["loopback up", "recovered " + re.escape(identity),
+                         "conflicting-node-denied", r"interfaces lo eth0 192\.0\.2\.2/30"])
+        for event, result in (("local-only", "client connection refused"),
+                              (link.LINK, "client mTLS required, stock kubectl discovered pods and read revision 0")):
+            expected.extend([r"sandbox preflight pid=\d+ namespaces=user,pid,mnt,net samples=3 marker=verified logs=ABC exit=37 cleaned",
+                             r"processes (\d+) (\d+) (\d+)", r"loopback 127\.0\.0\.1:(\d+)",
+                             "unassigned-denied", re.escape(event), result, "stopped"])
+        expected.extend(["link-closed", "client connection refused"])
     expected.append(f"complete {phase}")
     for i, pattern in enumerate(expected):
         row = lines[i] if i < len(lines) else "(missing)"
         require(re.fullmatch(pattern, row), f"{phase} event {i} expected {pattern}, got {row}")
     require(len(lines) == len(expected), f"{phase} extra events {lines[len(expected):]}")
-    if phase == "restart":
-        pids = [int(x) for x in lines[4].split()[1:]]
-        require(min(pids) > 1 and len(set(pids)) == 3, "invalid process tree")
-        require(0 < int(lines[5].split(":")[1]) <= 65535, "invalid listener port")
+    for i, row in enumerate(lines):
+        if row.startswith("processes "):
+            pids = [int(x) for x in row.split()[1:]]
+            pids.append(int(lines[i-1].split("pid=")[1].split()[0]))
+            require(min(pids) > 1 and len(set(pids)) == 4, "invalid process tree")
+            require(0 < int(lines[i+1].split(":")[1]) <= 65535, "invalid listener port")
     return str(uuid.UUID(lines[0].split()[-1]))
 
 
@@ -53,7 +61,7 @@ def pack(root, archive):
                input=("\n".join(files) + "\n").encode(), stdout=stream, check=True)
 
 
-def ramdisks(work, candidate, module, artifact):
+def ramdisks(work, candidate, module, artifact, release):
     root = work / "root"
     root.mkdir()
     for path in ("proc", "sys", "dev", "disk", "usr/lib"):
@@ -67,6 +75,16 @@ def ramdisks(work, candidate, module, artifact):
         shutil.copy(Path("/usr/lib") / lib, root / "usr/lib" / lib)
     if module:
         shutil.copy(module, root / "virtio_mmio.ko")
+    modules = sp.check_output(["modprobe", "--set-version", release, "--show-depends",
+                               "virtio_net"], text=True)
+    for i, line in enumerate(line for line in modules.splitlines() if line.startswith("insmod ")):
+        src = Path(line.split()[1])
+        dest = root / f"net-{i}.ko"
+        if src.suffix == ".zst":
+            with dest.open("wb") as out:
+                sp.run(["zstd", "-dc", src], stdout=out, check=True)
+        else:
+            shutil.copy(src, dest)
     # Seal the second boot before staging any installer files or credentials.
     pack(root, work / "restart.cpio")
     shutil.copy(candidate, root / "candidate")
@@ -88,18 +106,14 @@ def boot(work, arch, kernel, phase, report):
            "-initrd", phase + ".cpio", "-append",
            f"console={console} quiet panic=-1 -- {phase} {int(time.time())}",
            "-drive", "if=none,id=state,file=node.img,format=raw", "-device", device + ",drive=state"]
+    if phase == "restart":
+        link.tap()
+        nic = "virtio-net-device" if arm else "virtio-net-pci"
+        cmd += ["-netdev", "tap,id=client,ifname=g1,script=no,downscript=no",
+                "-device", nic + ",netdev=client,mac=52:54:00:00:01:02"]
     entry = dict(phase=phase, initramfs=digest(work / (phase + ".cpio")))
     report["boots"].append(entry)
-    try:
-        result = sp.run(cmd, cwd=work, stdin=sp.DEVNULL, stdout=sp.PIPE, stderr=sp.STDOUT,
-                        timeout=60)
-        output = result.stdout
-        entry["exit"] = result.returncode
-    except sp.TimeoutExpired as exc:
-        output = exc.stdout or b""
-        entry["exit"] = "timeout"
-    log = output.decode(errors="replace").splitlines()
-    entry["events"] = [line[3:] for line in log if line.startswith("G1 ")]
+    log = link.observe(work, cmd, entry)
     for line in entry["events"]:
         print(line, flush=True)
     try:
@@ -120,11 +134,13 @@ def exercise(args, report):
     arch = next(a for a, m in MACHINES.items() if m[0] == platform.machine())
     kernel = args.kernel.resolve(strict=True)
     candidate = args.candidate.resolve(strict=True)
+    version = sp.check_output(["kubectl", "--kubeconfig=/dev/null", "version", "--client", "-o", "json"])
     report.update(arch=arch, kernel_sha256=digest(kernel), artifact=audit(candidate, arch),
-                  credentials="disposable F issuer", network="no NIC", accelerator="kvm")
+                  credentials="disposable F issuer", network=link.NETWORK, accelerator="kvm",
+                  kubectl=json.loads(version)["clientVersion"]["gitVersion"])
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
-        ramdisks(work, candidate, args.module, report["artifact"])
+        ramdisks(work, candidate, args.module, report["artifact"], args.release or kernel.parent.name)
         disk = work / "node.img"
         with disk.open("xb") as f:
             f.truncate(96 << 20)
@@ -134,16 +150,19 @@ def exercise(args, report):
         first, second = report["boots"]
         require(first["boot_id"] != second["boot_id"], "same boot ID after restart")
     report["install_reboot"] = "passed"
+    report["sandbox_and_link"] = "passed"
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("candidate", type=Path)
     parser.add_argument("--kernel", type=Path, required=True)
+    parser.add_argument("--release", help="kernel module release, defaults to parent directory of kernel")
     parser.add_argument("--module", type=Path, help="matching uncompressed virtio_mmio.ko")
     parser.add_argument("--report", type=Path, required=True)
+    link.isolate()
     args = parser.parse_args()
-    report = dict(g1="pending", install_reboot="failed", boots=[])
+    report = dict(g1="pending", install_reboot="failed", sandbox_and_link="failed", boots=[])
     try:
         exercise(args, report)
     except Exception as exc:
@@ -151,7 +170,7 @@ def main():
         raise
     finally:
         args.report.write_text(json.dumps(report, indent=2) + "\n")
-    print("PASS offline install and reboot", report["arch"], report["artifact"]["sha256"])
+    print("PASS offline boot, sandbox and stock kubectl", report["arch"], report["artifact"]["sha256"])
 
 
 if __name__ == "__main__":

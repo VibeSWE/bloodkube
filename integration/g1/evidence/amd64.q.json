@@ -1,5 +1,5 @@
 {
-  "blood": "blood 0.0.29 (#4ad347e3, store vintage #0a10e4f8)",
+  "blood": "blood 0.0.29 (#67953a98, store vintage #0a10e4f8)",
   "fixture": {
     "endpoint": [
       {
@@ -190,8 +190,8 @@
             "libc.so.6"
           ],
           "oci_manifest": "sha256:25d2ddddfde7b13ab17ffb7b3f0325caba66d8aab37787e69cf805dac232adb3",
-          "sha256": "b6485bd24fb68c7db0f5489f581408f455195b6eb90d56a6268c06fe17743587",
-          "source_sha256": "450f3d64bffccd2c170ee7fe0a34e4aa89b5bc2a32d0f67907a9f7191aa4feca"
+          "sha256": "5c6b0a5db5480a8c905728fbd3f83b1255d52076e419a5755244f11350643b74",
+          "source_sha256": "924bde0f4c4f5c7de41028f977e094cfd1a2e44b071c6b62a57de5a713076201"
         },
         "controls": {
           "missing_coverage": "unfired required faults: lost-reply, torn-tail",
@@ -395,7 +395,7 @@
           {
             "action": "ready",
             "value": {
-              "container": "28/net:[4026538036]",
+              "container": "36/net:[4026537968]",
               "node": "n1",
               "pod": "u3"
             }
@@ -417,7 +417,7 @@
           {
             "action": "restart-api",
             "value": {
-              "container": "28/net:[4026538036]",
+              "container": "36/net:[4026537968]",
               "node": "n1",
               "pod": "u3"
             }
@@ -425,7 +425,7 @@
           {
             "action": "restart-worker",
             "value": {
-              "container": "28/net:[4026538036]",
+              "container": "36/net:[4026537968]",
               "node": "n1",
               "pod": "u3"
             }

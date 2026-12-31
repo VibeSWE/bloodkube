@@ -1,8 +1,10 @@
 """Offline regressions for the two guest traces."""
 from copy import deepcopy
 import unittest
+from subprocess import CompletedProcess
+from unittest.mock import patch
 
-from boot import HERE
+from boot import HERE, link
 from check import check_boot, check_log, read_report
 
 
@@ -10,17 +12,17 @@ class BootEvidence(unittest.TestCase):
     def setUp(self):
         self.report = read_report(HERE / "evidence/arm64.json")
         q = read_report(HERE / "evidence/arm64.q.json")
-        self.artifact = q["gates"]["arm64"]["native"]["artifact"]
+        self.native = q["gates"]["arm64"]["native"]
 
     def reject(self, report):
         with self.assertRaises(ValueError):
-            check_boot("arm64", report, self.artifact)
+            check_boot("arm64", report, self.native)
 
     def test_archives(self):
         for arch in ("arm64", "amd64"):
             q = read_report(HERE / f"evidence/{arch}.q.json")
             check_boot(arch, read_report(HERE / f"evidence/{arch}.json"),
-                       q["gates"][arch]["native"]["artifact"])
+                       q["gates"][arch]["native"])
 
     def test_each_observation_required(self):
         for i, boot in enumerate(self.report["boots"]):
@@ -37,11 +39,29 @@ class BootEvidence(unittest.TestCase):
         self.reject(self.report)
 
     def test_tampered_observations(self):
+        events = self.report["boots"][1]["events"]
         for i, value in [(1, "interfaces lo eth0"), (2, "recovered v0 red n2 combined linux/arm64 0.0.28"),
-                         (4, "processes 2 3 3"), (5, "loopback 0.0.0.0:443"), (5, "loopback 127.0.0.1:0")]:
+                         (4, "interfaces lo eth0 eth1"), (5, events[5].replace("samples=3", "samples=0")),
+                         (6, "processes 2 3 3"), (7, "loopback 0.0.0.0:443"), (7, "loopback 127.0.0.1:0"),
+                         (10, "client connected"), (12, events[12].removesuffix(" cleaned")),
+                         (16, "test-link 0.0.0.0:6443"), (17, "client mTLS optional"),
+                         (20, "client connected")]:
             with self.subTest(event=value):
                 report = deepcopy(self.report)
                 report["boots"][1]["events"][i] = value
+                self.reject(report)
+
+    def test_sandbox_identity(self):
+        events = self.report["boots"][1]["events"]
+        pid = events[5].split()[2]
+        events[5] = events[5].replace(pid, "pid=" + events[6].split()[2])
+        self.reject(self.report)
+
+    def test_client_setup(self):
+        for key, value in [("network", "bridged"), ("kubectl", "v0"), ("sandbox_and_link", "pending")]:
+            with self.subTest(field=key):
+                report = deepcopy(self.report)
+                report[key] = value
                 self.reject(report)
 
     def test_conflicting_results(self):
@@ -54,6 +74,32 @@ class BootEvidence(unittest.TestCase):
         self.report["g1"] = "passed"
         self.reject(self.report)
 
+    def test_no_false_certificate_rejection(self):
+        for error in ("error: EOF", "connection refused", "x509: unknown authority", ""):
+            with self.subTest(error=error), patch.object(link.sp, "run") as run:
+                run.return_value = CompletedProcess([], int(bool(error)), "", error)
+                with self.assertRaisesRegex(RuntimeError, "expected client certificate"):
+                    link.client(HERE, link.LINK)
+                run.assert_called_once()
+
+    def test_isolated_client_credentials(self):
+        with patch.object(link.sp, "run") as run:
+            run.side_effect = [
+                CompletedProcess([], 1, "", "remote error: tls: certificate required"),
+                CompletedProcess([], 0, '{"kind":"List","items":[]}'),
+                CompletedProcess([], 0, '{"kind":"PodList","items":[],"metadata":{"resourceVersion":"0"}}'),
+            ]
+            link.client(HERE, link.LINK)
+        self.assertEqual(len(run.call_args_list), 3)
+        for i, call in enumerate(run.call_args_list):
+            cmd = call.args[0]
+            self.assertEqual(set(call.kwargs["env"]), {"HOME", "PATH"})
+            self.assertIn("--kubeconfig=/dev/null", cmd)
+            self.assertIn("--tls-server-name=red.bk.test", cmd)
+            self.assertIn(f"--certificate-authority={HERE}/ca.pem", cmd)
+            self.assertEqual(f"--client-certificate={HERE}/admin.pem" in cmd, i > 0)
+            self.assertEqual(f"--client-key={HERE}/admin.key" in cmd, i > 0)
+
     def test_stale_log(self):
         lines = (HERE / "evidence/arm64.q.log").read_text().splitlines()
         check_log("arm64", self.report, lines)
@@ -61,5 +107,5 @@ class BootEvidence(unittest.TestCase):
             check_log("arm64", self.report, lines[:-1])
 
     def test_wrong_candidate(self):
-        self.artifact["sha256"] = "0" * 64
+        self.native["artifact"]["sha256"] = "0" * 64
         self.reject(self.report)

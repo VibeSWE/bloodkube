@@ -20,4 +20,4 @@ The [durable API](integration/b/README.md) connects B to A’s WAL and F’s mTL
 
 [Q verification](integration/q/README.md) runs the native fault corpus and all five suites against one candidate. Use `integration/run q --report /tmp/bloodkube-q.json` to preserve a machine-readable report. The native runs and the clean-guest G1 gate are tracked separately.
 
-[G1 offline installation and reboot](integration/g1/README.md) runs the same verified candidate in a blank native KVM guest on each architecture. The first two boots pass on ARM64 and AMD64. The complete offline workload gate remains open.
+[G1 offline boot, sandbox preflight and isolated kubectl](integration/g1/README.md) runs the same verified candidate in a blank native KVM guest on each architecture. Both architectures pass the private sandbox checks and stock kubectl discovery over mTLS. The complete offline workload gate remains open.

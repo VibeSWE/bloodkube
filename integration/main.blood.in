@@ -18,8 +18,8 @@ pub fn main() fails { bkd.LeaseFailure, std.sys.IoError, std.Malformed, std.json
             bkd.run(args.slice(1, args.len()), true)?
         } else {
             let code = fhost.run(args)?
-            if code == 0 && args.len() == 2 && args[0] == "service" && args[1] == "server" {
-                std.os.exit(api_server()?)
+            if code == 0 && args.len() >= 2 && args[0] == "service" && args[1] == "server" {
+                std.os.exit(api_server(args.len() == 3)?)
             }
             std.os.exit(code)
         }

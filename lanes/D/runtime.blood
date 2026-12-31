@@ -1,6 +1,9 @@
 namespace bkd
 
 pub extern service Linux {
+    fn preflight_begin() = "bkd_preflight_begin"
+    fn preflight_check(pid: i32) = "bkd_preflight_check"
+    fn preflight_end() = "bkd_preflight_end"
     fn network(start: i32) = "bkd_network"
     fn request(line: [u8], mut out: [u8]) -> i32 = "bkd_request"
     fn offer() = "bkd_offer"
@@ -352,4 +355,21 @@ pub fn attach_bound(uid: str, routed: bool) needs { Linux, std.sys.Fs }
     let marker = std.sys.Fs.read_text("claim/marker")?
     assert marker.starts_with("u") && marker.len() > 1 && marker.len() < 32
     Linux.adopt(state.pid, uid, marker, 2, if routed { 1 } else { 2 })
+}
+
+// Exercise the embedded image, a private claim and the real exec monitor
+// before the controller can admit assignments. Never consume a Pod UID.
+pub fn preflight() needs { Linux, std.sys.Fs, std.sys.Stdio }
+    fails { LeaseFailure, std.sys.IoError, std.Malformed, std.json.Bad } {
+    Linux.preflight_begin()
+    Linux.setup()
+    let a = S3AttemptV0 { op: "assign", uid: "preflight", node: "n1", attempt: 1, revision: 1 }
+    let pid = launch(1, 0, a, 2, false)?
+    Linux.preflight_check(pid)
+    assert std.sys.Fs.read_text("claim/marker")? == a.uid
+    retire(a, pid, false, false)?
+    let final = read_state()?
+    assert final.logs == "ABC" && final.status == 37 && final.pid == pid
+    Linux.preflight_end()
+    std.sys.Stdio.eprintln("sandbox preflight pid=$pid namespaces=user,pid,mnt,net samples=3 marker=verified logs=ABC exit=37 cleaned")
 }

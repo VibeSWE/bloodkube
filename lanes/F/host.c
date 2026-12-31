@@ -38,7 +38,10 @@ enum { SERVER_LINK = 101 };
 static int dynamic, bridge = -1, routed;
 static char bound[32], binding_revision[24];
 
-int fh_enable(void) {
+static int test_link;
+
+int fh_enable(int enable_test_link) {
+    test_link = enable_test_link;
     if (mkdir("workload", 0700) && errno != EEXIST) return 0;
     dynamic = 1;
     return 1;
@@ -192,6 +195,10 @@ int fh_start(int server) {
             if (dynamic) execl("/proc/self/exe", "bk", "service", "worker", "bound",
                                bound, routed ? "service" : "direct", NULL);
             else execl("/proc/self/exe", "bk", "service", "worker", "managed", NULL);
+            _exit(70);
+        }
+        if (server && test_link) {
+            execl("/proc/self/exe", "bk", "service", "server", "--test-link", NULL);
             _exit(70);
         }
         execl("/proc/self/exe", "bk", "service", server ? "server" : "worker", NULL);

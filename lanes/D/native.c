@@ -482,3 +482,38 @@ void bkd_ack(void) {
     // A server restart may close the request path during teardown.
     (void)send(STDOUT_FILENO, "K", 1, MSG_NOSIGNAL);
 }
+
+// A private, disposable slot. Never sweep the installed workload directory.
+static char scratch[] = ".preflight-XXXXXX";
+static int parent_dir;
+void bkd_preflight_begin(void) {
+    parent_dir = open(".", O_DIRECTORY | O_CLOEXEC);
+    CHECK(parent_dir);
+    REQUIRE(mkdtemp(scratch));
+    CHECK(chdir(scratch));
+}
+
+void bkd_preflight_check(int pid) {
+    const char *names[] = {"user", "pid", "mnt", "net"};
+    for (size_t i = 0; i < sizeof names / sizeof *names; i++) {
+        char path[80];
+        struct stat host, child;
+        snprintf(path, sizeof path, "/proc/self/ns/%s", names[i]);
+        CHECK(stat(path, &host));
+        snprintf(path, sizeof path, "/proc/%d/ns/%s", pid, names[i]);
+        CHECK(stat(path, &child));
+        REQUIRE(host.st_ino != child.st_ino);
+    }
+}
+
+void bkd_preflight_end(void) {
+    CHECK(unlink("claim/marker"));
+    CHECK(rmdir("claim"));
+    CHECK(unlink("exit-1"));
+    CHECK(unlink("journal"));
+    CHECK(unlink("checkpoint"));
+    CHECK(unlink(DIGEST));
+    CHECK(fchdir(parent_dir));
+    CHECK(close(parent_dir));
+    CHECK(rmdir(scratch));
+}

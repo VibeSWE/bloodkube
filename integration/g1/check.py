@@ -1,18 +1,21 @@
-"""Validate the offline install and reboot evidence against the native Q pair."""
+"""Validate the offline boot, sandbox and stock client evidence against the native Q pair."""
 import argparse
 from pathlib import Path
 import re
 
-from boot import HERE, require, verify_trace
+from boot import HERE, link, require, verify_trace
 from check_log import read_report
 from pair import check_pair
 
 
-def check_boot(arch, report, artifact):
+def check_boot(arch, report, native):
+    artifact = native["artifact"]
     require(report["arch"] == arch and report["g1"] == "pending", "wrong target or gate")
     require(report["install_reboot"] == "passed" and "first_failure" not in report,
             "install and reboot did not pass")
-    require(report["accelerator"] == "kvm" and report["network"] == "no NIC"
+    require(report.get("sandbox_and_link") == "passed", "sandbox or client test incomplete")
+    require(report.get("kubectl") == native["stock_mtls"], "stock client version mismatch")
+    require(report["accelerator"] == "kvm" and report["network"] == link.NETWORK
             and report["credentials"] == "disposable F issuer", "unexpected guest setup")
     for field in ("sha256", "loader", "needed"):
         require(report["artifact"][field] == artifact[field], f"Q candidate mismatch for {field}")
@@ -33,7 +36,7 @@ def check_log(arch, report, lines):
     expected = [f"Q native {arch} passed {sha}"]
     for boot in report["boots"]:
         expected.extend(boot["events"])
-    expected.append(f"PASS offline install and reboot {arch} {sha}")
+    expected.append(f"PASS offline boot, sandbox and stock kubectl {arch} {sha}")
     require(lines[-len(expected):] == expected, "VM events differ from the native run log")
 
 
@@ -44,11 +47,11 @@ def main():
     paths = {arch: args.reports / (arch + ".q.json") for arch in ("arm64", "amd64")}
     check_pair(paths, logs=True)
     for arch, path in paths.items():
-        artifact = read_report(path)["gates"][arch]["native"]["artifact"]
+        native = read_report(path)["gates"][arch]["native"]
         report = read_report(args.reports / (arch + ".json"))
-        check_boot(arch, report, artifact)
+        check_boot(arch, report, native)
         check_log(arch, report, path.with_suffix(".log").read_text().splitlines())
-        print("PASS", arch, "offline install and reboot with Q candidate", artifact["sha256"])
+        print("PASS", arch, "offline boot, sandbox and stock kubectl", report["kubectl"], native["artifact"]["sha256"])
     print("G1 pending")
 
 
