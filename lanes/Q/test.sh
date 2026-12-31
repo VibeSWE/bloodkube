@@ -1,5 +1,6 @@
 #!/bin/sh
 set -eu
+export PYTHONOPTIMIZE=0
 cd "$(dirname "$0")/../.."
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT

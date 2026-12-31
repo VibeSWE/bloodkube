@@ -8,6 +8,7 @@ import socket
 import subprocess as sp
 import sys
 import tempfile
+from q_providers import ready_addresses
 from clients import ready, stock, watch
 from fixtures import PODS, provision, request
 
@@ -65,6 +66,21 @@ def create(path, file):
     return stock(root, port, 'create', '--raw', path, '-f', '-', data=Path(file).read_text())
 
 
+def observe(action, value):
+    print("Q_ACTION " + json.dumps(dict(action=action, value=value)), flush=True)
+
+
+def running():
+    pod_uid, pid, namespace, _ = identity()
+    actual = local()
+    assert uid(actual) == pod_uid
+    return dict(pod=pod_uid, container=f"{pid}/{namespace}", node=actual["spec"]["nodeName"])
+
+
+def addresses():
+    return ready_addresses(stock(root, port, 'get', '--raw', slices))
+
+
 def exercise():
     global port
     server, port = ready(group, 'server')
@@ -89,6 +105,7 @@ def exercise():
     p = one(PODS)
     assert uid(pending) == uid(p)
     assert p['metadata']['resourceVersion'] == str(int(pending['metadata']['resourceVersion']) + 2)
+    observe("deployment", owner(p) == uid(one(replicas)))
     print('PASS blocked claim kept Pod Pending, repaired slot scheduled the same UID without API traffic')
     rs = one(replicas)
     assert p['spec']['nodeName'] == 'n1' and p['status']['conditions'][0]['status'] == 'True'
@@ -109,20 +126,29 @@ def exercise():
         assert b'10.96.0.1:8081' in sp.check_output(['ss', '-H', '-lnt'])
         assert uid(stock(root, port, 'get', 'endpointslice', 'svc-local', '-n', 'ns', '-o', 'json')) == uid(view)
         assert uid(stock(root, port, 'get', 'pod', 'demo-0', '-n', 'ns', '-o', 'json')) == uid(p)
+        observe("service", owner(view) == uid(svc))
+        observe("ready", running())
+        logs = sp.check_output([exe, 'runtime', 'logs', uid(p)+'/1'], env=env, cwd=work, timeout=5)
+        observe("logs", logs == b'A')
+        observe("endpoint", addresses())
+        observe("write", (work/'claim/marker').read_text())
         print('PASS Service selected the Ready Pod, one EndpointSlice and live sandbox DNS/TCP')
         before = (root/'api/store.wal').read_bytes()
         group.stdin.write(b's')
         new_server, port = ready(group, 'server')
         assert new_server != server and one(slices) == view and identity() == initial
+        observe("restart-api", running())
         os.kill(worker, signal.SIGKILL)
         worker, _ = ready(group, 'worker')
         assert identity() == initial and one(PODS) == p and one(replicas) == rs
         assert (root/'api/store.wal').read_bytes() == before
+        observe("restart-worker", running())
         print('PASS server relist and worker crash adoption, identical WAL, PID and Pod identity')
     api('DELETE', services+'/svc')
     ready(group, 'worker')
     assert not api('GET', slices)['items'] and identity() == initial
     assert b'10.96.0.1:8081' not in sp.check_output(['ss', '-H', '-lnt'])
+    observe("withdraw", addresses())
     create(services, 'service.json')
     ready(group, 'worker')
     assert uid(one(slices)) != uid(view) and identity() == initial
@@ -140,6 +166,8 @@ def exercise():
                                'status': {'phase': 'Failed'}}, name='worker', code=403)
     api('DELETE', pod, {'preconditions': {'uid': uid(p)}}, code=409)
     assert revision() == before and identity() == current
+    observe("replace", dict(pod=uid(new), marker=(work/'claim/marker').read_text()))
+    observe("replacement-endpoint", addresses())
     print('PASS replacement with new UID, retained claim and stale delete fencing', current)
     with watch(root, port, slices, revision()) as events:
         api('DELETE', deployments+'/demo')
@@ -150,6 +178,7 @@ def exercise():
     assert len(list(work.glob('exit-*'))) == 2 and not (work/'root').exists()
     assert not (root/'assignment').exists() and not (work/'input.json').exists()
     assert socket.if_nameindex() == [(1, 'lo')]
+    observe("delete", not addresses() and not api('GET', PODS)['items'])
     print('PASS cascading delete, withdrawal, two exit archives, clean network, no assignment fixtures')
     replacement = create(deployments, 'deployment.json')
     ready(group, 'worker')
@@ -169,7 +198,14 @@ with tempfile.TemporaryDirectory() as directory:
     root = Path(directory)
     work = root/'workload'
     provision(root)
-    sp.run([exe, 'apply', 'red', 'n1', 'combined', target], cwd=root, env=env, check=True)
+    for action in ('plan', 'apply', 'apply'):
+        decision = sp.check_output([exe, action, 'red', 'n1', 'combined', target],
+                                   cwd=root, env=env, text=True, timeout=5)
+        if action == 'plan':
+            observe("plan", decision.startswith('install ') and not (root/'intent').exists())
+        else:
+            _, cluster, node, *_ = (root/'identity').read_text().split()
+            observe("install", dict(cluster=cluster, node=node))
     group = sp.Popen([exe, 'start', '--controllers'], cwd=root, env=env, stdin=sp.PIPE, stdout=sp.PIPE, bufsize=0)
     try:
         exercise()

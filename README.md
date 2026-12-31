@@ -15,3 +15,5 @@ The starting package uses Blood 0.0.28. Run `blood check` and `blood test` at th
 The [durable API](integration/b/README.md) connects B to A’s WAL and F’s mTLS supervisor. Run `integration/run b` for the stock kubectl and watch tests.
 
 [API-driven reconciliation](integration/c/README.md) adds C to the same binary. Run `integration/run c` to deploy the packaged workload from an empty node, exercise service discovery and replace the Pod with its volume intact. Run `integration/run` for all five integration suites with one build.
+
+[Q verification](integration/q/README.md) runs the native fault corpus and all five suites against one candidate. Use `integration/run q --report /tmp/bloodkube-q.json` to preserve a machine-readable report. The native runs and the clean-guest G1 gate are tracked separately.

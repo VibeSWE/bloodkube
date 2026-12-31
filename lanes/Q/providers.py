@@ -27,6 +27,9 @@ def audit(binary, arch):
     allowed = {"libc.so.6", "libm.so.6", "libpthread.so.0", "libdl.so.2",
                "librt.so.1", "libgcc_s.so.1"}
     system = {"amd64": "/lib64/ld-linux-x86-64.so.2", "arm64": "/lib/ld-linux-aarch64.so.1"}
+    # Static OpenSSL can reference the architecture's own dynamic loader.
+    if loader == [system[arch]]:
+        allowed.add(Path(system[arch]).name)
     if (set(needed) - allowed or loader not in ([], [system[arch]]) or
             "(RPATH)" in info or "(RUNPATH)" in info):
         raise ValueError(f"unexpected runtime dependency: {loader} {needed}")
@@ -80,14 +83,17 @@ def stock(port, ca=None):
         env = dict(HOME=home, PATH=os.environ["PATH"])
         data = subprocess.check_output(args + ["get", "--raw", path],
                                        env=env, timeout=10)
-        slices = json.loads(data)
-        if slices["kind"] != "EndpointSliceList":
-            raise ValueError("expected EndpointSliceList")
-        return [addr for item in slices["items"]
-                if item["metadata"]["labels"].get("kubernetes.io/service-name") == "svc"
-                for ep in item["endpoints"] if ep["conditions"].get("ready") is True
-                and not ep["conditions"].get("terminating")
-                for addr in ep["addresses"]]
+        return ready_addresses(json.loads(data))
+
+
+def ready_addresses(slices):
+    if slices["kind"] != "EndpointSliceList":
+        raise ValueError("expected EndpointSliceList")
+    return [addr for item in slices["items"]
+            if item["metadata"]["labels"].get("kubernetes.io/service-name") == "svc"
+            for ep in item["endpoints"] if ep["conditions"].get("ready") is True
+            and not ep["conditions"].get("terminating")
+            for addr in ep["addresses"]]
 
 
 def disk_replay(draw):

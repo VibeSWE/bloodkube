@@ -8,7 +8,7 @@ import subprocess
 import sys
 
 from providers import MACHINES, audit, digest, disk_replay, guest, stock
-from workload import check, compare, plan, simulate
+from workload import check, compare, fired, plan, require, simulate
 
 HERE = Path(__file__).resolve().parent
 PACK = HERE.parents[1] / "investigations/s3"
@@ -32,22 +32,6 @@ def frozen():
     if source.read_bytes() != (PACK / "s4.json").read_bytes():
         raise ValueError("S4 mapping changed")
     return read(source)
-
-
-def fired(row):
-    obs = row["observations"]
-    hits = []
-    if "drop-B" in obs and row["recovered_mask"] == 3 and row["retry"] == "dedup":
-        hits.append("lost-reply")
-    if "sync-fragment" in obs and "trim-B" in obs and row["recovered_mask"] == 1 and row["retry"] == "append":
-        hits.append("torn-tail")
-    return hits
-
-
-def require(coverage):
-    missing = {"lost-reply", "torn-tail"} - set(coverage)
-    if missing:
-        raise ValueError("unfired required faults: " + ", ".join(sorted(missing)))
 
 
 def sweep(s4, reference, suppress):
@@ -102,8 +86,10 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("model", type=Path)
     p.add_argument("--report", type=Path)
-    p.add_argument("--omit-endpoint", action="store_true")
-    p.add_argument("--suppress-faults", action="store_true")
+    controls = p.add_mutually_exclusive_group()
+    controls.add_argument("--omit-endpoint", action="store_true")
+    controls.add_argument("--suppress-faults", action="store_true")
+    p.add_argument("--native", type=Path, help="A–F binary built and staged by integration/run")
     p.add_argument("--guest", choices=MACHINES)
     p.add_argument("--kernel", type=Path)
     p.add_argument("--initrd", type=Path)
@@ -119,7 +105,7 @@ def main():
             [opts.stock_port, opts.ca, opts.expect_ip]):
         p.error("stock requires --stock-port PORT --ca FILE --expect-ip IP")
 
-    gates = {arch: dict(guest="pending", simulation="pending", g1="pending",
+    gates = {arch: dict(guest="pending", simulation="pending", g1="pending", native=dict(status="pending"),
                         qemu=shutil.which("qemu-system-" + machine[0]))
              for arch, machine in MACHINES.items()}
     result = dict(version=0, gates=gates, stock="pending", host=platform.platform(),
@@ -140,7 +126,7 @@ def main():
         request = plan(s4["cases"][0]["seed"], events)
         result["workload"] = request
         rows = endpoint["results"]
-        simulation = simulate(request, model("omit" if opts.omit_endpoint else "endpoint", events))
+        simulation = simulate(request, model("omit" if opts.omit_endpoint and not opts.native else "endpoint", events))
         check(request, rows, simulation)
         result["fixture"] = simulation
         try:
@@ -149,11 +135,21 @@ def main():
             result["missing_endpoint_control"] = error.args[0]
         else:
             raise RuntimeError("missing endpoint escaped")
-        result["replays"] = sweep(s4, trace["results"], opts.suppress_faults)
+        result["replays"] = sweep(s4, trace["results"], opts.suppress_faults and not opts.native)
         gates[arch]["file_replays_per_draw"] = 2
         gates[arch]["simulation"] = "passed"
         result["proof"] = dict(spec="failed", blean="pending")
         result["proof"] = proof()
+        if opts.native:
+            import native
+            evidence = gates[arch]["native"] = dict(status="failed")
+            native.run(opts.native, arch, request, rows, result["replays"], evidence,
+                       opts.omit_endpoint, opts.suppress_faults)
+            if opts.omit_endpoint or opts.suppress_faults:
+                raise ValueError("negative control unexpectedly passed")
+            native.controls(opts.native, opts.model, arch, evidence)
+            evidence["status"] = "passed"
+            print(f"Q native {arch} passed {evidence['artifact']['sha256']}", file=sys.stderr)
         if opts.guest:
             gates[opts.guest]["guest"] = "failed"
             evidence = guest(opts.guest, opts.kernel, opts.initrd, opts.candidate, request)

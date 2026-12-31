@@ -2,13 +2,16 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 suite=${1:-all}
-case "$suite" in ae|de|f|b|c|all) ;; *) echo "usage: $0 [ae|de|f|b|c|all]" >&2; exit 2 ;; esac
+case "$suite" in ae|de|f|b|c|q|all) ;; *) echo "usage: $0 [ae|de|f|b|c|q|all] [--report FILE]" >&2; exit 2 ;; esac
+if (( $# )); then shift; fi
+if [[ $suite != q && $suite != all && $# != 0 ]]; then exit 2; fi
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 export BLOOD_NO_VERDICT_CACHE=1 BLOOD_OFFLINE=1 PYTHONOPTIMIZE=0
 uname -srm
 blood --version
 integration/stage.sh "$stage"
+cp lanes/Q/providers.py "$stage/q_providers.py"
 cp integration/clients.py integration/de/verify.py lanes/F/fixtures.py "$stage/"
 cp integration/f/verify.py "$stage/supervise.py"
 cp integration/b/verify.py "$stage/api_test.py"
@@ -24,22 +27,18 @@ sha256sum bloodkube
 readelf -d bloodkube > dynamic
 grep NEEDED dynamic
 if [[ -f vendor/lib/libfhssl.a ]] && grep -E 'NEEDED.*lib(ssl|crypto)' dynamic; then exit 1; fi
-host=$(readlink /proc/self/ns/net)
-if [[ $suite == all || $suite == c ]]; then
-    timeout 100 unshare -Urnpf --mount-proc python3 -Bu control_test.py "$host"
-fi
-if [[ $suite == all || $suite == b ]]; then
-    timeout 90 unshare -Urnpf --mount-proc python3 -Bu api_test.py "$host"
-fi
-if [[ $suite == all || $suite == f ]]; then
-    (cd "$repo/lanes/F"; python3 -Bu test.py "$stage/bloodkube" --api)
-    timeout 110 unshare -Urnpf --mount-proc python3 -Bu supervise.py "$host"
-fi
-if [[ $suite == all || $suite == de ]]; then
-    timeout 70 unshare -Urnpf --mount-proc python3 -u verify.py "$host"
-fi
-if [[ $suite == all || $suite == ae ]]; then
-    for phase in first restart; do
-        timeout 45 unshare -Urnpf --mount-proc python3 -u replay.py "$host" "$phase"
+if [[ $suite == q || $suite == all ]]; then
+    cd "$repo"
+    report=$stage/q.json
+    flags=()
+    while (( $# )); do
+        case $1 in
+            --report) report=${2:?report path required}; shift 2 ;;
+            --omit-endpoint|--suppress-faults) flags+=("$1"); shift ;;
+            *) echo "expected --report FILE, --omit-endpoint or --suppress-faults" >&2; exit 2 ;;
+        esac
     done
+    lanes/Q/run.sh --native "$stage/bloodkube" --report "$report" "${flags[@]}"
+else
+    "$repo/integration/exercise" "$suite"
 fi

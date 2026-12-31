@@ -1,5 +1,7 @@
 # Q verification · v0
 
+[Native A–F verification](../../integration/q/README.md) runs the production binary, records both target reports and checks the pair. The instructions below cover the standalone model and optional guest inputs.
+
 Run from the checkout root on native Linux amd64 or arm64 with Blood 0.0.28,
 a native compiler, Python 3.10+ and GNU readelf. Everything under this lane
 is test infrastructure. The runner builds a single Blood model executable in
@@ -23,7 +25,7 @@ lanes/Q/run.sh --omit-endpoint --report /tmp/q-missing.json
 lanes/Q/run.sh --suppress-faults --report /tmp/q-unfired.json
 ```
 
-## Executed evidence
+## Original Dispatch evidence
 
 [Saved report](local-arm64.json) from Linux aarch64, kernel
 7.3.0-11-1-ARCH, Blood 0.0.28 #cfa97bf2, store #b6a0044a. Native dev build,

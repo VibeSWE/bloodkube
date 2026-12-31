@@ -8,8 +8,8 @@ from unittest.mock import patch
 
 from providers import audit, guest, stock
 from reference import conditional_update
-from verify import PACK, read, require
-from workload import check, compare, plan, simulate
+from verify import PACK, read
+from workload import NATIVE, check, check_native, compare, plan, require, simulate
 
 
 class Gate(unittest.TestCase):
@@ -67,6 +67,33 @@ class Gate(unittest.TestCase):
         for hits in ([], ["torn-tail"], ["lost-reply"]):
             with self.assertRaisesRegex(ValueError, "unfired"):
                 require(hits)
+
+    def test_native_timeline(self):
+        running = dict(pod="u3", node="n1", container="pid/net")
+        values = dict(install=dict(cluster="red", node="n1"), ready=running,
+                      endpoint=["10.0.0.1"], withdraw=[], write="u3",
+                      replace=dict(pod="u16", marker="u3"))
+        values.update({"restart-api": running, "restart-worker": running,
+                       "replacement-endpoint": ["10.0.0.1"]})
+        timeline = [dict(action=a, value=values.get(a, True)) for a in NATIVE]
+        check_native(self.request, timeline)
+        for action, bad in [("endpoint", []), ("withdraw", ["10.0.0.1"]),
+                            ("logs", False), ("restart-api", dict(running, container="other")),
+                            ("replace", dict(pod="u16", marker="u16")), ("delete", False)]:
+            changed = timeline.copy()
+            changed[NATIVE.index(action)] = dict(action=action, value=bad)
+            with self.assertRaises(ValueError) as caught:
+                check_native(self.request, changed)
+            self.assertEqual(caught.exception.args[0]["first_divergence"], NATIVE.index(action))
+
+    def test_loader_is_specific_to_architecture(self):
+        elf = ("ELF64\nMachine: AArch64\n[Requesting program interpreter: "
+               "/lib/ld-linux-aarch64.so.1]\nShared library: [ld-linux-aarch64.so.1]")
+        with patch("providers.subprocess.check_output", return_value=elf):
+            audit(PACK/"SHA256SUMS", "arm64")
+        with patch("providers.subprocess.check_output", return_value=elf.replace("ld-linux-aarch64", "ld-linux-x86-64")):
+            with self.assertRaisesRegex(ValueError, "dependency"):
+                audit(PACK/"SHA256SUMS", "arm64")
 
     def test_hidden_link(self):
         for extra in ["Shared library: [libexternal.so]", "(RUNPATH) /tmp"]:

@@ -1,5 +1,6 @@
 #!/bin/sh
 set -eu
+export PYTHONOPTIMIZE=0
 cd "$(dirname "$0")/../.."
 for tool in blood python3 readelf; do
   command -v "$tool" >/dev/null || { echo "missing $tool" >&2; exit 1; }
