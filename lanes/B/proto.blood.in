@@ -2,6 +2,14 @@ namespace machinery
 
 const PROTO: str = "application/vnd.kubernetes.protobuf"
 
+fn acceptsJson(a: str) -> bool {
+    if a == "" { return true }
+    for part in a.split(",") {
+        if part.trim() == "application/json" || part.trim() == "*/*" { return true }
+    }
+    false
+}
+
 fn selectMedia(a: str) -> str {
     if a == "" { return "application/json" }
     for option in a.split(",") {

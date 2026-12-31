@@ -82,6 +82,8 @@ Replace recorded API responses with the real API over a fixture store. Reconcile
 
 ### I2 · Durable API
 
+**Passed on native Linux ARM64 and AMD64** with a synthetic workload. See the [durable API review and evidence](integration/b/README.md).
+
 **API machinery** · Requires A, B, F
 
 Connect the authenticated API to real storage and the supervisor. Exercise both local clients and stock kubectl over TLS.

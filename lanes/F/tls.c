@@ -119,6 +119,9 @@ int fh_receive(char *out, size_t cap) {
     return 0;
 }
 
+// Transfer this verified connection to the integrated watch loop.
+SSL *fh_session(void) { return session; }
+
 int fh_reply(const char *msg, size_t n) {
     int ok = SSL_write(session, msg, n) == (int)n;
     SSL_shutdown(session);

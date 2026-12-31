@@ -1,5 +1,6 @@
 """Generate the fixture projection from S3, without fetching upstream IR."""
 import json
+import sys
 from pathlib import Path
 
 s3 = Path("investigations/s3")
@@ -56,6 +57,9 @@ for group, kind in [("core", "Pod"), ("apps", "Deployment")]:
     fields = dict(metadata="Metadata", spec=kind+"Spec", status=kind+"Status")
     assert fields.keys() <= schema["files"][group+"_v1.json"]["messages"][kind].keys()
     record(kind, dict(apiVersion="str", kind="str", **fields))
+
+if sys.argv[1:] == ["--schema-only"]:
+    sys.exit(0)
 
 def fixtures(lane):
     inputs = json.loads((s3 / "inputs" / (lane+".json")).read_text())

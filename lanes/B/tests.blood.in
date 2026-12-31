@@ -33,6 +33,7 @@ test "fixture lifecycle, conditional status and authorization" {
     assert db.history.len() == 3
     let delete = request("DELETE", "$path/p", "{\"preconditions\":{\"uid\":\"u1\"}}")
     assert serve(mut db, "admin", delete).code == 200
+    assert serve(mut db, "system:node:n1", request("GET", "$path/p", "")).code == 403
     assert serve(mut db, "admin", create).code == 201
     assert serve(mut db, "admin", delete).code == 409
     assert db.history.len() == 5

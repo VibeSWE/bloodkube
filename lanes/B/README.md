@@ -51,13 +51,12 @@ the internal S3 operation log records a duplicate.
 Call serve(mut db, principal, request) with fixture() as the initial Store.
 The caller supplies the authenticated principal, method, path without
 query, JSON body, Accept string, watch flag and resourceVersion cursor.
-Response carries HTTP code, media type and bytes. Discovery GETs are public.
-The fixture allowed hook grants admin all operations and an assigned
-system:node:<name> Pod reads and status PUT only. Replace this hook with
-F's trusted policy integration. Replace history, latest, scan and compact
-with A's atomic compare-and-write, snapshot and cursor translation.
-The fixture revision is the number of appended events. No rejected
-operation appends. Compaction advances a logical floor without pruning.
+Response carries HTTP code, media type and bytes. The standalone fixture
+supplies its own principals and starts at revision zero. The [integrated
+server](../../integration/b/README.md) gets its principal from F and
+its revision, retained history and current objects from A. Discovery
+is available to authenticated clients. The policy grants admin all
+operations and a node reads and status updates on its assigned live Pods.
 
 | Route or representation | Supported subset |
 | --- | --- |
@@ -69,8 +68,7 @@ operation appends. Compaction advances a logical floor without pruning.
 | Wire output | JSON or k8s magic plus runtime.Unknown for objects, lists and Status. Watch uses newline JSON or big-endian length-prefixed raw WatchEvent with embedded Unknown. Extra apps counters, list and envelope tags are checked against stock codecs |
 | List and watch | Latest namespace snapshot. Empty or zero watch cursor emits current ADDED objects. Positive cursor resumes strictly after that revision. Below floor returns 410, malformed or future returns 400 |
 
-The store, principals, transport, request sequence and object contents
-are fixtures. The Kubernetes codecs and REST client are real. Tests cover
+The standalone lane uses fixtures for storage, identity, transport and objects. The Kubernetes codecs and REST client are real. Tests cover
 finite buffered streams and client response handling. They do not exercise
 a live apiserver, TLS, durable storage, concurrent writes or network framing.
 Writes accept JSON only. Unknown fields are discarded. No general schema

@@ -2,6 +2,11 @@ namespace fhost
 
 pub fn main() fails { std.sys.IoError, std.Malformed } {
     provide { std.sys.Host, std.os.Libc, Host } {
-        std.os.exit(run(std.os.args())?)
+        let args = std.os.args()
+        let code = run(args)?
+        if code == 0 && args.len() == 2 && args[0] == "service" && args[1] == "server" {
+            std.os.exit(serve()?)
+        }
+        std.os.exit(code)
     }
 }

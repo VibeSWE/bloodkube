@@ -1,8 +1,8 @@
 namespace bloodkube
 
-// A, D, E and F share the binary, with independent role lifetimes.
+// A, B, D, E and F share the binary, with independent role lifetimes.
 pub fn main() fails { std.sys.IoError, std.Malformed, std.json.Bad, Fault, network.NodeFailure } {
-    provide { std.sys.Host, std.os.Libc, Disk, fhost.Host, network.Linux, bkd.Linux } {
+    provide { std.sys.Host, std.os.Libc, Disk, Http, fhost.Host, network.Linux, bkd.Linux } {
         let args = std.os.args()
         if args.len() == 2 && args[0] == "store" {
             serve_store(args[1])?
@@ -13,7 +13,11 @@ pub fn main() fails { std.sys.IoError, std.Malformed, std.json.Bad, Fault, netwo
              (args.len() == 3 && (args[1] == "logs" || args[1] == "first" || args[1] == "resume"))) {
             bkd.run(args.slice(1, args.len()), true)?
         } else {
-            std.os.exit(fhost.run(args)?)
+            let code = fhost.run(args)?
+            if code == 0 && args.len() == 2 && args[0] == "service" && args[1] == "server" {
+                std.os.exit(api_server()?)
+            }
+            std.os.exit(code)
         }
     }
 }

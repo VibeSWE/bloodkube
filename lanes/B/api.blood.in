@@ -1,17 +1,20 @@
 namespace machinery
 
-// Append-only fixture. The last event for a key is its current state.
+// A request sees current rows plus the retained event window. The store
+// watermark is independent of the number of events still in memory.
+@derive(std.Json)
 pub struct Object {
     kind: str, ns: str, name: str, uid: str, rv: u64,
     node: str, phase: str, label: str, desired: u64, ready: u64
 }
+@derive(std.Json)
 pub struct Event { action: str, obj: Object }
-pub struct Store { history: Vec<Event>, floor: u64 }
-pub fn fixture() -> Store { Store { history: [], floor: 0 } }
-pub fn compact(mut db: Store) { db.floor = db.history.len() }
+pub struct Store { history: Vec<Event>, floor: u64, revision: u64 }
+pub fn fixture() -> Store { Store { history: [], floor: 0, revision: 0 } }
+pub fn compact(mut db: Store) { db.floor = db.revision }
 
 pub struct Request {
-    method: str, path: str, body: str, accept: str, watch: bool, cursor: str
+    method: str, path: str, body: str, accept: str, watch: bool, cursor: str, limit: u64 = 0
 }
 pub struct Response { code: u64, media: str, body: Vec<u8> }
 
@@ -38,17 +41,17 @@ fn latest(db: Store, kind: str, ns: str, name: str) -> Object {
     found
 }
 
-// Fixture policy hook. Principal is supplied by the trusted caller.
+// Policy hook. Principal is supplied by the trusted caller.
 fn allowed(principal: str, method: str, sub: str, obj: Object) -> bool {
     if principal == "admin" { return true }
-    obj.kind == "Pod" && obj.node != "" && principal == "system:node:${obj.node}" &&
+    obj.uid != "" && obj.kind == "Pod" && obj.node != "" && principal == "system:node:${obj.node}" &&
         (method == "GET" || (method == "PUT" && sub == "status"))
 }
 
 pub fn serve(mut db: Store, principal: str, req: Request) -> Response {
     let info = discovery(req.path)
-    if info != "" && req.method == "GET" && req.accept != "" &&
-        !req.accept.split(",").contains("application/json") && !req.accept.contains("*/*") {
+    if (req.watch || req.limit != 0 || req.cursor != "") && (req.method != "GET" || info != "") { return problem(400, "BadRequest", false) }
+    if info != "" && req.method == "GET" && !acceptsJson(req.accept) {
         return problem(406, "NotAcceptable", false)
     }
     if info != "" && req.method == "GET" { return jsonResponse(200, info) }
@@ -71,6 +74,9 @@ pub fn serve(mut db: Store, principal: str, req: Request) -> Response {
     if !acceptable(req.accept) { return problem(406, "NotAcceptable", false) }
     if (sub != "" && sub != "status" && (apps || sub != "binding")) ||
         (!collection && name == "") || req.path.ends_with("/") { return problem(404, "NotFound", pb) }
+    if (req.watch && !collection) || (req.limit != 0 && (!collection || req.watch)) {
+        return problem(400, "BadRequest", pb)
+    }
     if req.method == "GET" && collection { return scan(db, req, kind, ns, pb) }
     if !collection && obj.uid == "" { return problem(404, "NotFound", pb) }
     if req.method == "GET" && sub != "binding" { return single(200, obj, pb) }
@@ -95,7 +101,7 @@ pub fn serve(mut db: Store, principal: str, req: Request) -> Response {
     let supplied = field(meta, "name")
     let uid = field(meta, "uid")
     let rv = field(meta, "resourceVersion")
-    let next = db.history.len() + 1
+    let next = db.revision + 1
     if !remove && ((supplied != name && !collection) || supplied == "" || supplied.contains("/") ||
         (field(meta, "namespace") != "" && field(meta, "namespace") != ns)) {
         return problem(422, "Invalid", pb)
@@ -137,6 +143,7 @@ pub fn serve(mut db: Store, principal: str, req: Request) -> Response {
     }
     obj.rv = next
     let action = if create { "ADDED" } else if remove { "DELETED" } else { "MODIFIED" }
+    db.revision = next
     db.history.push(Event { action: action.clone(), obj: obj.clone() })
     if bind { return problem(201, "", pb) }
     single(if create { 201 } else { 200 }, obj, pb)

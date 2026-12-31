@@ -19,7 +19,7 @@ fn objectJson(o: Object) -> str {
         spec: DeploymentSpec { replicas: o.desired }, status: DeploymentStatus { readyReplicas: o.ready } })
 }
 
-fn problem(code: u64, reason: str, pb: bool) -> Response {
+pub fn problem(code: u64, reason: str, pb: bool) -> Response {
     let state = if code < 400 { "Success" } else { "Failure" }
     if pb { return statusProto(code, state, reason) }
     jsonResponse(code, "{\"apiVersion\":\"v1\",\"kind\":\"Status\",\"status\":\"$state\",\"code\":$code,\"reason\":\"$reason\"}")
@@ -31,7 +31,7 @@ fn single(code: u64, obj: Object, pb: bool) -> Response {
 }
 
 fn scan(db: Store, req: Request, kind: str, ns: str, pb: bool) -> Response {
-    let rv = db.history.len()
+    let rv = db.revision
     let after = if req.cursor == "" { 0 } else { std.num.parse_u64(req.cursor) ?? (rv + 1) }
     if after > rv { return problem(400, "BadRequest", pb) }
     if after != 0 && after < db.floor { return problem(410, "Expired", pb) }
@@ -44,17 +44,26 @@ fn scan(db: Store, req: Request, kind: str, ns: str, pb: bool) -> Response {
             events.push(Event { action: "ADDED", obj: e.obj.clone() })
         }
     }
-    if pb { return scanProto(events, kind, rv, req.watch) }
+    // kubectl requests a bounded first page by default. Never truncate a
+    // collection or imply a complete list when continuation is required.
+    if req.limit != 0 && events.len() > req.limit { return problem(400, "BadRequest", pb) }
+    encodeEvents(events, kind, rv, req.watch, pb)
+}
+
+pub fn change(e: Event, pb: bool) -> Response {
+    encodeEvents([e.clone()], e.obj.kind, e.obj.rv, true, pb)
+}
+
+fn encodeEvents(events: Vec<Event>, kind: str, rv: u64, streaming: bool, pb: bool) -> Response {
+    if pb { return scanProto(events, kind, rv, streaming) }
     let items: Vec<str> = []
     for e in events {
         let data = objectJson(e.obj)
-        if req.watch { items.push("{\"type\":\"${e.action}\",\"object\":$data}\n") }
+        if streaming { items.push("{\"type\":\"${e.action}\",\"object\":$data}\n") }
         else { items.push(data.clone()) }
     }
-    if req.watch { return jsonResponse(200, std.text.join(items, "")) }
+    if streaming { return jsonResponse(200, std.text.join(items, "")) }
     let api = version(kind)
-
-
     let data = std.text.join(items, ",")
     jsonResponse(200, "{\"apiVersion\":\"$api\",\"kind\":\"${kind}List\",\"metadata\":{\"resourceVersion\":\"$rv\"},\"items\":[$data]}")
 }

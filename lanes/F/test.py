@@ -10,7 +10,9 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
-from fixtures import provision
+from fixtures import PODS, provision, request, seed
+
+integrated = sys.argv[2:] == ["--api"]
 
 binary = sys.argv[1]
 pack = Path("../../investigations/s3").resolve()
@@ -27,8 +29,8 @@ def rows(name, side="inputs"):
 
 
 def snapshot(root):
-    return {p.name: (p.stat().st_ino, p.stat().st_mtime_ns, p.read_bytes())
-            for p in root.iterdir()}
+    return {p.relative_to(root): (p.stat().st_ino, p.stat().st_mtime_ns, p.read_bytes())
+            for p in root.rglob("*") if p.is_file()}
 
 
 with tempfile.TemporaryDirectory() as tmp:
@@ -113,9 +115,16 @@ with tempfile.TemporaryDirectory() as tmp:
         assert Path(f"/proc/{p.pid}/task/{p.pid}/children").read_text().split() == [str(pid)]
         run(root, "service", "server", code=75)
         results = []
+        assigned = None
         for a in rows("auth"):
+            if integrated and assigned != a["assigned"]:
+                if assigned:
+                    request(root, port, 'DELETE', PODS+'/p')
+                assigned = a["assigned"]
+                seed(root, port, assigned)
             assert a["principal"] == "system:node:n1" and a["key"] == "ns/p" and a["verb"] == "get"
-            (root/"assignment").write_text(" ".join(a[k] for k in ("key", "uid", "assigned")))
+            if not integrated:
+                (root/"assignment").write_text(" ".join(a[k] for k in ("key", "uid", "assigned")))
             data = fetch(root, port)
             if data.startswith(b"HTTP/1.1 200 "):
                 uid = json.loads(data.split(b"\r\n\r\n")[1])["metadata"]["uid"]
@@ -146,11 +155,15 @@ with tempfile.TemporaryDirectory() as tmp:
     run(root, "apply", "red", "n1", "worker", args[-1], code=65)
     assert "worker stopped" in run(root, "status")
     assert "credentials ok" in run(root, "doctor")
-    (root/"assignment").write_text("ns/p u1 n1")
+    if not integrated:
+        (root/"assignment").write_text("ns/p u1 n1")
     saved = snapshot(root)
     with group(root) as p:
         server, port = ready(p, "server")
         worker, _ = ready(p, "worker")
+        if integrated:
+            seed(root, port)
+            saved = snapshot(root)
         assert run(root, "status").endswith("server running\nworker running")
         assert run(root, "apply", *args) == "duplicate red"
         run(root, "apply", "blue", *args[1:], code=65)

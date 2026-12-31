@@ -10,7 +10,7 @@ import subprocess as sp
 import sys
 import tempfile
 import time
-from fixtures import provision
+from fixtures import provision, seed
 
 if not __debug__ or os.getpid() != 1 or os.readlink('/proc/self/ns/net') == sys.argv[1]:
     raise RuntimeError('disposable namespaces and assertions required')
@@ -83,6 +83,7 @@ for role in ('server', 'worker', 'combined'):
                 assert 'credentials ok' in cli('doctor')
                 cli('service', 'worker', code=75)
                 if role == 'combined':
+                    assert seed(root, port)['metadata']['uid'] == event['uid']
                     get = 'kubectl', 'get', 'pod', 'ns/p', str(port)
                     assert json.loads(cli(*get))['metadata']['uid'] == event['uid']
                     (root/'worker.key').rename(root/'held')
