@@ -5,7 +5,7 @@ fn jsonResponse(code: u64, data: str) -> Response {
 }
 
 fn version(kind: str) -> str {
-    if kind == "Pod" || kind == "Service" { return "v1" }
+    if kind == "Pod" || kind == "Service" || kind == "ConfigMap" || kind == "PersistentVolumeClaim" { return "v1" }
     if kind == "EndpointSlice" { return "discovery.k8s.io/v1" }
     "apps/v1"
 }

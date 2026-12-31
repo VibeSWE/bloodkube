@@ -112,7 +112,7 @@ I1 may keep a fixture store, I2 may keep a synthetic workload, and I3 may use a 
 
 **Integration** · Requires I1, I2, I3, Q
 
-**In progress.** [Offline boot, private sandbox preflight and isolated stock kubectl](integration/g1/README.md) passed on native ARM64 and AMD64 KVM. The next guest check creates a ConfigMap, claim, Deployment and Service and watches the Pod reach Ready. The full workload lifecycle remains open.
+**In progress.** The [stock kubectl workload lifecycle](integration/g1/README.md) passed on native ARM64 and AMD64 KVM. Both guests verified the private sandbox, second-sandbox traffic, independent API and worker restarts, Pod replacement, volume continuity and cleanup. Repeat the lifecycle with the embedded client and capture network attempts before signing off G1.
 
 Run the full path on blank amd64 and arm64 VMs with external DNS and registry access blocked. Use a stock client over an isolated test link.
 

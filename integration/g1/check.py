@@ -14,6 +14,7 @@ def check_boot(arch, report, native):
     require(report["install_reboot"] == "passed" and "first_failure" not in report,
             "install and reboot did not pass")
     require(report.get("sandbox_and_link") == "passed", "sandbox or client test incomplete")
+    require(report.get("stock_lifecycle") == "passed", "stock lifecycle incomplete")
     require(report.get("kubectl") == native["stock_mtls"], "stock client version mismatch")
     require(report["accelerator"] == "kvm" and report["network"] == link.NETWORK
             and report["credentials"] == "disposable F issuer", "unexpected guest setup")
@@ -36,7 +37,7 @@ def check_log(arch, report, lines):
     expected = [f"Q native {arch} passed {sha}"]
     for boot in report["boots"]:
         expected.extend(boot["events"])
-    expected.append(f"PASS offline boot, sandbox and stock kubectl {arch} {sha}")
+    expected.append(f"PASS stock kubectl lifecycle {arch} {sha}")
     require(lines[-len(expected):] == expected, "VM events differ from the native run log")
 
 
@@ -51,7 +52,7 @@ def main():
         report = read_report(args.reports / (arch + ".json"))
         check_boot(arch, report, native)
         check_log(arch, report, path.with_suffix(".log").read_text().splitlines())
-        print("PASS", arch, "offline boot, sandbox and stock kubectl", report["kubectl"], native["artifact"]["sha256"])
+        print("PASS", arch, "stock kubectl lifecycle", report["kubectl"], native["artifact"]["sha256"])
     print("G1 pending")
 
 

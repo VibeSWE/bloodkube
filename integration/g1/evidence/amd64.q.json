@@ -1,5 +1,5 @@
 {
-  "blood": "blood 0.0.29 (#67953a98, store vintage #0a10e4f8)",
+  "blood": "blood 0.0.29 (#afe0dde5, store vintage #0a10e4f8)",
   "fixture": {
     "endpoint": [
       {
@@ -182,16 +182,16 @@
       "guest": "pending",
       "native": {
         "artifact": {
-          "layout_sha256": "5121d416ec4c915ff05021128e2df5a40780ee442561f094ecdc3e19509246cb",
+          "layout_sha256": "8cdb5e624a671299b4edb9dd8a70783cf4ce4efe9b55809de1751eee5f8789e1",
           "loader": [
             "/lib64/ld-linux-x86-64.so.2"
           ],
           "needed": [
             "libc.so.6"
           ],
-          "oci_manifest": "sha256:25d2ddddfde7b13ab17ffb7b3f0325caba66d8aab37787e69cf805dac232adb3",
-          "sha256": "5c6b0a5db5480a8c905728fbd3f83b1255d52076e419a5755244f11350643b74",
-          "source_sha256": "924bde0f4c4f5c7de41028f977e094cfd1a2e44b071c6b62a57de5a713076201"
+          "oci_manifest": "sha256:3a98c2f4f4e0e4852da9cea54cc3b2af1e0ee493f06f59b8a4963dabc6434204",
+          "sha256": "8431ad6a2f6bde3c6c2863a81523885208c30146d473f290e01937e67f604221",
+          "source_sha256": "77b11099d2b692e31eef770e6e865280560acb62a4e1a10b81ce3ee3ab78e9db"
         },
         "controls": {
           "missing_coverage": "unfired required faults: lost-reply, torn-tail",
@@ -395,7 +395,7 @@
           {
             "action": "ready",
             "value": {
-              "container": "36/net:[4026537968]",
+              "container": "36/net:[4026537786]",
               "node": "n1",
               "pod": "u3"
             }
@@ -417,7 +417,7 @@
           {
             "action": "restart-api",
             "value": {
-              "container": "36/net:[4026537968]",
+              "container": "36/net:[4026537786]",
               "node": "n1",
               "pod": "u3"
             }
@@ -425,7 +425,7 @@
           {
             "action": "restart-worker",
             "value": {
-              "container": "36/net:[4026537968]",
+              "container": "36/net:[4026537786]",
               "node": "n1",
               "pod": "u3"
             }

@@ -2,12 +2,13 @@
   "g1": "pending",
   "install_reboot": "passed",
   "sandbox_and_link": "passed",
+  "stock_lifecycle": "passed",
   "boots": [
     {
       "phase": "install",
-      "initramfs": "704d7e4d2f16025f0feb5609c9a5612d2ec60001cb60be97b789a15a4c760e47",
+      "initramfs": "bba45048378f83ed5da68d2bb2b0bd650beecc13721f5b77e0c20f73086a228e",
       "events": [
-        "boot install d91898cb-ff2c-40aa-b6a1-70da046efe5e",
+        "boot install 67a3f8ad-7238-49df-91f8-ca210ed1ed28",
         "interfaces lo",
         "blank",
         "plan",
@@ -16,45 +17,63 @@
         "complete install"
       ],
       "exit": 0,
-      "boot_id": "d91898cb-ff2c-40aa-b6a1-70da046efe5e",
-      "installed_sha256": "b5fba354a0b16772ba2d0b5692ac1ef1a720d848c9d78e9ae14b526757a02268"
+      "boot_id": "67a3f8ad-7238-49df-91f8-ca210ed1ed28",
+      "installed_sha256": "0c0f137b2281ed4ca6abc9a618e97935e3bbca1f080f443f624fc81c88decc57"
     },
     {
       "phase": "restart",
-      "initramfs": "d6964b6977e5de642fbefd024d85466ee119fc442f7ca52fabebc7b864c06158",
+      "initramfs": "27ceaffcf6008fac552737727ac2c680d92ee79fea5343ef36b298c3678a0fd2",
       "events": [
-        "boot restart 4fbce1bc-a249-461d-b803-5387ab1f2a69",
+        "boot restart 95a9f54a-29d0-46fe-93d8-1c39a77ed934",
         "loopback up",
         "recovered v0 red n1 combined linux/arm64 0.0.28",
         "conflicting-node-denied",
         "interfaces lo eth0 192.0.2.2/30",
         "sandbox preflight pid=66 namespaces=user,pid,mnt,net samples=3 marker=verified logs=ABC exit=37 cleaned",
         "processes 64 65 74",
-        "loopback 127.0.0.1:58339",
+        "loopback 127.0.0.1:45589",
         "unassigned-denied",
         "local-only",
         "client connection refused",
         "stopped",
         "sandbox preflight pid=80 namespaces=user,pid,mnt,net samples=3 marker=verified logs=ABC exit=37 cleaned",
         "processes 78 79 88",
-        "loopback 127.0.0.1:53615",
+        "loopback 127.0.0.1:41755",
         "unassigned-denied",
         "test-link 192.0.2.2:6443",
         "client mTLS required, stock kubectl discovered pods and read revision 0",
+        "deploy",
+        "stock guard checks passed, created inputs and service, watched u6 Pending Bound Ready rv=8 logs=A exec=verified",
+        "peer 10.0.0.2 pod=10.0.0.1 service=10.96.0.1 dns=svc.ns.svc.cluster.local uid=u6",
+        "running pid=93 net=4026532222 marker=38",
+        "sandbox preflight pid=106 namespaces=user,pid,mnt,net samples=3 marker=verified logs=ABC exit=37 cleaned",
+        "api-restarted",
+        "stock api-restarted u6 inventory logs exec unchanged",
+        "after-api pid=93 net=4026532222 marker=38",
+        "worker-restarted",
+        "stock worker-restarted u6 inventory logs exec unchanged",
+        "after-worker pid=93 net=4026532222 marker=38",
+        "replace",
+        "stock watched u14 Pending Bound Ready rv=16 logs=A exec=verified marker=u6",
+        "peer 10.0.0.2 pod=10.0.0.1 service=10.96.0.1 dns=svc.ns.svc.cluster.local uid=u14",
+        "replacement pid=125 net=4026532285 marker=38",
+        "cleanup",
+        "stock cleanup inventory restored across seven resources",
+        "sandboxes reaped marker=38 retained",
         "stopped",
         "link-closed",
         "client connection refused",
         "complete restart"
       ],
       "exit": 0,
-      "boot_id": "4fbce1bc-a249-461d-b803-5387ab1f2a69",
-      "installed_sha256": "b5fba354a0b16772ba2d0b5692ac1ef1a720d848c9d78e9ae14b526757a02268"
+      "boot_id": "95a9f54a-29d0-46fe-93d8-1c39a77ed934",
+      "installed_sha256": "0c0f137b2281ed4ca6abc9a618e97935e3bbca1f080f443f624fc81c88decc57"
     }
   ],
   "arch": "arm64",
   "kernel_sha256": "29fb121ee170a9c6c362279796e083351bce82c264117be8a2339674fa45e08f",
   "artifact": {
-    "sha256": "b5fba354a0b16772ba2d0b5692ac1ef1a720d848c9d78e9ae14b526757a02268",
+    "sha256": "0c0f137b2281ed4ca6abc9a618e97935e3bbca1f080f443f624fc81c88decc57",
     "loader": [
       "/lib/ld-linux-aarch64.so.1"
     ],

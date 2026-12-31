@@ -88,7 +88,9 @@ int fh_listen(int test_link) {
         struct sockaddr_in test = local(6443);
         test.sin_addr.s_addr = htonl(0xc0000202);
         test_listener = socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
+        int one = 1;
         if (test_listener < 0 ||
+            setsockopt(test_listener, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one) ||
             setsockopt(test_listener, SOL_SOCKET, SO_BINDTODEVICE, "eth0", sizeof("eth0")) ||
             bind(test_listener, (void *)&test, sizeof test) || listen(test_listener, 8))
             return -1;

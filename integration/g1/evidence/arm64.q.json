@@ -192,7 +192,7 @@
       "guest": "pending",
       "native": {
         "artifact": {
-          "layout_sha256": "abf4e565714fab1959ea63cc0f886afef8a714091fbd5ed56b83b86e0824167f",
+          "layout_sha256": "5cd34a65b0595ce6ae4fb12ef0d38feee475afa69ce6b3a7d295b6a251375c1b",
           "loader": [
             "/lib/ld-linux-aarch64.so.1"
           ],
@@ -200,9 +200,9 @@
             "libc.so.6",
             "ld-linux-aarch64.so.1"
           ],
-          "oci_manifest": "sha256:0a4d5da3ff4d41a9ae9966783926d2d72228b08e14125faf25e49caaed1e3975",
-          "sha256": "b5fba354a0b16772ba2d0b5692ac1ef1a720d848c9d78e9ae14b526757a02268",
-          "source_sha256": "924bde0f4c4f5c7de41028f977e094cfd1a2e44b071c6b62a57de5a713076201"
+          "oci_manifest": "sha256:c37e298bc675f1ced19392df3b1ddb362ab9ba3cad21d910d5759a074207edef",
+          "sha256": "0c0f137b2281ed4ca6abc9a618e97935e3bbca1f080f443f624fc81c88decc57",
+          "source_sha256": "77b11099d2b692e31eef770e6e865280560acb62a4e1a10b81ce3ee3ab78e9db"
         },
         "controls": {
           "missing_coverage": "unfired required faults: lost-reply, torn-tail",
@@ -406,7 +406,7 @@
           {
             "action": "ready",
             "value": {
-              "container": "38/net:[4026533784]",
+              "container": "39/net:[4026533784]",
               "node": "n1",
               "pod": "u3"
             }
@@ -428,7 +428,7 @@
           {
             "action": "restart-api",
             "value": {
-              "container": "38/net:[4026533784]",
+              "container": "39/net:[4026533784]",
               "node": "n1",
               "pod": "u3"
             }
@@ -436,7 +436,7 @@
           {
             "action": "restart-worker",
             "value": {
-              "container": "38/net:[4026533784]",
+              "container": "39/net:[4026533784]",
               "node": "n1",
               "pod": "u3"
             }

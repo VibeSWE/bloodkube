@@ -34,16 +34,35 @@ def verify_trace(arch, phase, lines):
     else:
         expected.extend(["loopback up", "recovered " + re.escape(identity),
                          "conflicting-node-denied", r"interfaces lo eth0 192\.0\.2\.2/30"])
-        for event, result in (("local-only", "client connection refused"),
-                              (link.LINK, "client mTLS required, stock kubectl discovered pods and read revision 0")):
-            expected.extend([r"sandbox preflight pid=\d+ namespaces=user,pid,mnt,net samples=3 marker=verified logs=ABC exit=37 cleaned",
-                             r"processes (\d+) (\d+) (\d+)", r"loopback 127\.0\.0\.1:(\d+)",
-                             "unassigned-denied", re.escape(event), result, "stopped"])
-        expected.extend(["link-closed", "client connection refused"])
+        preflight = r"sandbox preflight pid=[1-9]\d* namespaces=user,pid,mnt,net samples=3 marker=verified logs=ABC exit=37 cleaned"
+        startup = [preflight, r"processes (\d+) (\d+) (\d+)", r"loopback 127\.0\.0\.1:(\d+)", "unassigned-denied"]
+        expected.extend(startup + ["local-only", "client connection refused", "stopped"])
+        expected.extend(startup + [re.escape(link.LINK), "client mTLS required, stock kubectl discovered pods and read revision 0"])
+        # On a blank WAL the Pod UID is the create revision. Each binding
+        # and readiness update consumes one more durable revision.
+        peer = re.escape("peer 10.0.0.2 pod=10.0.0.1 service=10.96.0.1 dns=svc.ns.svc.cluster.local uid=")
+        runtime = r" pid=([1-9]\d+) net=([1-9]\d+) marker=([1-9]\d*)"
+        expected.extend([
+            "deploy", "stock guard checks passed, created inputs and service, watched u6 Pending Bound Ready rv=8 logs=A exec=verified",
+            peer + "u6", "running" + runtime, preflight,
+            "api-restarted", "stock api-restarted u6 inventory logs exec unchanged", "after-api" + runtime,
+            "worker-restarted", "stock worker-restarted u6 inventory logs exec unchanged", "after-worker" + runtime,
+            "replace", "stock watched u14 Pending Bound Ready rv=16 logs=A exec=verified marker=u6",
+            peer + "u14", "replacement" + runtime, "cleanup", "stock cleanup inventory restored across seven resources",
+            r"sandboxes reaped marker=([1-9]\d*) retained", "stopped", "link-closed", "client connection refused"])
     expected.append(f"complete {phase}")
+    identities = []
     for i, pattern in enumerate(expected):
         row = lines[i] if i < len(lines) else "(missing)"
-        require(re.fullmatch(pattern, row), f"{phase} event {i} expected {pattern}, got {row}")
+        match = re.fullmatch(pattern, row)
+        require(match, f"{phase} event {i} expected {pattern}, got {row}")
+        if phase == "restart" and pattern.endswith(runtime):
+            identities.append(match.groups())
+        if row.startswith("sandboxes reaped "):
+            original, api, worker, replacement = identities
+            require(original == api == worker, "live sandbox changed during recovery")
+            require(original[0] != replacement[0] and original[1] != replacement[1], "sandbox reused")
+            require(original[2] == replacement[2] == match[1], "claim marker inode changed")
     require(len(lines) == len(expected), f"{phase} extra events {lines[len(expected):]}")
     for i, row in enumerate(lines):
         if row.startswith("processes "):
@@ -75,9 +94,11 @@ def ramdisks(work, candidate, module, artifact, release):
         shutil.copy(Path("/usr/lib") / lib, root / "usr/lib" / lib)
     if module:
         shutil.copy(module, root / "virtio_mmio.ko")
-    modules = sp.check_output(["modprobe", "--set-version", release, "--show-depends",
-                               "virtio_net"], text=True)
-    for i, line in enumerate(line for line in modules.splitlines() if line.startswith("insmod ")):
+    modules = []
+    for driver in ("virtio_net", "veth"):
+        listed = sp.check_output(["modprobe", "--set-version", release, "--show-depends", driver], text=True)
+        modules.extend(line for line in listed.splitlines() if line.startswith("insmod "))
+    for i, line in enumerate(dict.fromkeys(modules)):
         src = Path(line.split()[1])
         dest = root / f"net-{i}.ko"
         if src.suffix == ".zst":
@@ -151,6 +172,7 @@ def exercise(args, report):
         require(first["boot_id"] != second["boot_id"], "same boot ID after restart")
     report["install_reboot"] = "passed"
     report["sandbox_and_link"] = "passed"
+    report["stock_lifecycle"] = "passed"
 
 
 def main():
@@ -162,7 +184,7 @@ def main():
     parser.add_argument("--report", type=Path, required=True)
     link.isolate()
     args = parser.parse_args()
-    report = dict(g1="pending", install_reboot="failed", sandbox_and_link="failed", boots=[])
+    report = dict(g1="pending", install_reboot="failed", sandbox_and_link="failed", stock_lifecycle="failed", boots=[])
     try:
         exercise(args, report)
     except Exception as exc:
@@ -170,7 +192,7 @@ def main():
         raise
     finally:
         args.report.write_text(json.dumps(report, indent=2) + "\n")
-    print("PASS offline boot, sandbox and stock kubectl", report["arch"], report["artifact"]["sha256"])
+    print("PASS stock kubectl lifecycle", report["arch"], report["artifact"]["sha256"])
 
 
 if __name__ == "__main__":

@@ -7,6 +7,10 @@
 #include <net/if.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <sched.h>
+#include <signal.h>
+#include <grp.h>
+#include <sys/prctl.h>
 #include <string.h>
 #include <sys/ioctl.h>
 #include <sys/mount.h>
@@ -46,12 +50,28 @@ static void exited(pid_t pid, int expected) {
     }
 }
 
+// Give the service an ordinary guest identity and a one-user mapping.
+// E only accepts a fresh network namespace owned by that user namespace.
+static void mapped_user(void) {
+    if (setgroups(0, NULL) || setgid(1000) || setuid(1000) || prctl(PR_SET_DUMPABLE, 1) || unshare(CLONE_NEWUSER)) { perror("map user"); _exit(126); }
+    const char *files[] = {"setgroups", "uid_map", "gid_map"};
+    for (int i = 0; i < 3; i++) {
+        char path[80];
+        snprintf(path, sizeof path, "/proc/self/%s", files[i]);
+        int fd = open(path, O_WRONLY);
+        const char *value = i ? "0 1000 1" : "deny";
+        if (fd < 0 || write(fd, value, strlen(value)) != (ssize_t)strlen(value)) { perror(path); _exit(126); }
+        close(fd);
+    }
+}
+
 static void run(char **args, int code, const char *expected) {
     int out[2];
     CHECK(!pipe2(out, O_CLOEXEC));
     pid_t pid = fork();
     CHECK(pid >= 0);
     if (!pid) {
+        mapped_user();
         if (dup2(out[1], 1) == 1) execv(BIN, args);
         _exit(127);
     }
@@ -98,7 +118,8 @@ static void install(void) {
     phase = "blank";
     CHECK(!mkdir("state", 0700) && !chdir("state"));
     empty();
-    install_file("/candidate", BIN, 0700);
+    CHECK(!chown(".", 1000, 1000));
+    install_file("/candidate", BIN, 0755);
     puts("G1 blank");
     phase = "plan";
     run((char *[]){BIN, "plan", "red", "n1", "combined", TARGET, NULL}, 0, "install combined " TARGET " red\n");
@@ -120,6 +141,7 @@ static void install(void) {
         char path[64];
         snprintf(path, sizeof path, "/%s", keys[i]);
         install_file(path, keys[i], 0600);
+        CHECK(!chown(keys[i], 1000, 1000));
     }
 }
 
@@ -190,6 +212,78 @@ static void client_barrier(const char *event) {
     CHECK(fgets(line, sizeof line, stdin) && !strcmp(line, "ok\n"));
 }
 
+struct identity { int pid; ino_t net, marker; };
+
+static struct identity live(void) {
+    char row[1024] = {0}, path[96];
+    int fd = open("workload/journal", O_RDONLY);
+    CHECK(fd >= 0 && read(fd, row, sizeof row - 1) > 0);
+    close(fd);
+    char *key = strstr(row, "\"pid\":");
+    int pid;
+    CHECK(key && sscanf(key, "\"pid\":%d", &pid) == 1 && pid > 1);
+    struct stat net, marker, binary, actual;
+    snprintf(path, sizeof path, "/proc/%d/ns/net", pid);
+    CHECK(!stat(path, &net) && !stat("workload/claim/marker", &marker));
+    snprintf(path, sizeof path, "/proc/%d/exe", pid);
+    CHECK(!stat(path, &actual) && !stat("workload/root/probe", &binary));
+    CHECK(actual.st_ino == binary.st_ino && actual.st_dev == binary.st_dev);
+    return (struct identity){pid, net.st_ino, marker.st_ino};
+}
+
+static void identity(const char *stage, struct identity before, int replaced) {
+    struct identity after = live();
+    CHECK((before.pid != after.pid) == replaced && (before.net != after.net) == replaced);
+    CHECK(before.marker == after.marker);
+    printf("G1 %s pid=%d net=%lu marker=%lu\n", stage, after.pid, after.net, after.marker);
+}
+
+static int next_worker(FILE *stream, int old) {
+    int worker, zero;
+    CHECK(fscanf(stream, " ready worker %d %d", &worker, &zero) == 2 && !zero && worker != old);
+    same_executable(worker);
+    return worker;
+}
+
+static void lifecycle(int control, FILE *stream, int server, int worker) {
+    client_barrier("deploy");
+    worker = next_worker(stream, worker);
+    struct identity original = live();
+    identity("running", original, 0);
+    int next, port;
+    CHECK(write(control, "s", 1) == 1);
+    CHECK(fscanf(stream, " ready server %d %d", &next, &port) == 2 && next != server && port > 0);
+    same_executable(next);
+    listener("/proc/net/tcp", port, 1);
+    client_barrier("api-restarted");
+    identity("after-api", original, 0);
+    CHECK(write(control, "w", 1) == 1);
+    worker = next_worker(stream, worker);
+    client_barrier("worker-restarted");
+    identity("after-worker", original, 0);
+    // Pin the old namespace until comparison so its inode cannot be recycled.
+    char path[80];
+    snprintf(path, sizeof path, "/proc/%d/ns/net", original.pid);
+    int pinned = open(path, O_RDONLY | O_CLOEXEC);
+    CHECK(pinned >= 0);
+    client_barrier("replace");
+    // Withdrawal starts an idle worker, then the new binding starts its owner.
+    int idle, zero;
+    CHECK(fscanf(stream, " ready worker %d %d", &idle, &zero) == 2 && !zero && idle != worker);
+    worker = next_worker(stream, idle);
+    identity("replacement", original, 1);
+    close(pinned);
+    struct identity replacement = live();
+    client_barrier("cleanup");
+    next_worker(stream, worker);
+    struct stat st;
+    CHECK(!stat("workload/claim/marker", &st) && st.st_ino == original.marker);
+    CHECK(access("workload/root", F_OK) && errno == ENOENT);
+    CHECK(kill(original.pid, 0) && errno == ESRCH);
+    CHECK(kill(replacement.pid, 0) && errno == ESRCH);
+    printf("G1 sandboxes reaped marker=%lu retained\n", st.st_ino);
+}
+
 static void serve(int link) {
     phase = "supervisor";
     int control[2], ready[2];
@@ -197,6 +291,7 @@ static void serve(int link) {
     pid_t pid = fork();
     CHECK(pid >= 0);
     if (!pid) {
+        mapped_user();
         if (dup2(control[0], 0) == 0 && dup2(ready[1], 1) == 1)
             execl(BIN, BIN, "start", "--controllers", link ? "--test-link" : NULL, NULL);
         _exit(127);
@@ -224,6 +319,7 @@ static void serve(int link) {
     run((char *[]){BIN, "kubectl", "get", "pod", "ns/absent", number, NULL}, 77, "");
     puts("G1 unassigned-denied");
     client_barrier(link ? "test-link 192.0.2.2:6443" : "local-only");
+    if (link) lifecycle(control[1], stream, server, worker);
     phase = "stop";
     CHECK(write(control[1], "q", 1) == 1);
     close(control[1]);

@@ -4,6 +4,8 @@ pub extern service Host {
     fn anchor(start: i32) -> i32 = "fh_anchor"
     fn enable(test_link: i32) -> i32 = "fh_enable"
     fn linked() -> i32 = "fh_linked"
+    fn query(msg: [u8], mut buf: [u8]) -> i32 = "fh_query"
+    fn provision() -> i32 = "fh_provision"
     fn feasible() -> i32 = "fh_feasible"
     fn incoming() -> i32 = "fh_incoming"
     fn sync(command: [u8]) -> i32 = "fh_sync"

@@ -45,11 +45,36 @@ class BootEvidence(unittest.TestCase):
                          (6, "processes 2 3 3"), (7, "loopback 0.0.0.0:443"), (7, "loopback 127.0.0.1:0"),
                          (10, "client connected"), (12, events[12].removesuffix(" cleaned")),
                          (16, "test-link 0.0.0.0:6443"), (17, "client mTLS optional"),
-                         (20, "client connected")]:
+                         (-2, "client connected")]:
             with self.subTest(event=value):
                 report = deepcopy(self.report)
                 report["boots"][1]["events"][i] = value
                 self.reject(report)
+
+    def test_lifecycle_continuity(self):
+        cases = [
+            ("stock guard", "Ready", "Pending"),
+            ("peer ", "uid=u6", "uid=u7"),
+            ("after-api ", "pid=", "pid=9"),
+            ("after-worker ", "net=", "net=9"),
+            ("stock watched", "marker=u6", "marker=u14"),
+            ("replacement ", "marker=", "marker=9"),
+            ("sandboxes reaped", "marker=", "marker=9"),
+        ]
+        for prefix, old, new in cases:
+            with self.subTest(prefix=prefix):
+                report = deepcopy(self.report)
+                events = report["boots"][1]["events"]
+                i = next(i for i, line in enumerate(events) if line.startswith(prefix))
+                events[i] = events[i].replace(old, new)
+                self.reject(report)
+
+    def test_reused_sandbox(self):
+        events = self.report["boots"][1]["events"]
+        old = next(line for line in events if line.startswith("running "))
+        i = next(i for i, line in enumerate(events) if line.startswith("replacement "))
+        events[i] = old.replace("running", "replacement")
+        self.reject(self.report)
 
     def test_sandbox_identity(self):
         events = self.report["boots"][1]["events"]
@@ -58,7 +83,8 @@ class BootEvidence(unittest.TestCase):
         self.reject(self.report)
 
     def test_client_setup(self):
-        for key, value in [("network", "bridged"), ("kubectl", "v0"), ("sandbox_and_link", "pending")]:
+        for key, value in [("network", "bridged"), ("kubectl", "v0"), ("sandbox_and_link", "pending"),
+                           ("stock_lifecycle", "pending")]:
             with self.subTest(field=key):
                 report = deepcopy(self.report)
                 report[key] = value
