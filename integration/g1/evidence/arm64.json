@@ -1,0 +1,55 @@
+{
+  "g1": "pending",
+  "install_reboot": "passed",
+  "boots": [
+    {
+      "phase": "install",
+      "initramfs": "acbb648517fd1eaf52c54acca5254514863a1a52133e28200f3f1b2abedeca85",
+      "exit": 0,
+      "events": [
+        "boot install 14094486-9c1e-416d-8830-05cfb6b0339a",
+        "interfaces lo",
+        "blank",
+        "plan",
+        "install v0 red n1 combined linux/arm64 0.0.28",
+        "duplicate v0 red n1 combined linux/arm64 0.0.28",
+        "complete install"
+      ],
+      "boot_id": "14094486-9c1e-416d-8830-05cfb6b0339a",
+      "installed_sha256": "9cf922893af6ee99d467e71ca861ada7ef09df3111559135e98a7d09e21ddebe"
+    },
+    {
+      "phase": "restart",
+      "initramfs": "c5fcc1587a077bb417dab8ddce8813f6fc425a456237d7d6c2a47e19af4fb227",
+      "exit": 0,
+      "events": [
+        "boot restart 5c29a1ef-2ea2-46cc-9a71-271ce187647a",
+        "interfaces lo",
+        "recovered v0 red n1 combined linux/arm64 0.0.28",
+        "conflicting-node-denied",
+        "processes 64 65 66",
+        "loopback 127.0.0.1:46651",
+        "unassigned-denied",
+        "stopped",
+        "complete restart"
+      ],
+      "boot_id": "5c29a1ef-2ea2-46cc-9a71-271ce187647a",
+      "installed_sha256": "9cf922893af6ee99d467e71ca861ada7ef09df3111559135e98a7d09e21ddebe"
+    }
+  ],
+  "arch": "arm64",
+  "kernel_sha256": "29fb121ee170a9c6c362279796e083351bce82c264117be8a2339674fa45e08f",
+  "artifact": {
+    "sha256": "9cf922893af6ee99d467e71ca861ada7ef09df3111559135e98a7d09e21ddebe",
+    "loader": [
+      "/lib/ld-linux-aarch64.so.1"
+    ],
+    "needed": [
+      "libc.so.6",
+      "ld-linux-aarch64.so.1"
+    ]
+  },
+  "credentials": "disposable F issuer",
+  "network": "no NIC",
+  "accelerator": "kvm"
+}

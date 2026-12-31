@@ -2,8 +2,17 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 suite=${1:-all}
-case "$suite" in ae|de|f|b|c|managed|q|all) ;; *) echo "usage: $0 [ae|de|f|b|c|managed|q|all] [--report FILE]" >&2; exit 2 ;; esac
+case "$suite" in ae|de|f|b|c|managed|g1|q|all) ;; *) echo "usage: $0 [ae|de|f|b|c|managed|g1|q|all] [--report FILE]" >&2; exit 2 ;; esac
 if (( $# )); then shift; fi
+if [[ $suite == g1 ]]; then
+    if [[ $# != 2 || $1 != --report || -z $2 ]]; then
+        echo "usage: integration/run g1 --report FILE" >&2
+        exit 2
+    fi
+    g1_report=$(realpath -m "$2")
+    kubectl version --client
+    shift 2
+fi
 if [[ $suite != q && $suite != all && $# != 0 ]]; then exit 2; fi
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
@@ -39,6 +48,14 @@ if [[ $suite == q || $suite == all ]]; then
         esac
     done
     lanes/Q/run.sh --native "$stage/bloodkube" --report "$report" "${flags[@]}"
+elif [[ $suite == g1 ]]; then
+    cd "$repo"
+    # The guest must consume the same candidate that passed all native suites.
+    lanes/Q/run.sh --native "$stage/bloodkube" --report "${g1_report%.json}.q.json"
+    module=()
+    if [[ -n ${VIRTIO_MMIO_MODULE:-} ]]; then module=(--module "$VIRTIO_MMIO_MODULE"); fi
+    python3 -B integration/g1/boot.py "$stage/bloodkube" --report "$g1_report" \
+        --kernel "${KERNEL:-/usr/lib/modules/$(uname -r)/vmlinuz}" "${module[@]}"
 elif [[ $suite == managed ]]; then
     python3 -Bu "$repo/lanes/D/multi.py" --integrated
 else

@@ -112,6 +112,8 @@ I1 may keep a fixture store, I2 may keep a synthetic workload, and I3 may use a 
 
 **Integration** · Requires I1, I2, I3, Q
 
+**In progress.** The [installation and reboot checks](integration/g1/README.md) passed on native ARM64 and AMD64 KVM. The next guest check is the private sandbox preflight before scheduling. The isolated stock-client link and full in-guest workload sequence are still pending.
+
 Run the full path on blank amd64 and arm64 VMs with external DNS and registry access blocked. Use a stock client over an isolated test link.
 
 **Pass when** — Install twice, reboot, deploy, resolve, exec, read logs, replace the Pod, recover its volume marker and clean up. Keep evidence from both architectures.

@@ -1,0 +1,54 @@
+{
+  "g1": "pending",
+  "install_reboot": "passed",
+  "boots": [
+    {
+      "phase": "install",
+      "initramfs": "63bd48ef01f9d118df063a6c0f11ee678b2689059bd9e5781fcc7bd045da50c4",
+      "exit": 0,
+      "events": [
+        "boot install f578cd7d-f5dd-4da4-87c3-cc68f52973d7",
+        "interfaces lo",
+        "blank",
+        "plan",
+        "install v0 red n1 combined linux/amd64 0.0.28",
+        "duplicate v0 red n1 combined linux/amd64 0.0.28",
+        "complete install"
+      ],
+      "boot_id": "f578cd7d-f5dd-4da4-87c3-cc68f52973d7",
+      "installed_sha256": "b6485bd24fb68c7db0f5489f581408f455195b6eb90d56a6268c06fe17743587"
+    },
+    {
+      "phase": "restart",
+      "initramfs": "451b89981912bfbb00decddda359a47540accf55ee226048dcb15b9db4a13fa3",
+      "exit": 0,
+      "events": [
+        "boot restart 67f0ce4c-1db0-4d4b-a30f-4b3c820d9daa",
+        "interfaces lo",
+        "recovered v0 red n1 combined linux/amd64 0.0.28",
+        "conflicting-node-denied",
+        "processes 80 81 82",
+        "loopback 127.0.0.1:54705",
+        "unassigned-denied",
+        "stopped",
+        "complete restart"
+      ],
+      "boot_id": "67f0ce4c-1db0-4d4b-a30f-4b3c820d9daa",
+      "installed_sha256": "b6485bd24fb68c7db0f5489f581408f455195b6eb90d56a6268c06fe17743587"
+    }
+  ],
+  "arch": "amd64",
+  "kernel_sha256": "7ca8265d776950dd3cdfb8eab7ee33978d139125e09bcf2a3a4ff482b7d5728c",
+  "artifact": {
+    "sha256": "b6485bd24fb68c7db0f5489f581408f455195b6eb90d56a6268c06fe17743587",
+    "loader": [
+      "/lib64/ld-linux-x86-64.so.2"
+    ],
+    "needed": [
+      "libc.so.6"
+    ]
+  },
+  "credentials": "disposable F issuer",
+  "network": "no NIC",
+  "accelerator": "kvm"
+}
