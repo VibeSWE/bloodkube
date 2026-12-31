@@ -1,0 +1,7 @@
+namespace network
+
+pub fn main() fails { std.sys.IoError, std.Malformed, std.json.Bad, NodeFailure } {
+    provide { std.sys.Host, Linux } {
+        serve()?
+    }
+}

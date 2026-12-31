@@ -1,0 +1,8 @@
+Linux 6.17.8-orbstack-00308-g8f9c941121b1 x86_64 PATH HOME cache modules absent
+before 7 after 7
+ready alpha pid 8 inode 4
+ready alpha pid 9 inode 5
+SIGKILL/restart replaced inode, mismatch x2 unchanged (65), OCI stub (78)
+trusted TLSv1.3
+rejected wrong-name SSLV3_ALERT_BAD_CERTIFICATE client exit 66
+rejected tls TLSV1_ALERT_UNKNOWN_CA client exit 67

@@ -1,0 +1,260 @@
+diff -urN orig/bridge.c stage/bridge.c
+--- orig/bridge.c
++++ stage/bridge.c
+@@ -2,6 +2,7 @@
+ #include <errno.h>
+ #include <openssl/ssl.h>
+ #include <stdint.h>
++#include <signal.h>
+ #include <stdlib.h>
+ #include <unistd.h>
+ #ifdef __APPLE__
+@@ -22,6 +23,7 @@
+
+ // Fixture only. No system trust, DNS, config file or external provider needed.
+ int32_t s1_tls(int32_t wrong_name) {
++    signal(SIGPIPE, SIG_IGN);
+     const char *value = getenv("S1_PORT");
+     char *end;
+     long port = value ? strtol(value, &end, 10) : 0;
+@@ -34,18 +36,26 @@
+     int fd = socket(AF_INET, SOCK_STREAM, 0), result = 70;
+     if (!ctx || fd < 0 || !SSL_CTX_set_min_proto_version(ctx, TLS1_2_VERSION) ||
+         !SSL_CTX_load_verify_file(ctx, "trust.pem")) goto done;
++    if (!getenv("G0_NO_CLIENT") &&
++        (!SSL_CTX_use_certificate_chain_file(ctx, "client.pem") ||
++         !SSL_CTX_use_PrivateKey_file(ctx, "client.key", SSL_FILETYPE_PEM) ||
++         !SSL_CTX_check_private_key(ctx))) goto done;
+     SSL_CTX_set_verify(ctx, SSL_VERIFY_PEER, NULL);
+     ssl = SSL_new(ctx);
+     if (!ssl || !SSL_set1_host(ssl, wrong_name ? "wrong.invalid" : "localhost") ||
+         !SSL_set_fd(ssl, fd) || connect(fd, (void *)&peer, sizeof peer)) goto done;
+     if (SSL_connect(ssl) == 1) {
+-        if (SSL_get_verify_result(ssl) == X509_V_OK && SSL_write(ssl, "ok", 2) == 2)
++        char ack;
++        if (SSL_get_verify_result(ssl) == X509_V_OK && SSL_write(ssl, "ok", 2) == 2 &&
++            SSL_read(ssl, &ack, 1) == 1 && ack == 1)
+             result = 0;
+         SSL_shutdown(ssl);
+     } else {
+         long error = SSL_get_verify_result(ssl);
++        fprintf(stderr, "peer verification %ld %s\n", error, X509_verify_cert_error_string(error));
+         if (error == X509_V_ERR_HOSTNAME_MISMATCH) result = 66;
+-        if (error == X509_V_ERR_DEPTH_ZERO_SELF_SIGNED_CERT) result = 67;
++        if (error == X509_V_ERR_UNABLE_TO_GET_ISSUER_CERT_LOCALLY ||
++            error == X509_V_ERR_SELF_SIGNED_CERT_IN_CHAIN) result = 67;
+     }
+ done:
+     SSL_free(ssl);
+diff -urN orig/host.blood stage/host.blood
+--- orig/host.blood
++++ stage/host.blood
+@@ -9,14 +9,14 @@
+     !requested.is_empty() && saved == requested
+ }
+
+-// S2 replaces this body with its in-process entry point.
+-pub fn embedded_oci(cluster: str) -> u8 {
+-    78
+-}
+
+ pub fn main() fails { std.sys.IoError, std.Malformed } {
+-    provide { std.sys.Host, std.os.Libc, Native } {
++    provide { std.sys.Host, std.os.Libc, Native, Linux } {
+         let a = std.os.args()
++        if a.len() == 3 && a[0] == "worker" {
++            oci_main()?
++            return
++        }
+         if a.len() == 1 && a[0] == "exec" {
+             std.sys.Stdio.write_out("before ${std.os.current_pid()}\n")?
+             let rc = Native.reexec()
+@@ -36,7 +36,10 @@
+                 }
+             }
+             std.sys.Fs.write_durable("identity", id, .Stable)?
+-            if a[0] == "oci" { std.os.exit(embedded_oci(id)) }
++            if a[0] == "oci" {
++                oci_main()?
++                return
++            }
+             std.sys.Stdio.write_out("ready $id\n")?
+             let input = std.sys.Stdio.read_all_bytes(64)?
+         } else {
+diff -urN orig/main.blood stage/main.blood
+--- orig/main.blood
++++ stage/main.blood
+@@ -1,4 +1,4 @@
+-namespace s2
++namespace sone
+
+ extern service Linux {
+     fn start() -> i32 = "s2_start"
+@@ -23,29 +23,27 @@
+     assert observe(state, "pod/20") == state
+ }
+
+-pub fn main() fails { std.sys.IoError, std.Malformed } {
+-    provide { std.sys.Host, Linux } {
+-        let args = std.os.args()
+-        if args.len() == 2 {
+-            let state = std.sys.Fs.read_text("snapshot")?
+-            std.sys.Stdio.write_out(observe(state, args[0]))?
+-            if args[1] == "park" { Linux.park() }
+-            return
+-        }
+-        assert args.len() == 0
+-        let pid = Linux.start()
+-        let id = "pod/2|${pid}"
+-        let log = std.bytes.Bytes.new()
+-        log.push_byte(Linux.next())
+-        std.sys.write_text("snapshot", "${id}|${log.to_str()?}|running")?
+-        Linux.worker("pod/2", 1, "${id}|A|running")
+-        log.push_byte(Linux.next())
+-        std.sys.write_text("snapshot", "${id}|${log.to_str()?}|running")?
+-        Linux.worker("pod/1", 0, "stale")
+-        Linux.worker("pod/2", 0, "${id}|AB|running")
+-        log.push_byte(Linux.next())
+-        let status = Linux.finish()
+-        std.sys.write_text("snapshot", "${id}|${log.to_str()?}|${status}")?
+-        Linux.worker("pod/2", 0, "${id}|ABC|37")
++fn oci_main() needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, Linux } fails { std.sys.IoError, std.Malformed } {
++    let args = std.os.args()
++    if args.len() == 3 && args[0] == "worker" {
++        let state = std.sys.Fs.read_text("snapshot")?
++        std.sys.Stdio.write_out(observe(state, args[1]))?
++        if args[2] == "park" { Linux.park() }
++        return
+     }
++    assert args.len() == 2 && args[0] == "oci"
++    let pid = Linux.start()
++    let id = "pod/2|${pid}"
++    let log = std.bytes.Bytes.new()
++    log.push_byte(Linux.next())
++    std.sys.write_text("snapshot", "${id}|${log.to_str()?}|running")?
++    Linux.worker("pod/2", 1, "${id}|A|running")
++    log.push_byte(Linux.next())
++    std.sys.write_text("snapshot", "${id}|${log.to_str()?}|running")?
++    Linux.worker("pod/1", 0, "stale")
++    Linux.worker("pod/2", 0, "${id}|AB|running")
++    log.push_byte(Linux.next())
++    let status = Linux.finish()
++    std.sys.write_text("snapshot", "${id}|${log.to_str()?}|${status}")?
++    Linux.worker("pod/2", 0, "${id}|ABC|37")
+ }
+diff -urN orig/native.c stage/native.c
+--- orig/native.c
++++ stage/native.c
+@@ -57,6 +57,7 @@
+ }
+
+ int s2_start(void) {
++    if (!getenv("S2_TEST_LEAF")) errx(1, "missing delegated PID budget");
+     alarm(15);
+     CHECK(mkdir("root", 0700));
+     int fd = open("root/probe", O_CREAT | O_EXCL | O_WRONLY, 0700);
+@@ -97,7 +98,7 @@
+         fprintf(stderr, "budget verified: pid=%d pids.current=1 pids.max=1\n", probe);
+         close(dir);
+     } else {
+-        fprintf(stderr, "BLOCKED budget: S2_TEST_LEAF unset\n");
++        errx(1, "missing delegated PID budget");
+     }
+     fprintf(stderr, "anchor=%d probe=%d %s\n", getpid(), probe, DIGEST);
+     return probe;
+@@ -152,7 +153,7 @@
+     CHECK(worker);
+     if (!worker) {
+         CHECK(dup2(reply[1], 1));
+-        execl("/proc/self/exe", "s2", arg, interrupt ? "park" : "read", NULL);
++        execl("/proc/self/exe", "s2", "worker", arg, interrupt ? "park" : "read", NULL);
+         _exit(127);
+     }
+     close(reply[1]);
+diff -urN orig/package.blood stage/package.blood
+--- orig/package.blood
++++ stage/package.blood
+@@ -2,10 +2,10 @@
+     name: "sone"
+     version: "0.1.0"
+     ffi: Ffi {
+-        symbols: ["s1_reexec", "s1_tls"]
+-        macos: Link { include_dirs: ["vendor/include"] }
++        symbols: ["s1_reexec", "s1_tls", "s2_*"]
++        linux: Link { include_dirs: ["vendor/include"] }
+         common: Link {
+-            c_sources: ["bridge.c"]
++            c_sources: ["bridge.c", "native.c"]
+             lib_dirs: ["vendor/lib"]
+             libs: ["s1ssl", "s1crypto"]
+         }
+diff -urN orig/probe.py stage/probe.py
+--- orig/probe.py
++++ stage/probe.py
+@@ -48,6 +48,8 @@
+                     try:
+                         with server.wrap_socket(conn, server_side=True) as peer:
+                             assert code == 0 and peer.recv(2) == b"ok"
++                            assert peer.getpeercert()["subject"] == ((("commonName", "client"),),)
++                            peer.sendall(bytes([1]))
+                             print("trusted", peer.version())
+                     except ssl.SSLError as error:
+                         assert code != 0, error
+@@ -76,17 +78,49 @@
+         assert run("start", "beta", code=65).stderr == b"identity mismatch\n"
+         assert identity.read_bytes() == b"alpha" and identity.stat().st_ino == saved.st_ino
+     assert list(Path(".").iterdir()) == [identity]
+-    run("oci", "alpha", code=78)
+-    print("SIGKILL/restart replaced inode, mismatch x2 unchanged (65), OCI stub (78)")
+-    for name in ("server", "other"):
+-        sp.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
+-                "-subj", "/CN=" + name, "-addext", "subjectAltName=DNS:localhost",
+-                "-keyout", name + ".key", "-out", name + ".pem"],
+-               check=True, timeout=15, stderr=sp.PIPE)
++    assert b"missing delegated PID budget" in run("oci", "alpha", code=1).stderr
++    assert not Path("root").exists()
++    print("PASS no sandbox launch without delegated budget")
++    env["S2_TEST_LEAF"] = os.environ["S2_TEST_LEAF"]
++    r = run("oci", "alpha")
++    print(r.stderr.decode(), end="")
++    snapshot = Path("snapshot").read_text().split("|")
++    assert len(snapshot) == 4 and snapshot[0] == "pod/2" and snapshot[2:] == ["ABC", "37"]
++    assert f"budget verified: pid={snapshot[1]} pids.current=1 pids.max=1".encode() in r.stderr
++    assert b"reaped SIGKILL" in r.stderr and b"request=pod/1 reply=stale" in r.stderr
++    assert not Path("root").exists()
++    print("PASS exec, SIGKILL/restart, identity mismatch x2, OCI, stale attempt, ABC/37")
++
++    def openssl(*args):
++        sp.run(["openssl", *args], check=True, timeout=15, stderr=sp.PIPE)
++
++    for name in ("ca", "other"):
++        openssl("req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
++                "-subj", "/CN=" + name, "-addext", "basicConstraints=critical,CA:TRUE",
++                "-keyout", name + ".key", "-out", name + ".pem")
++    for name, issuer in (("server", "ca"), ("client", "ca"), ("outsider", "other")):
++        openssl("req", "-new", "-newkey", "rsa:2048", "-nodes", "-subj", "/CN=" + name,
++                "-keyout", name + ".key", "-out", "req.csr")
++        Path("ext").write_text("basicConstraints=critical,CA:FALSE\n" +
++            ("extendedKeyUsage=serverAuth\nsubjectAltName=DNS:localhost\n"
++             if name == "server" else "extendedKeyUsage=clientAuth\n"))
++        openssl("x509", "-req", "-in", "req.csr", "-CA", issuer + ".pem", "-CAkey",
++                issuer + ".key", "-CAcreateserial", "-out", name + ".pem", "-days", "1",
++                "-extfile", "ext")
+     server = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
++    server.verify_mode = ssl.CERT_REQUIRED
++    server.load_verify_locations("ca.pem")
+     server.load_cert_chain("server.pem", "server.key")
+-    Path("trust.pem").write_bytes(Path("server.pem").read_bytes())
++    Path("trust.pem").write_bytes(Path("ca.pem").read_bytes())
+     tls("tls", 0)
+     tls("wrong-name", 66)
+     Path("trust.pem").write_bytes(Path("other.pem").read_bytes())
+     tls("tls", 67)
++    Path("trust.pem").write_bytes(Path("ca.pem").read_bytes())
++    env["G0_NO_CLIENT"] = "1"
++    tls("tls", 70)
++    del env["G0_NO_CLIENT"]
++    for suffix in (".key", ".pem"):
++        Path("outsider" + suffix).replace("client" + suffix)
++    tls("tls", 70)
++    print("PASS mTLS and four rejection cases")

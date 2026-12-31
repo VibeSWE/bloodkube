@@ -1,0 +1,40 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+suite=${1:-all}
+case "$suite" in ae|de|f|b|all) ;; *) echo "usage: $0 [ae|de|f|b|all]" >&2; exit 2 ;; esac
+stage=$(mktemp -d)
+trap 'rm -rf "$stage"' EXIT
+export BLOOD_NO_VERDICT_CACHE=1 BLOOD_OFFLINE=1 PYTHONOPTIMIZE=0
+uname -srm
+blood --version
+integration/stage.sh "$stage"
+cp integration/de/verify.py lanes/F/fixtures.py "$stage/"
+cp integration/f/verify.py "$stage/supervise.py"
+cp integration/b/verify.py "$stage/api_test.py"
+repo=$PWD
+cd "$stage"
+gcc -Wall -Wextra -Werror -Ivendor/include -fsyntax-only host.c tls.c http.c native.c peer.c io.c link.c socket.c
+blood check
+blood test
+blood build --offline --opt 1 -o bloodkube
+sha256sum bloodkube
+readelf -d bloodkube > dynamic
+grep NEEDED dynamic
+if [[ -f vendor/lib/libfhssl.a ]] && grep -E 'NEEDED.*lib(ssl|crypto)' dynamic; then exit 1; fi
+host=$(readlink /proc/self/ns/net)
+if [[ $suite == all || $suite == b ]]; then
+    timeout 90 unshare -Urnpf --mount-proc python3 -Bu api_test.py "$host"
+fi
+if [[ $suite == all || $suite == f ]]; then
+    (cd "$repo/lanes/F"; python3 -Bu test.py "$stage/bloodkube" --api)
+    timeout 110 unshare -Urnpf --mount-proc python3 -Bu supervise.py "$host"
+fi
+if [[ $suite == all || $suite == de ]]; then
+    timeout 70 unshare -Urnpf --mount-proc python3 -u verify.py "$host"
+fi
+if [[ $suite == all || $suite == ae ]]; then
+    for phase in first restart; do
+        timeout 45 unshare -Urnpf --mount-proc python3 -u replay.py "$host" "$phase"
+    done
+fi

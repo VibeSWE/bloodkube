@@ -1,0 +1,7 @@
+namespace bkd
+
+pub fn main() fails { LeaseFailure, std.sys.IoError, std.Malformed, std.json.Bad } {
+    provide { std.sys.Host, Linux } {
+        run(std.os.args(), false)?
+    }
+}

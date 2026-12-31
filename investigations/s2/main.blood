@@ -1,0 +1,51 @@
+namespace s2
+
+extern service Linux {
+    fn start() -> i32 = "s2_start"
+    fn next() -> u8 = "s2_next"
+    fn finish() -> i32 = "s2_finish"
+    fn worker(attempt: [u8], interrupt: i32, expected: [u8]) = "s2_worker"
+    fn park() = "s2_park"
+}
+
+fn observe(snapshot: str, attempt: str) -> str {
+    if attempt.is_empty() || attempt.contains("|") || !snapshot.starts_with("${attempt}|") {
+        return "stale"
+    }
+    snapshot.clone()
+}
+
+test "s2 reject stale attempt before disclosing logs or exit" {
+    let state = "pod/20|123|ABC|37"
+    assert observe(state, "pod/2") == "stale"
+    assert observe(state, "pod/19") == "stale"
+    assert observe(state, "pod/20|123") == "stale"
+    assert observe(state, "pod/20") == state
+}
+
+pub fn main() fails { std.sys.IoError, std.Malformed } {
+    provide { std.sys.Host, Linux } {
+        let args = std.os.args()
+        if args.len() == 2 {
+            let state = std.sys.Fs.read_text("snapshot")?
+            std.sys.Stdio.write_out(observe(state, args[0]))?
+            if args[1] == "park" { Linux.park() }
+            return
+        }
+        assert args.len() == 0
+        let pid = Linux.start()
+        let id = "pod/2|${pid}"
+        let log = std.bytes.Bytes.new()
+        log.push_byte(Linux.next())
+        std.sys.write_text("snapshot", "${id}|${log.to_str()?}|running")?
+        Linux.worker("pod/2", 1, "${id}|A|running")
+        log.push_byte(Linux.next())
+        std.sys.write_text("snapshot", "${id}|${log.to_str()?}|running")?
+        Linux.worker("pod/1", 0, "stale")
+        Linux.worker("pod/2", 0, "${id}|AB|running")
+        log.push_byte(Linux.next())
+        let status = Linux.finish()
+        std.sys.write_text("snapshot", "${id}|${log.to_str()?}|${status}")?
+        Linux.worker("pod/2", 0, "${id}|ABC|37")
+    }
+}

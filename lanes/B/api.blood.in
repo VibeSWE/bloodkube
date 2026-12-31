@@ -1,0 +1,150 @@
+namespace machinery
+
+// A request sees current rows plus the retained event window. The store
+// watermark is independent of the number of events still in memory.
+@derive(std.Json)
+pub struct Object {
+    kind: str, ns: str, name: str, uid: str, rv: u64,
+    node: str, phase: str, label: str, desired: u64, ready: u64
+}
+@derive(std.Json)
+pub struct Event { action: str, obj: Object }
+pub struct Store { history: Vec<Event>, floor: u64, revision: u64 }
+pub fn fixture() -> Store { Store { history: [], floor: 0, revision: 0 } }
+pub fn compact(mut db: Store) { db.floor = db.revision }
+
+pub struct Request {
+    method: str, path: str, body: str, accept: str, watch: bool, cursor: str, limit: u64 = 0
+}
+pub struct Response { code: u64, media: str, body: Vec<u8> }
+
+fn field(v: std.json.Value, key: str) -> str {
+    let x = v.get(key) ?? std.json.Value.Null
+    x.as_str() ?? ""
+}
+
+fn validOptionalText(v: std.json.Value, key: str) -> bool {
+    if v.get_view(key).is_none() { return true }
+    let item = v.get(key) ?? std.json.Value.Null
+    item.is_str()
+}
+
+fn latest(db: Store, kind: str, ns: str, name: str) -> Object {
+    let found = Object { kind: kind.clone(), ns: ns.clone(), name: name.clone(),
+        uid: "", rv: 0, node: "", phase: "", label: "", desired: 1, ready: 0 }
+    for e in db.history {
+        if e.obj.kind == kind && e.obj.ns == ns && e.obj.name == name {
+            found = e.obj.clone()
+            if e.action == "DELETED" { found.uid = "" }
+        }
+    }
+    found
+}
+
+// Policy hook. Principal is supplied by the trusted caller.
+fn allowed(principal: str, method: str, sub: str, obj: Object) -> bool {
+    if principal == "admin" { return true }
+    obj.uid != "" && obj.kind == "Pod" && obj.node != "" && principal == "system:node:${obj.node}" &&
+        (method == "GET" || (method == "PUT" && sub == "status"))
+}
+
+pub fn serve(mut db: Store, principal: str, req: Request) -> Response {
+    let info = discovery(req.path)
+    if (req.watch || req.limit != 0 || req.cursor != "") && (req.method != "GET" || info != "") { return problem(400, "BadRequest", false) }
+    if info != "" && req.method == "GET" && !acceptsJson(req.accept) {
+        return problem(406, "NotAcceptable", false)
+    }
+    if info != "" && req.method == "GET" { return jsonResponse(200, info) }
+    let apps = req.path.starts_with("/apis/apps/v1/namespaces/")
+    let base: u64 = if apps { 4 } else { 3 }
+    let parts = req.path.split("/")
+    if (!apps && !req.path.starts_with("/api/v1/namespaces/")) ||
+        parts.len() < base + 3 || parts.len() > base + 5 ||
+        parts[base + 1] == "" || parts[base + 2] != (if apps { "deployments" } else { "pods" }) {
+        return problem(404, "NotFound", false)
+    }
+    let collection = parts.len() == base + 3
+    let sub = parts.get(base + 4) ?? ""
+    let kind = if apps { "Deployment" } else { "Pod" }
+    let ns = parts[base + 1].clone()
+    let name = parts.get(base + 3) ?? ""
+    let pb = protobuf(req.accept)
+    let obj = latest(db, kind, ns, name)
+    if !allowed(principal, req.method, sub, obj) { return problem(403, "Forbidden", pb) }
+    if !acceptable(req.accept) { return problem(406, "NotAcceptable", false) }
+    if (sub != "" && sub != "status" && (apps || sub != "binding")) ||
+        (!collection && name == "") || req.path.ends_with("/") { return problem(404, "NotFound", pb) }
+    if (req.watch && !collection) || (req.limit != 0 && (!collection || req.watch)) {
+        return problem(400, "BadRequest", pb)
+    }
+    if req.method == "GET" && collection { return scan(db, req, kind, ns, pb) }
+    if !collection && obj.uid == "" { return problem(404, "NotFound", pb) }
+    if req.method == "GET" && sub != "binding" { return single(200, obj, pb) }
+    let create = collection && req.method == "POST"
+    let bind = sub == "binding" && req.method == "POST"
+    let remove = !collection && sub == "" && req.method == "DELETE"
+    if !create && !bind && !remove && !(req.method == "PUT" && !collection && sub != "binding") {
+        return problem(405, "MethodNotAllowed", pb)
+    }
+    let body = std.json.Value.parse(req.body) ?? std.json.Value.Null
+    if !body.is_object() && !(remove && req.body == "") { return problem(400, "BadRequest", pb) }
+    let meta = body.get(if remove { "preconditions" } else { "metadata" }) ?? std.json.Value.Null
+    let expected = if remove { "DeleteOptions" } else if bind { "Binding" } else { kind.clone() }
+    let api = if remove { "v1" } else { version(kind) }
+    if (field(body, "kind") != "" && field(body, "kind") != expected) ||
+        (field(body, "apiVersion") != "" && field(body, "apiVersion") != api) ||
+        !validOptionalText(meta, "uid") || !validOptionalText(meta, "resourceVersion") ||
+        !validOptionalText(meta, "namespace") ||
+        (remove && !meta.is_null() && !meta.is_object()) {
+        return problem(400, "BadRequest", pb)
+    }
+    let supplied = field(meta, "name")
+    let uid = field(meta, "uid")
+    let rv = field(meta, "resourceVersion")
+    let next = db.revision + 1
+    if !remove && ((supplied != name && !collection) || supplied == "" || supplied.contains("/") ||
+        (field(meta, "namespace") != "" && field(meta, "namespace") != ns)) {
+        return problem(422, "Invalid", pb)
+    }
+    if create {
+        if uid != "" || rv != "" { return problem(422, "Invalid", pb) }
+        obj = latest(db, kind, ns, supplied)
+        if obj.uid != "" { return problem(409, "AlreadyExists", pb) }
+        obj = Object { kind: kind.clone(), ns: ns.clone(), name: supplied.clone(), uid: "u$next",
+            rv: 0, node: "", phase: "", label: "", desired: 1, ready: 0 }
+    } else if (uid != "" && uid != obj.uid) ||
+        ((req.method == "PUT" || rv != "") && rv != "${obj.rv}") {
+        return problem(409, "Conflict", pb)
+    }
+    if bind {
+        let target = body.get("target") ?? std.json.Value.Null
+        if obj.node != "" { return problem(409, "Conflict", pb) }
+        obj.node = field(target, "name")
+        if obj.node == "" || field(target, "kind") != "Node" { return problem(422, "Invalid", pb) }
+    } else if sub == "status" {
+        let status = body.get("status") ?? std.json.Value.Null
+        if !status.is_object() { return problem(422, "Invalid", pb) }
+        if apps {
+            let count = status.get("readyReplicas") ?? std.json.Value.Null
+            obj.ready = count.as_u64() ?? 2147483648
+            if obj.ready > 2147483647 { return problem(422, "Invalid", pb) }
+        } else {
+            obj.phase = field(status, "phase")
+            if obj.phase == "" { return problem(422, "Invalid", pb) }
+        }
+    } else if !remove {
+        obj.label = field(meta.get("labels") ?? std.json.Value.Null, "app")
+        let spec = body.get("spec") ?? std.json.Value.Null
+        if apps {
+            let count = spec.get("replicas") ?? std.json.Value.from_u64(1)
+            obj.desired = count.as_u64() ?? 2147483648
+            if obj.desired > 2147483647 { return problem(422, "Invalid", pb) }
+        } else if create { obj.node = field(spec, "nodeName") }
+    }
+    obj.rv = next
+    let action = if create { "ADDED" } else if remove { "DELETED" } else { "MODIFIED" }
+    db.revision = next
+    db.history.push(Event { action: action.clone(), obj: obj.clone() })
+    if bind { return problem(201, "", pb) }
+    single(if create { 201 } else { 200 }, obj, pb)
+}

@@ -1,0 +1,13 @@
+namespace bloodkube
+
+fn serve_store(directory: str) needs { Disk, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad, Fault } {
+    let batch = std.json.decode<Vec<S3StoreV0>>(std.sys.Stdio.read_all_bytes(1048576)?.to_str()?)?
+    let fd = Disk.open(directory)
+    if fd < 0 { fail .Io }
+    defer Disk.close(fd)
+    let s = recover(fd)?
+    for q in batch {
+        let r = dispatch(fd, mut s, q)?
+        std.sys.Stdio.write_out("${std.json.encode(r)}\n")?
+    }
+}

@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+set -eu
+# Blood places source paths after --. Insert the controls before that separator.
+args=()
+while (( $# )) && [[ "$1" != -- ]]; do
+    args+=("$1")
+    shift
+done
+args+=(-fno-vectorize -fno-slp-vectorize "$@")
+printf '%s\n' "${args[*]}" >> "${G0_FLAGS:?}"
+exec clang "${args[@]}"

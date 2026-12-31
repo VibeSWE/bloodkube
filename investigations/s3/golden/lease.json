@@ -1,0 +1,29 @@
+{
+  "results": [
+    {
+      "code": "ok",
+      "effect": "bind s1=10.0.0.1",
+      "retry": "none",
+      "value": "10.0.0.1"
+    },
+    {
+      "code": "duplicate",
+      "effect": "",
+      "retry": "none",
+      "value": "10.0.0.1"
+    },
+    {
+      "code": "ok",
+      "effect": "bind s2=10.0.0.2",
+      "retry": "none",
+      "value": "10.0.0.2"
+    },
+    {
+      "code": "stale",
+      "effect": "",
+      "retry": "none",
+      "value": "10.0.0.2"
+    }
+  ],
+  "version": 0
+}

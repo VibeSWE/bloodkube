@@ -1,0 +1,8 @@
+Package {
+    name: "s2"
+    entry: "s2.main"
+    ffi: Ffi {
+        symbols: ["s2_*"]
+        linux: Link { c_sources: ["native.c"] }
+    }
+}

@@ -1,0 +1,5 @@
+[
+  {"cluster":"red","role":"combined","target":"linux/arm64","compiler":"0.0.28"},
+  {"cluster":"red","role":"combined","target":"linux/arm64","compiler":"0.0.28"},
+  {"cluster":"blue","role":"combined","target":"linux/arm64","compiler":"0.0.28"}
+]

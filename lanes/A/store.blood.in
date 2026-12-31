@@ -1,0 +1,111 @@
+namespace bloodkube
+
+@derive(std.Json)
+struct Entry { term: u64, index: u64, command: S3StoreV0 }
+
+@derive(std.Json)
+struct Event { revision: u64, key: str, value: str, deleted: bool }
+
+struct Receipt { command: S3StoreV0, revision: u64 }
+
+struct State {
+    term: u64 = 0, committed: u64 = 0, revision: u64 = 0, floor: u64 = 0,
+    bytes: u64 = 0, poisoned: bool = false,
+    rows: Map<str, Event>, seen: Map<str, Receipt>, history: Vec<Event>
+}
+
+fn empty_state() -> State {
+    State { rows: Map.new<str, Event>(), seen: Map.new<str, Receipt>(), history: [] }
+}
+
+fn current(s: State, key: str) -> u64 {
+    if s.rows.get_view(key) is .Some(row) { return row.revision }
+    0
+}
+
+fn result(code: str, value: str, effect: str) -> S3ResultV0 {
+    let retry = if code == "expired" { "relist" } else if code == "conflict" { "reread" } else { "none" }
+    S3ResultV0 { code: code.clone(), value: value.clone(), effect: effect.clone(), retry }
+}
+
+// A rejection never consumes a revision or appends a proposal.
+fn reject(s: State, q: S3StoreV0) -> Option<S3ResultV0> {
+    if q.request.is_empty() { return .Some(result("invalid", "", "")) }
+    if s.seen.get_view(q.request) is .Some(old) {
+        if std.json.encode(old.command) != std.json.encode(q) { return .Some(result("invalid", "", "")) }
+        return .Some(result("duplicate", "${old.revision}", ""))
+    }
+    if q.op == "compact" {
+        if q.revision <= s.floor || q.revision > s.revision { return .Some(result("invalid", "", "")) }
+        return .None
+    }
+    if q.key.is_empty() || (q.op != "put" && q.op != "delete") { return .Some(result("invalid", "", "")) }
+    let rev = current(s, q.key)
+    if rev != q.revision || (q.op == "delete" && rev == 0) {
+        return .Some(result("conflict", "$rev", ""))
+    }
+    .None
+}
+
+fn apply_entry(mut s: State, e: Entry) -> S3ResultV0 {
+    s.term = e.term
+    s.committed = e.index
+    let q = e.command.clone()
+    if q.op == "compact" {
+        s.floor = q.revision
+        let keep: Vec<Event> = []
+        for item in s.history {
+            if item.revision > s.floor { keep.push(item.clone()) }
+        }
+        s.history = keep
+        s.seen.insert(q.request.clone(), Receipt { command: q.clone(), revision: s.floor })
+        return result("ok", "", "floor ${s.floor}")
+    }
+    s.revision = s.revision + 1
+    let rev = s.revision
+    let event = Event { revision: rev, key: q.key.clone(), value: q.value.clone(), deleted: q.op == "delete" }
+    if event.deleted {
+        let _ = s.rows.remove(q.key)
+    } else {
+        s.rows.insert(q.key.clone(), event.clone())
+    }
+    s.history.push(event)
+    if s.history.len() > WINDOW {
+        s.floor = rev - WINDOW
+        s.history = s.history.slice(1, s.history.len())
+    }
+    s.seen.insert(q.request.clone(), Receipt { command: q.clone(), revision: rev })
+    result("ok", "$rev", "${q.op} ${q.key}=${q.value}@$rev")
+}
+
+fn recover(fd: i32) -> State needs { Disk } fails { Fault } {
+    let s = empty_state()
+    loop {
+        let .Some(body) = read_frame(fd, mut s.bytes)? else { break }
+        let e = std.json.decode<Entry>(body) catch { _ => fail .Corrupt }
+        if e.index != s.committed + 1 || e.term < s.term || e.term > s.term + 1 || e.term == 0 {
+            fail .Corrupt
+        }
+        if reject(s, e.command) is .Some(_) { fail .Corrupt }
+        let _ = apply_entry(mut s, e)
+    }
+    // Exclusive lock, fixed membership {self}. Self-vote is implicit in
+    // the first entry of this term. No vote can escape before that sync.
+    s.term = s.term + 1
+    s
+}
+
+fn propose(fd: i32, mut s: State, q: S3StoreV0) -> S3ResultV0 needs { Disk } fails { Fault } {
+    if s.poisoned { fail .Io }
+    if reject(s, q) is .Some(r) { return r }
+    let e = Entry { term: s.term, index: s.committed + 1, command: q.clone() }
+    let b = frame(std.json.encode(e))?
+    if s.bytes + b.len() > MAX_LOG { fail .Limit }
+    s.poisoned = true
+    if Disk.write(fd, b) != 0 || Disk.sync(fd) != 0 { fail .Io }
+    // Local stable match is quorum. A complete uncertain tail becomes
+    // committed on recovery after read_frame's final sync.
+    s.bytes = s.bytes + b.len()
+    s.poisoned = false
+    apply_entry(mut s, e)
+}

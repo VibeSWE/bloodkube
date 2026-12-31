@@ -1,0 +1,126 @@
+namespace machinery
+
+const PROTO: str = "application/vnd.kubernetes.protobuf"
+
+fn acceptsJson(a: str) -> bool {
+    if a == "" { return true }
+    for part in a.split(",") {
+        if part.trim() == "application/json" || part.trim() == "*/*" { return true }
+    }
+    false
+}
+
+fn selectMedia(a: str) -> str {
+    if a == "" { return "application/json" }
+    for option in a.split(",") {
+        let media = option.trim()
+        if media == PROTO { return PROTO }
+        if media == "application/json" || media == "*/*" { return "application/json" }
+    }
+    ""
+}
+fn protobuf(a: str) -> bool { selectMedia(a) == PROTO }
+fn acceptable(a: str) -> bool { selectMedia(a) != "" }
+
+fn varint(mut out: std.bytes.Bytes, n: u64) {
+    loop (v: u64 = n) {
+        if v < 128 { out.push_byte(v.to_u8()); break }
+        out.push_byte((128 + v % 128).to_u8())
+        continue(v / 128)
+    }
+}
+
+fn block(mut out: std.bytes.Bytes, tag: u64, data: [u8]) {
+    varint(mut out, tag * 8 + 2)
+    varint(mut out, data.len())
+    out.push_bytes(data)
+}
+
+fn number(mut out: std.bytes.Bytes, tag: u64, value: u64) {
+    varint(mut out, tag * 8)
+    varint(mut out, value)
+}
+
+// Kubernetes runtime.Unknown framing, with nested TypeMeta.
+fn envelope(api: str, kind: str, raw: std.bytes.Bytes) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    out.push_str("k8s")
+    out.push_byte(0)
+    let meta = std.bytes.Bytes.new()
+    block(mut meta, 1, api)
+    block(mut meta, 2, kind)
+    block(mut out, 1, meta)
+    block(mut out, 2, raw)
+    out
+}
+
+fn reply(code: u64, move data: std.bytes.Bytes) -> Response {
+    Response { code: code, media: PROTO, body: std.bytes.Bytes.into_vec(move data) }
+}
+
+fn statusProto(code: u64, state: str, reason: str) -> Response {
+    let raw = std.bytes.Bytes.new()
+    block(mut raw, Status_status, state)
+    block(mut raw, Status_reason, reason)
+    number(mut raw, Status_code, code)
+    reply(code, move envelope("v1", "Status", raw))
+}
+
+fn rawObject(o: Object) -> std.bytes.Bytes {
+    let raw = std.bytes.Bytes.new()
+    let meta = std.bytes.Bytes.new()
+    block(mut meta, ObjectMeta_name, o.name)
+    block(mut meta, ObjectMeta_namespace, o.ns)
+    block(mut meta, ObjectMeta_uid, o.uid)
+    block(mut meta, ObjectMeta_resourceVersion, "${o.rv}")
+    if o.label != "" {
+        let pair = std.bytes.Bytes.new()
+        block(mut pair, 1, "app")
+        block(mut pair, 2, o.label)
+        block(mut meta, ObjectMeta_labels, pair)
+    }
+    let spec = std.bytes.Bytes.new()
+    let status = std.bytes.Bytes.new()
+    if o.kind == "Pod" {
+        block(mut spec, PodSpec_nodeName, o.node)
+        block(mut status, PodStatus_phase, o.phase)
+        block(mut raw, Pod_metadata, meta)
+        block(mut raw, Pod_spec, spec)
+        block(mut raw, Pod_status, status)
+    } else {
+        // Nested apps fields outside S3's projection, checked by the stock decoder.
+        number(mut spec, 1, o.desired)
+        number(mut status, 7, o.ready)
+        block(mut raw, Deployment_metadata, meta)
+        block(mut raw, Deployment_spec, spec)
+        block(mut raw, Deployment_status, status)
+    }
+    raw
+}
+
+fn objectProto(code: u64, obj: Object) -> Response {
+    reply(code, move envelope(version(obj.kind), obj.kind, rawObject(obj)))
+}
+
+fn scanProto(events: Vec<Event>, kind: str, rv: u64, watch: bool) -> Response {
+    let raw = std.bytes.Bytes.new()
+    let api = version(kind)
+    if !watch {
+        let meta = std.bytes.Bytes.new()
+        block(mut meta, ListMeta_resourceVersion, "$rv")
+        block(mut raw, 1, meta)
+        for e in events { block(mut raw, 2, rawObject(e.obj)) }
+        return reply(200, move envelope(api, "${kind}List", raw))
+    }
+    // A length-delimited raw WatchEvent wraps a RawExtension, not a bare Pod.
+    for e in events {
+        let ext = std.bytes.Bytes.new()
+        block(mut ext, 1, envelope(api, kind, rawObject(e.obj)))
+        let frame = std.bytes.Bytes.new()
+        block(mut frame, 1, e.action)
+        block(mut frame, 2, ext)
+        raw.push_u32_be(frame.len().to_u32())
+        raw.push_bytes(frame)
+    }
+    Response { code: 200, media: "${PROTO};stream=watch", body: std.bytes.Bytes.into_vec(move raw) }
+}
