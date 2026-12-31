@@ -23,11 +23,13 @@ lanes/Q/test.sh
 The default `integration/run` also runs Q. Pass `c`, `b`, `f`, `de` or `ae` for a focused suite. An omitted report path uses the temporary build directory. Check the archived pair with the following command, or supply two fresh reports.
 
 ```sh
-python3 -B lanes/Q/pair.py --arm64 integration/q/evidence/arm64.json \
+python3 -B lanes/Q/pair.py --logs --arm64 integration/q/evidence/arm64.json \
   --amd64 integration/q/evidence/amd64.json
 ```
 
 The pair check requires evidence from the correct target in each file. It checks workload hashes against this checkout, verifies the two live timelines, compares endpoint and WAL results with the frozen oracles and checks fault coverage. It compares normalized decisions across machines. PIDs, namespaces, port numbers and timing can differ.
+
+With `--logs`, each JSON report needs a sibling file with the same stem and a `.log` extension. Capture one complete run per log, including the client version, build output and both output streams from the native gate. The check matches the target, tool versions, executable, OCI manifest, layout hashes and negative controls against the log. It checks consistency only. It cannot authenticate either file or rerun the candidate. Omit `--logs` to compare fresh reports before collecting their logs.
 
 ## What changed in review
 
