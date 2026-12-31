@@ -20,4 +20,4 @@ The [durable API](integration/b/README.md) connects B to A’s WAL and F’s mTL
 
 [Q verification](integration/q/README.md) runs the native fault corpus and all five suites against one candidate. Use `integration/run q --report /tmp/bloodkube-q.json` to preserve a machine-readable report. The native runs and the clean-guest G1 gate are tracked separately.
 
-[G1 offline boot and stock kubectl lifecycle](integration/g1/README.md) runs the same verified candidate in a blank native KVM guest on each architecture. Stock kubectl drives deployment, watches, logs, exec, replacement and cleanup over isolated mTLS. The embedded client run and network-attempt tracing remain open.
+[G1 offline boot and client qualification](integration/g1/README.md) passed on ARM64 and AMD64. Each installation ran the packaged workload twice, first through stock kubectl on an isolated link and then through the installed binary's embedded CLI without a NIC. Guest network traces cover installation and both lifecycles.

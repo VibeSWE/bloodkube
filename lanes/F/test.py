@@ -138,7 +138,9 @@ with tempfile.TemporaryDirectory() as tmp:
                      dict(name="server"), dict(name="foreign")]:
             try:
                 assert not fetch(root, port, **opts), opts
-            except (ssl.SSLError, ConnectionResetError):
+            # A peer closing on TLS rejection can surface as EPIPE during
+            # recv. The authenticated request below must still succeed.
+            except (ssl.SSLError, ConnectionResetError, BrokenPipeError):
                 pass
         assert fetch(root, port).startswith(b"HTTP/1.1 403 ")
     for suffix in ("key", "pem"):

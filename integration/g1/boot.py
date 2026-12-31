@@ -1,4 +1,4 @@
-"""Check G1 installation, sandbox preflight and stock kubectl in two native KVM boots."""
+"""Exercise the same offline installation with stock and embedded clients."""
 import argparse
 import json
 from pathlib import Path
@@ -17,6 +17,7 @@ sys.path[:0] = [str(ROOT / "lanes/Q"), str(ROOT / "lanes/F")]
 from providers import MACHINES, audit, digest
 from fixtures import provision
 import link
+import observations
 
 
 def require(ok, reason):
@@ -32,31 +33,41 @@ def verify_trace(arch, phase, lines):
         expected.extend(["interfaces lo", "blank", "plan", "install " + re.escape(identity),
                          "duplicate " + re.escape(identity)])
     else:
+        standalone = phase == "embedded"
         expected.extend(["loopback up", "recovered " + re.escape(identity),
-                         "conflicting-node-denied", r"interfaces lo eth0 192\.0\.2\.2/30"])
+                         "conflicting-node-denied", "interfaces lo" if standalone else r"interfaces lo eth0 192\.0\.2\.2/30"])
         preflight = r"sandbox preflight pid=[1-9]\d* namespaces=user,pid,mnt,net samples=3 marker=verified logs=ABC exit=37 cleaned"
         startup = [preflight, r"processes (\d+) (\d+) (\d+)", r"loopback 127\.0\.0\.1:(\d+)", "unassigned-denied"]
-        expected.extend(startup + ["local-only", "client connection refused", "stopped"])
-        expected.extend(startup + [re.escape(link.LINK), "client mTLS required, stock kubectl discovered pods and read revision 0"])
+        expected.extend(startup)
+        if not standalone:
+            expected.extend(["local-only", "client connection refused", "stopped"])
+            expected.extend(startup + [re.escape(link.LINK), "client mTLS required, stock kubectl discovered pods and read revision 0"])
         # On a blank WAL the Pod UID is the create revision. Each binding
         # and readiness update consumes one more durable revision.
         peer = re.escape("peer 10.0.0.2 pod=10.0.0.1 service=10.96.0.1 dns=svc.ns.svc.cluster.local uid=")
         runtime = r" pid=([1-9]\d+) net=([1-9]\d+) marker=([1-9]\d*)"
-        expected.extend([
-            "deploy", "stock guard checks passed, created inputs and service, watched u6 Pending Bound Ready rv=8 logs=A exec=verified",
-            peer + "u6", "running" + runtime, preflight,
-            "api-restarted", "stock api-restarted u6 inventory logs exec unchanged", "after-api" + runtime,
-            "worker-restarted", "stock worker-restarted u6 inventory logs exec unchanged", "after-worker" + runtime,
-            "replace", "stock watched u14 Pending Bound Ready rv=16 logs=A exec=verified marker=u6",
-            peer + "u14", "replacement" + runtime, "cleanup", "stock cleanup inventory restored across seven resources",
-            r"sandboxes reaped marker=([1-9]\d*) retained", "stopped", "link-closed", "client connection refused"])
+        def step(name, stock):
+            expected.extend(["embedded " + name] if standalone else [name, "stock " + stock])
+
+        step("deploy", "guard checks passed, created inputs and service, watched u6 Pending Bound Ready rv=8 logs=A exec=verified")
+        expected.extend([peer + "u6", "running" + runtime, preflight, r"restarted loopback 127\.0\.0\.1:(\d+)"])
+        step("api-restarted", "api-restarted u6 inventory logs exec unchanged")
+        expected.append("after-api" + runtime)
+        step("worker-restarted", "worker-restarted u6 inventory logs exec unchanged")
+        expected.append("after-worker" + runtime)
+        step("replace", "watched u14 Pending Bound Ready rv=16 logs=A exec=verified marker=u6")
+        expected.extend([peer + "u14", "replacement" + runtime])
+        step("cleanup", "cleanup inventory restored across seven resources")
+        expected.extend([r"sandboxes reaped marker=([1-9]\d*) retained", "stopped"])
+        if not standalone:
+            expected.extend(["link-closed", "client connection refused"])
     expected.append(f"complete {phase}")
     identities = []
     for i, pattern in enumerate(expected):
         row = lines[i] if i < len(lines) else "(missing)"
         match = re.fullmatch(pattern, row)
         require(match, f"{phase} event {i} expected {pattern}, got {row}")
-        if phase == "restart" and pattern.endswith(runtime):
+        if phase != "install" and pattern.endswith(runtime):
             identities.append(match.groups())
         if row.startswith("sandboxes reaped "):
             original, api, worker, replacement = identities
@@ -113,6 +124,16 @@ def ramdisks(work, candidate, module, artifact, release):
     for name in ("ca.pem", "server.pem", "server.key", "worker.pem", "worker.key"):
         shutil.copy(work / name, root / name)
     pack(root, work / "install.cpio")
+    # The admin leaf and manifests exist only on the standalone boot.
+    for name in ("candidate", "ca.pem", "server.pem", "server.key", "worker.pem", "worker.key"):
+        (root / name).unlink()
+    client = root / "client"
+    client.mkdir(mode=0o700)
+    for name in ("ca.pem", "admin.pem", "admin.key"):
+        shutil.copy(work / name, client / name)
+    for name in ("config.json", "claim.json", "deployment.json", "../c/service.json"):
+        shutil.copy(HERE / name, client)
+    pack(root, work / "embedded.cpio")
 
 
 def boot(work, arch, kernel, phase, report):
@@ -121,12 +142,13 @@ def boot(work, arch, kernel, phase, report):
     device = "virtio-blk-device" if arm else "virtio-blk-pci"
     if arm:
         machine += ",gic-version=host"
+    disk = "embedded.img" if phase == "embedded" else "node.img"
     cmd = ["qemu-system-" + cpu, "-accel", "kvm", "-cpu", "host", "-machine", machine,
            "-m", "768", "-nodefaults", "-display", "none", "-monitor", "none",
            "-serial", "stdio", "-nic", "none", "-no-reboot", "-kernel", kernel,
            "-initrd", phase + ".cpio", "-append",
            f"console={console} quiet panic=-1 -- {phase} {int(time.time())}",
-           "-drive", "if=none,id=state,file=node.img,format=raw", "-device", device + ",drive=state"]
+           "-drive", f"if=none,id=state,file={disk},format=raw", "-device", device + ",drive=state"]
     if phase == "restart":
         link.tap()
         nic = "virtio-net-device" if arm else "virtio-net-pci"
@@ -135,17 +157,18 @@ def boot(work, arch, kernel, phase, report):
     entry = dict(phase=phase, initramfs=digest(work / (phase + ".cpio")))
     report["boots"].append(entry)
     log = link.observe(work, cmd, entry)
-    for line in entry["events"]:
+    for line in entry["events"] + entry.get("attempts", []):
         print(line, flush=True)
     try:
         entry["boot_id"] = verify_trace(arch, phase, entry["events"])
+        observations.network(entry)
         require(entry["exit"] == 0, f"QEMU {phase} exit {entry['exit']}")
         require(not any("Kernel panic" in line for line in log), "guest panicked")
-    except ValueError:
+    except (ValueError, KeyError, TypeError, IndexError):
         entry["serial_tail"] = log[-40:]
         raise
     installed = work / (phase + ".elf")
-    sp.run(["debugfs", "-R", f"dump /bloodkube {installed.name}", "node.img"],
+    sp.run(["debugfs", "-R", f"dump /bloodkube {installed.name}", disk],
            cwd=work, capture_output=True, check=True)
     entry["installed_sha256"] = digest(installed)
     require(entry["installed_sha256"] == report["artifact"]["sha256"], "installed binary changed")
@@ -166,13 +189,18 @@ def exercise(args, report):
         with disk.open("xb") as f:
             f.truncate(96 << 20)
         sp.run(["mkfs.ext4", "-q", "-F", disk], check=True)
-        for phase in ("install", "restart"):
-            boot(work, arch, kernel, phase, report)
-        first, second = report["boots"]
-        require(first["boot_id"] != second["boot_id"], "same boot ID after restart")
+        boot(work, arch, kernel, "install", report)
+        # Preserve sparse extents on quota-limited tmpfs.
+        sp.run(["cp", "--sparse=always", disk, work / "embedded.img"], check=True)
+        boot(work, arch, kernel, "restart", report)
+        boot(work, arch, kernel, "embedded", report)
+        require(len({b["boot_id"] for b in report["boots"]}) == 3, "repeated boot ID")
     report["install_reboot"] = "passed"
     report["sandbox_and_link"] = "passed"
     report["stock_lifecycle"] = "passed"
+    report["embedded_lifecycle"] = "passed"
+    report["network_attempts"] = "passed"
+    report["g1"] = "passed"
 
 
 def main():
@@ -184,7 +212,8 @@ def main():
     parser.add_argument("--report", type=Path, required=True)
     link.isolate()
     args = parser.parse_args()
-    report = dict(g1="pending", install_reboot="failed", sandbox_and_link="failed", stock_lifecycle="failed", boots=[])
+    report = dict(g1="failed", install_reboot="failed", sandbox_and_link="failed", stock_lifecycle="failed",
+                  embedded_lifecycle="failed", network_attempts="failed", boots=[])
     try:
         exercise(args, report)
     except Exception as exc:
@@ -192,7 +221,7 @@ def main():
         raise
     finally:
         args.report.write_text(json.dumps(report, indent=2) + "\n")
-    print("PASS stock kubectl lifecycle", report["arch"], report["artifact"]["sha256"])
+    print("PASS G1 stock and embedded lifecycles", report["arch"], report["artifact"]["sha256"])
 
 
 if __name__ == "__main__":

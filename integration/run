@@ -50,6 +50,7 @@ if [[ $suite == q || $suite == all ]]; then
     lanes/Q/run.sh --native "$stage/bloodkube" --report "$report" "${flags[@]}"
 elif [[ $suite == g1 ]]; then
     cd "$repo"
+    python3 -B integration/g1/check_client.py "$stage/bloodkube"
     # The guest must consume the same candidate that passed all native suites.
     lanes/Q/run.sh --native "$stage/bloodkube" --report "${g1_report%.json}.q.json"
     module=()

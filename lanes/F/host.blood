@@ -30,7 +30,7 @@ pub fn services(role: str) -> str {
     ""
 }
 
-fn label(s: str) -> bool {
+pub fn label(s: str) -> bool {
     if s.is_empty() || s.len() > 63 || s.starts_with("-") || s.ends_with("-") { return false }
     for i in 0..s.len() {
         let b = s.byte(i)

@@ -1,4 +1,4 @@
-"""Offline regressions for the two guest traces."""
+"""Offline regressions for the three guest traces."""
 from copy import deepcopy
 import unittest
 from subprocess import CompletedProcess
@@ -33,7 +33,7 @@ class BootEvidence(unittest.TestCase):
                     self.reject(report)
 
     def test_replayed_boot(self):
-        a, b = self.report["boots"]
+        a, b, _ = self.report["boots"]
         b["boot_id"] = a["boot_id"]
         b["events"][0] = "boot restart " + a["boot_id"]
         self.reject(self.report)
@@ -84,7 +84,8 @@ class BootEvidence(unittest.TestCase):
 
     def test_client_setup(self):
         for key, value in [("network", "bridged"), ("kubectl", "v0"), ("sandbox_and_link", "pending"),
-                           ("stock_lifecycle", "pending")]:
+                           ("stock_lifecycle", "pending"), ("embedded_lifecycle", "pending"),
+                           ("network_attempts", "failed")]:
             with self.subTest(field=key):
                 report = deepcopy(self.report)
                 report[key] = value
@@ -97,8 +98,44 @@ class BootEvidence(unittest.TestCase):
                 report = deepcopy(self.report)
                 report["boots"][1][key] = value
                 self.reject(report)
-        self.report["g1"] = "passed"
+        self.report["g1"] = "pending"
         self.reject(self.report)
+
+    def test_unexpected_network_destinations(self):
+        for phase in range(3):
+            for attempt in ("NET 77 connect 203.0.113.1 443", "NET 88 sendto 192.0.2.53 53",
+                            "NET 45 sendmmsg 2001:db8::1 443", "NET 80 connect 10.0.0.1 9000"):
+                with self.subTest(phase=phase, attempt=attempt):
+                    report = deepcopy(self.report)
+                    rows = report["boots"][phase]["attempts"]
+                    rows.insert(-1, attempt)
+                    rows[-1] = f"NET end {len(rows)-1}"
+                    self.reject(report)
+
+    def test_incomplete_trace(self):
+        for i in range(3):
+            with self.subTest(boot=i):
+                report = deepcopy(self.report)
+                report["boots"][i]["attempts"].pop()
+                self.reject(report)
+        for part in ("NET 1 sendto", "connect 10.0.0.254", "connect 127.0.0.1", "sendto 10.0.0.2"):
+            with self.subTest(part=part):
+                report = deepcopy(self.report)
+                rows = report["boots"][2]["attempts"]
+                rows.remove(next(row for row in rows if part in row))
+                rows[-1] = f"NET end {len(rows)-1}"
+                self.reject(report)
+
+    def test_embedded_transcript(self):
+        for pattern, replacement in (("get configmaps", "get pods"), ("marker=u6", "marker=u9"),
+                                     ('"type":"ADDED"', '"type":"DELETED"'), ("OUT A", "OUT B"),
+                                     ("CLI ", "CLI 9"), ("config=guest-config", "config=wrong")):
+            with self.subTest(pattern=pattern):
+                report = deepcopy(self.report)
+                lines = report["boots"][2]["transcript"]
+                index = next(i for i, line in enumerate(lines) if pattern in line)
+                lines[index] = lines[index].replace(pattern, replacement)
+                self.reject(report)
 
     def test_no_false_certificate_rejection(self):
         for error in ("error: EOF", "connection refused", "x509: unknown authority", ""):
@@ -129,6 +166,8 @@ class BootEvidence(unittest.TestCase):
     def test_stale_log(self):
         lines = (HERE / "evidence/arm64.q.log").read_text().splitlines()
         check_log("arm64", self.report, lines)
+        with self.assertRaisesRegex(ValueError, "client rejection"):
+            check_log("arm64", self.report, [s for s in lines if not s.startswith("PASS embedded command")])
         with self.assertRaisesRegex(ValueError, "VM events"):
             check_log("arm64", self.report, lines[:-1])
 

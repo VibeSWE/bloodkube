@@ -50,6 +50,8 @@ static void exited(pid_t pid, int expected) {
     }
 }
 
+#include "trace.h"
+
 // Give the service an ordinary guest identity and a one-user mapping.
 // E only accepts a fresh network namespace owned by that user namespace.
 static void mapped_user(void) {
@@ -176,7 +178,7 @@ static void same_executable(pid_t pid) {
 }
 
 // No gateway, bridge, DNS server or second uplink. The host owns .1.
-static void test_nic(void) {
+static void test_nic(int embedded) {
     phase = "test-nic";
     for (int i = 0; ; i++) {
         char name[40];
@@ -186,6 +188,7 @@ static void test_nic(void) {
         CHECK(fd >= 0 && !syscall(SYS_finit_module, fd, "", 0));
         close(fd);
     }
+    if (embedded) return;
     int sock = socket(AF_INET, SOCK_DGRAM, 0);
     CHECK(sock >= 0);
     struct ifreq eth = {.ifr_name = "eth0"};
@@ -211,6 +214,8 @@ static void client_barrier(const char *event) {
     char line[16];
     CHECK(fgets(line, sizeof line, stdin) && !strcmp(line, "ok\n"));
 }
+
+#include "client.h"
 
 struct identity { int pid; ino_t net, marker; };
 
@@ -246,7 +251,7 @@ static int next_worker(FILE *stream, int old) {
 }
 
 static void lifecycle(int control, FILE *stream, int server, int worker) {
-    client_barrier("deploy");
+    client_step("deploy");
     worker = next_worker(stream, worker);
     struct identity original = live();
     identity("running", original, 0);
@@ -254,19 +259,21 @@ static void lifecycle(int control, FILE *stream, int server, int worker) {
     CHECK(write(control, "s", 1) == 1);
     CHECK(fscanf(stream, " ready server %d %d", &next, &port) == 2 && next != server && port > 0);
     same_executable(next);
-    listener("/proc/net/tcp", port, 1);
-    client_barrier("api-restarted");
+    listener("/proc/net/tcp", port, !transcript);
+    printf("G1 restarted loopback 127.0.0.1:%d\n", port);
+    client_port = port;
+    client_step("api-restarted");
     identity("after-api", original, 0);
     CHECK(write(control, "w", 1) == 1);
     worker = next_worker(stream, worker);
-    client_barrier("worker-restarted");
+    client_step("worker-restarted");
     identity("after-worker", original, 0);
     // Pin the old namespace until comparison so its inode cannot be recycled.
     char path[80];
     snprintf(path, sizeof path, "/proc/%d/ns/net", original.pid);
     int pinned = open(path, O_RDONLY | O_CLOEXEC);
     CHECK(pinned >= 0);
-    client_barrier("replace");
+    client_step("replace");
     // Withdrawal starts an idle worker, then the new binding starts its owner.
     int idle, zero;
     CHECK(fscanf(stream, " ready worker %d %d", &idle, &zero) == 2 && !zero && idle != worker);
@@ -274,7 +281,7 @@ static void lifecycle(int control, FILE *stream, int server, int worker) {
     identity("replacement", original, 1);
     close(pinned);
     struct identity replacement = live();
-    client_barrier("cleanup");
+    client_step("cleanup");
     next_worker(stream, worker);
     struct stat st;
     CHECK(!stat("workload/claim/marker", &st) && st.st_ino == original.marker);
@@ -318,8 +325,9 @@ static void serve(int link) {
     // An authenticated worker has no assignment in this empty cluster.
     run((char *[]){BIN, "kubectl", "get", "pod", "ns/absent", number, NULL}, 77, "");
     puts("G1 unassigned-denied");
-    client_barrier(link ? "test-link 192.0.2.2:6443" : "local-only");
-    if (link) lifecycle(control[1], stream, server, worker);
+    client_port = port;
+    if (!transcript) client_barrier(link ? "test-link 192.0.2.2:6443" : "local-only");
+    if (link || transcript) lifecycle(control[1], stream, server, worker);
     phase = "stop";
     CHECK(write(control[1], "q", 1) == 1);
     close(control[1]);
@@ -330,7 +338,7 @@ static void serve(int link) {
     puts("G1 stopped");
 }
 
-static void restart(void) {
+static void restart(int embedded) {
     phase = "recover";
     CHECK(access("/candidate", F_OK) && errno == ENOENT);
     CHECK(!chdir("state"));
@@ -341,14 +349,21 @@ static void restart(void) {
     run((char *[]){BIN, "status", NULL}, 0, ID "\nserver stopped\nworker stopped\n");
     puts("G1 recovered " ID);
     puts("G1 conflicting-node-denied");
-    test_nic();
+    test_nic(embedded);
+    if (embedded) {
+        puts("G1 interfaces lo");
+        client_begin();
+        serve(0);
+        client_end();
+        return;
+    }
     serve(0);
     serve(1);
     client_barrier("link-closed");
 }
 
 int main(int argc, char **argv) {
-    if (getpid() != 1 || argc != 3 || (strcmp(argv[1], "install") && strcmp(argv[1], "restart"))) return 1;
+    if (getpid() != 1 || argc != 3 || (strcmp(argv[1], "install") && strcmp(argv[1], "restart") && strcmp(argv[1], "embedded"))) return 1;
     setbuf(stdout, NULL);
     CHECK(!mount("devtmpfs", "/dev", "devtmpfs", 0, NULL));
     int console = open("/dev/console", O_RDWR);
@@ -383,7 +398,9 @@ int main(int argc, char **argv) {
     for (int i = 0; i < 100 && access("/dev/vda", F_OK); ++i) usleep(20000);
     CHECK(!mount("/dev/vda", "/disk", "ext4", 0, "errors=remount-ro") && !chdir("/disk"));
     int first = !strcmp(argv[1], "install");
-    if (first) install(); else restart();
+    trace_begin();
+    if (first) install(); else restart(!strcmp(argv[1], "embedded"));
+    trace_end();
     phase = "unmount";
     CHECK(!chdir("/") && !umount("/disk"));
     printf("G1 complete %s\n", argv[1]);

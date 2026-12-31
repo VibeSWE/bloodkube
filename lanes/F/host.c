@@ -129,7 +129,7 @@ int fh_anchor(int start) {
     if (!pid) {
         if (!workload_dir() || dup2(pair[1], STDOUT_FILENO) < 0) _exit(70);
         // Keep the node data plane off the guest management interface.
-        if (test_link && unshare(CLONE_NEWNET)) _exit(70);
+        if ((test_link || config[0]) && unshare(CLONE_NEWNET)) _exit(70);
         if (dynamic)
             execl("/proc/self/exe", "bk", "runtime", "bound", bound, binding_revision, config, NULL);
         else execl("/proc/self/exe", "bk", "runtime", "anchor", NULL);

@@ -92,6 +92,10 @@ def observe(work, cmd, entry):
             for line in vm.stdout:
                 line = line.rstrip()
                 log.append(line)
+                if line.startswith("NET "):
+                    entry.setdefault("attempts", []).append(line)
+                if line.startswith(("CLI ", "OUT ")):
+                    entry.setdefault("transcript", []).append(line)
                 if line.startswith((PROBE, "peer ")):
                     events.append(line)
                 elif line.startswith("G1 "):

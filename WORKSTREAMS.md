@@ -64,7 +64,7 @@ Implement the role planner, install journal, supervisor, pinned TLS provider, sc
 
 ### Q · Test harness
 
-**Native acceptance passed on Linux ARM64 and AMD64.** The [verification report](integration/q/README.md) separates candidate replay, simulation and proof results. Clean-guest G1 and Blean correspondence remain pending.
+**Native acceptance passed on Linux ARM64 and AMD64.** The [verification report](integration/q/README.md) separates candidate replay, simulation and proof results. See G1 below for clean-guest qualification. Blean correspondence remains pending.
 
 **Verification** · Requires G0
 
@@ -112,7 +112,7 @@ I1 may keep a fixture store, I2 may keep a synthetic workload, and I3 may use a 
 
 **Integration** · Requires I1, I2, I3, Q
 
-**In progress.** The [stock kubectl workload lifecycle](integration/g1/README.md) passed on native ARM64 and AMD64 KVM. Both guests verified the private sandbox, second-sandbox traffic, independent API and worker restarts, Pod replacement, volume continuity and cleanup. Repeat the lifecycle with the embedded client and capture network attempts before signing off G1.
+**Passed on native ARM64 and AMD64 KVM.** The [qualification report](integration/g1/README.md) covers the packaged workload through stock kubectl and the embedded client. Both paths verified private sandbox startup, second-sandbox traffic, independent API and worker restarts, Pod replacement, volume continuity and cleanup. Guest syscall traces recorded no unexpected IP destinations during installation or either lifecycle. The scope is one combined node with disposable credentials and a test installer.
 
 Run the full path on blank amd64 and arm64 VMs with external DNS and registry access blocked. Use a stock client over an isolated test link.
 

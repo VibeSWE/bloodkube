@@ -48,4 +48,4 @@ For focused tests run `blood check`, `blood test`, `sh lanes/A/run.sh`, `python3
 
 ## Remaining work
 
-The x86 KVM power-cut harness is included. It was not rerun on ARM64. The native tests use Linux namespaces and temporary credentials. G1 clean installation, reboot, external observers and Blean correspondence remain pending. Existing D directories with a journal and no checkpoint require migration or a fresh slot before use.
+The x86 KVM power-cut harness is included. It was not rerun on ARM64. The native tests use Linux namespaces and temporary credentials. The later [G1 runs](../../g1/README.md) cover clean installation, reboot and client observations. Blean correspondence remains pending. Existing D directories with a journal and no checkpoint require migration or a fresh slot before use.

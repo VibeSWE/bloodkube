@@ -201,8 +201,8 @@
             "ld-linux-aarch64.so.1"
           ],
           "oci_manifest": "sha256:c37e298bc675f1ced19392df3b1ddb362ab9ba3cad21d910d5759a074207edef",
-          "sha256": "0c0f137b2281ed4ca6abc9a618e97935e3bbca1f080f443f624fc81c88decc57",
-          "source_sha256": "77b11099d2b692e31eef770e6e865280560acb62a4e1a10b81ce3ee3ab78e9db"
+          "sha256": "8ec99db2e76523a6d5e84bad1db93403ddb011eaa5378a891530394b46209956",
+          "source_sha256": "f662bc484295631c75cdd749b46f9dba6ef5d8c9fe6d75aeb2e857cf20756e40"
         },
         "controls": {
           "missing_coverage": "unfired required faults: lost-reply, torn-tail",
@@ -406,7 +406,7 @@
           {
             "action": "ready",
             "value": {
-              "container": "39/net:[4026533784]",
+              "container": "40/net:[4026533716]",
               "node": "n1",
               "pod": "u3"
             }
@@ -428,7 +428,7 @@
           {
             "action": "restart-api",
             "value": {
-              "container": "39/net:[4026533784]",
+              "container": "40/net:[4026533716]",
               "node": "n1",
               "pod": "u3"
             }
@@ -436,7 +436,7 @@
           {
             "action": "restart-worker",
             "value": {
-              "container": "39/net:[4026533784]",
+              "container": "40/net:[4026533716]",
               "node": "n1",
               "pod": "u3"
             }
