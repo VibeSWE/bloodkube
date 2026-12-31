@@ -94,7 +94,10 @@ fn send_api(response: machinery.Response, stream: str) needs { fhost.Host, Http 
 fn api_server() -> u8 needs { fhost.Host, Http, Disk, std.sys.Stdio, std.sys.Fs }
     fails { std.sys.IoError, Fault } {
     std.sys.Fs.make_dir_all("api")?
-    let fd = Disk.open("api")
+    let dir = Disk.open("api")
+    if dir < 0 { fail .Io }
+    defer Disk.close(dir)
+    let fd = Disk.wal(dir)
     if fd < 0 { fail .Io }
     defer Disk.close(fd)
     let controlled = fhost.Host.linked() == 1
@@ -109,11 +112,11 @@ fn api_server() -> u8 needs { fhost.Host, Http, Disk, std.sys.Stdio, std.sys.Fs 
     if port < 1 { return 70 }
     std.sys.Stdio.write_out("$port\n")?
     let pending = false
-    if controlled { pending = converge(fd, mut state)? }
+    if controlled { pending = converge(dir, fd, mut state)? }
     let buf = Vec.filled<u8>(8192, 0)
     loop {
         if pending && fhost.Host.incoming() == 0 {
-            pending = converge(fd, mut state)?
+            pending = converge(dir, fd, mut state)?
             continue
         }
         let n = Http.head(mut buf)
@@ -126,12 +129,12 @@ fn api_server() -> u8 needs { fhost.Host, Http, Disk, std.sys.Stdio, std.sys.Fs 
         }
         call.request.controlled = controlled
         let before = state.revision
-        let r = try { transact(fd, mut state, call.principal, call.request)? } catch {
+        let r = try { transact(dir, fd, mut state, call.principal, call.request)? } catch {
             Fault.Limit => machinery.problem(507, "InsufficientStorage", false),
             _ => ?
         }
         let stream = if call.request.watch && r.code == 200 { call.request.path.clone() } else { "" }
         send_api(r, stream)
-        if controlled && (pending || state.revision != before) { pending = converge(fd, mut state)? }
+        if controlled && (pending || state.revision != before) { pending = converge(dir, fd, mut state)? }
     }
 }

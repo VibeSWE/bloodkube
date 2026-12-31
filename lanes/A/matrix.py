@@ -22,9 +22,9 @@ for args, payload in [([], "[]"), ([db, db], "[]"), ([db], "[")]:
 
 def run(*commands, fail=False, cut=None):
     p = subprocess.run([provider, db], input=json.dumps(commands), text=True,
-                       capture_output=True, timeout=10,
+                       capture_output=True, timeout=30,
                        env=dict(os.environ, LANE_CUT=cut or ""))
-    if cut and cut != "sync-error":
+    if cut and not cut.endswith("-error"):
         assert p.returncode == -signal.SIGKILL, (cut, p)
     elif fail:
         assert p.returncode != 0 and not p.stdout, p
@@ -85,22 +85,81 @@ wal.write_bytes(prefixes[2] + prefixes[1])
 run(listing, fail=True)
 assert wal.read_bytes() == prefixes[2] + prefixes[1]
 wal.write_bytes(prefixes[1])
+directory = os.open(db, os.O_DIRECTORY)
+try:
+    fcntl.flock(directory, fcntl.LOCK_EX)
+    run(listing, fail=True)
+finally:
+    os.close(directory)
 with wal.open("rb") as held:
     fcntl.flock(held, fcntl.LOCK_EX)
     run(listing, fail=True)
 run(cmd("put", 1, "ns/p", "x"*65536, "huge"), fail=True)
 assert run(dict(ops[0], value="different"))[0]["outcome"]["code"] == "invalid"
 assert wal.read_bytes() == prefixes[1]
-# Synthetic capacity fixture. Even a valid proposal must fit the log.
-wal.unlink()
-large = [cmd("put", i, "big", "v" * 65000, str(i)) for i in range(257)]
+# Synthetic rotation fixture. Keep an old row, tombstone and explicit
+# compaction floor alongside a hot key. Save a nearly full legacy WAL.
+wal.write_bytes(prefixes[-1])
+large = [cmd("put", 0 if i == 0 else i+4, "big", str(i).zfill(65000), str(i))
+         for i in range(515)]
 for start in range(0, 257, 15):
+    run(*large[start:min(257, start+15)])
+dead = cmd("put", 0, "gone", "old", "gone")
+remove = cmd("delete", 262, "gone", "", "removed")
+compact = cmd("compact", 260, request="floor")
+run(dead, remove, compact)
+full = wal.read_bytes()
+assert len(full) <= 16777216 < len(full) + 65000
+trigger = large[257]
+before = run(listing, watch(259), watch(260), ops[0], remove, compact)
+assert before[0]["cursor"] == 263
+assert before[1]["outcome"]["retry"] == "relist"
+assert before[2]["events"][-1]["deleted"]
+assert all(r["outcome"]["code"] == "duplicate" for r in before[3:])
+assert run(trigger)[0]["cursor"] == 264
+rotated = wal.read_bytes()
+assert len(rotated) < len(full) // 4
+after = run(listing, watch(259), watch(260), ops[0], remove, compact)
+assert after[0]["cursor"] == 264
+assert after[2]["events"][:-1] == before[2]["events"]
+assert [r["outcome"] for r in after[3:]] == [r["outcome"] for r in before[3:]]
+assert run(dict(ops[0], value="different"))[0]["outcome"]["code"] == "invalid"
+assert run(trigger)[0]["outcome"]["code"] == "duplicate"
+assert run(dict(trigger, request="stale"))[0]["outcome"]["code"] == "conflict"
+assert wal.read_bytes() == rotated
+
+# A checkpoint must be whole. Only a partial trailing proposal is repairable.
+base = 24 + int.from_bytes(rotated[8:16], "little")
+for stop in [3, 7, 8, 15, 23, 24, base-1]:
+    wal.write_bytes(rotated[:stop])
+    run(listing, fail=True)
+    assert wal.stat().st_size == stop
+for at in [0, 8, 16, 20, 24, base-1]:
+    damaged = bytearray(rotated)
+    damaged[at] ^= 1
+    wal.write_bytes(damaged)
+    run(listing, fail=True)
+    assert wal.read_bytes() == damaged
+for stop in [base, base+1, base+15, base+16, len(rotated)-1]:
+    wal.write_bytes(rotated[:stop])
+    assert run(listing, watch(259), watch(260), ops[0], remove, compact) == before
+    assert wal.read_bytes() == rotated[:base]
+    assert run(trigger)[0]["cursor"] == 264
+    assert wal.read_bytes() == rotated
+
+# Cross the next threshold within a batch and keep using the replaced fd.
+for i in range(258, 515):
+    large[i]["revision"] = i+6
+for start in range(258, 513, 15):
     run(*large[start:start+15])
-size = wal.stat().st_size
-run(cmd("put", 257, "big", "v" * 65000, "full"), fail=True)
-assert wal.stat().st_size == size <= 16777216
-assert run(listing)[0]["cursor"] == 257
-print("corruption, writer exclusion, size limit and request mismatch passed", flush=True)
+tail = cmd("put", 521, "big", "continued", "tail")
+assert [r["cursor"] for r in run(*large[513:], tail)] == [520, 521, 522]
+assert wal.stat().st_size < 6000000
+assert run(listing)[0]["cursor"] == 522
+assert run(large[0])[0]["outcome"]["value"] == "5"
+assert run(watch(458))[0]["events"][0]["revision"] == 459
+assert run(watch(457))[0]["outcome"]["retry"] == "relist"
+print(f"two rotations: {len(full)} -> {len(rotated)} bytes, final revision 522", flush=True)
 
 wal.unlink()
 writes = [cmd("put", i, "k", str(i+1), str(i+1)) for i in range(70)]
@@ -162,6 +221,21 @@ inject("io.c", "return fsync(fd);", '''
         if (at("sync-error")) return -1;
     }
     return fsync(fd);''')
+for point, statement in [
+        ("created", "    if (flock(next, LOCK_EX | LOCK_NB)) goto done;"),
+        ("copied", "    if (write(next, data, n) != (ssize_t)n) goto done;"),
+        ("stable", "    if (fsync(next)) goto done;"),
+        ("renamed", '    if (renameat(dir, tmp, dir, "store.wal")) goto done;'),
+        ("durable", "    if (fsync(dir)) goto done;"),
+        ("swapped", "    if (dup3(next, fd, O_CLOEXEC) < 0) goto done;")]:
+    inject("io.c", statement, f'    if (at("{point}-error")) goto done;\n'
+           + statement + f'\n    bk_a_cut("{point}", {len(point)});')
+inject("io.c", '    if (at("copied-error")) goto done;', '''
+    if (at("copied-error") || at("half")) {
+        if (write(next, data, n/2) != (ssize_t)(n/2)) abort();
+        bk_a_cut("half", 4);
+        goto done;
+    }''')
 subprocess.run(["blood", "build", "--offline", "--opt", "1", "-o", "faults"], cwd=stage, check=True)
 for i, op in enumerate(ops):
     for cut in ["before", "partial", "written", "sync-error", "synced", "applied", "ack"]:
@@ -178,3 +252,74 @@ for i, op in enumerate(ops):
         assert retry == ("duplicate" if complete else "ok")
         assert wal.read_bytes() == prefixes[i+1]
 print("30 SIGKILL restarts + 5 injected sync errors: all prefixes and retries passed")
+
+# Synthetic crashes and syscall failures during publication and the first
+# post-checkpoint append. Always reopen with the uninstrumented provider.
+points = ["created", "copied", "stable", "renamed", "durable", "swapped"]
+for cut in points + [p + "-error" for p in points] + [
+        "half", "before", "partial", "written", "sync-error", "synced", "applied", "ack"]:
+    wal.write_bytes(full)
+    provider = stage / "faults"
+    out = run(trigger, cut=cut, fail=True)
+    assert len(out) == int(cut == "ack")
+    provider = stage / "provider"
+    complete = cut in ("written", "sync-error", "synced", "applied", "ack")
+    observed = run(listing, watch(259), watch(260), ops[0], remove, compact)
+    assert observed == (after if complete else before), cut
+    assert run(trigger)[0]["outcome"]["code"] == ("duplicate" if complete else "ok")
+    assert wal.read_bytes() == rotated, cut
+print("rotation: 13 SIGKILL restarts and 7 errors passed")
+
+# Synthetic receipt fixture. The old create would pass CAS again after delete.
+wal.unlink()
+create = cmd("put", 0, "reused", "old", "first")
+delete = cmd("delete", 1, "reused", "", "second")
+fills = [cmd("put", 0 if i == 2 else i, "counter", str(i), str(i))
+         for i in range(2, 1023)]
+boundary = cmd("compact", 1023, request="boundary")
+epoch = cmd("epoch")
+assert run(create, delete, *fills, epoch)[-1]["outcome"]["value"] == "0"
+assert run(boundary, epoch)[-1]["outcome"]["value"] == "1"
+assert run(create)[0]["outcome"]["code"] == "duplicate"
+edge = wal.read_bytes()
+fresh = cmd("put@1", 0, "new", "fresh", "first")
+for cut in ["partial", "synced", "ack"]:
+    wal.write_bytes(edge)
+    provider = stage / "faults"
+    run(fresh, cut=cut, fail=True)
+    provider = stage / "provider"
+    old, retry = run(create, fresh)
+    assert old["outcome"]["code"] == ("duplicate" if cut == "partial" else "stale")
+    assert retry["outcome"]["code"] == ("ok" if cut == "partial" else "duplicate")
+
+unchanged = wal.read_bytes()
+for q, code in [(create, "stale"), (delete, "duplicate"), (boundary, "duplicate"),
+                (dict(fresh, value="wrong"), "invalid"), (dict(fresh, op="put@2"), "invalid"),
+                (dict(fresh, op="put@01"), "invalid"), (dict(create, request="unused"), "stale")]:
+    assert run(q)[0]["outcome"]["code"] == code
+assert wal.read_bytes() == unchanged
+assert {e["key"] for e in run(listing)[0]["events"]} == {"counter", "new"}
+
+# Rotate with the receipt window already full. Check both ends of the FIFO
+# through the checkpoint and suffix, then close a second epoch.
+hot = [cmd("put@1", 0 if i == 0 else 1024+i, "hot", "z"*65000, f"hot{i}")
+       for i in range(258)]
+for start in range(0, len(hot), 15):
+    run(*hot[start:start+15])
+image = wal.read_bytes()
+assert image[:8] == b"BKAPACK2"
+checkpoint = json.loads(image[24:24+int.from_bytes(image[8:16], "little")])
+assert len(checkpoint["receipts"]) == 1024
+assert all(len(r["request"]) == 64 for r in checkpoint["receipts"])
+assert len(json.dumps(checkpoint["receipts"])) < 220000
+assert run(fills[256])[0]["outcome"]["code"] == "stale"
+assert run(fills[257])[0]["outcome"]["code"] == "duplicate"
+assert run(fresh)[0]["outcome"]["code"] == "duplicate"
+rest = [cmd("put@1", i-1, "hot", "end", f"end{i}") for i in range(1283, 2048)]
+assert run(*rest, epoch)[-1]["outcome"]["value"] == "2"
+assert run(fresh)[0]["outcome"]["code"] == "duplicate"
+assert run(cmd("delete@2", 1024, "new", request="first"))[0]["cursor"] == 2048
+assert run(fresh)[0]["outcome"]["code"] == "stale"
+assert run(cmd("compact@2", 2048, request="floor"))[0]["outcome"]["code"] == "ok"
+assert run(watch(2047))[0]["outcome"]["retry"] == "relist"
+print("receipt window: 1024 retained, two epoch transitions, rotation and 3 crash cuts passed")

@@ -32,14 +32,14 @@ fn child(kind: str, name: str, owner: str) -> machinery.Object {
 
 // One durable edge per pass. The next pass always recomputes from A, so a
 // crash at any edge is recoverable without replaying an old create or bind.
-fn write_child(fd: i32, mut s: State, obj: machinery.Object, action: str) -> bool
+fn write_child(dir: i32, fd: i32, mut s: State, obj: machinery.Object, action: str) -> bool
     needs { Disk, Http } fails { Fault } {
     let row = obj.clone()
     let key = object_key(row)
     if current(s, key) != row.rv { fail .Corrupt }
     row.rv = s.revision + 1
     if action == "ADDED" { row.uid = "u${row.rv}" }
-    commit_api(fd, mut s, machinery.Event { action: action.clone(), obj: move row })?
+    commit_api(dir, fd, mut s, machinery.Event { action: action.clone(), obj: move row })?
     true
 }
 
@@ -53,7 +53,7 @@ fn network_service(revision: u64, deleted: bool) needs { fhost.Host } fails { Fa
     supervisor("service ${std.json.encode(service)}")?
 }
 
-fn control_step(fd: i32, mut s: State, mut observed: bool) -> bool needs { Disk, Http, fhost.Host } fails { Fault } {
+fn control_step(dir: i32, fd: i32, mut s: State, mut observed: bool) -> bool needs { Disk, Http, fhost.Host } fails { Fault } {
     let db = projection(s)?
     let app = machinery.latest(db, "Deployment", "ns", "demo")
     let svc = machinery.latest(db, "Service", "ns", "svc")
@@ -65,28 +65,28 @@ fn control_step(fd: i32, mut s: State, mut observed: bool) -> bool needs { Disk,
     let keep = wants && pod.uid != "" && c.rows[0].pods[0].uid == pod.uid
     if !keep {
         supervisor("stop")?
-        if slice.uid != "" { return write_child(fd, mut s, slice, "DELETED")? }
-        if pod.uid != "" { return write_child(fd, mut s, pod, "DELETED")? }
+        if slice.uid != "" { return write_child(dir, fd, mut s, slice, "DELETED")? }
+        if pod.uid != "" { return write_child(dir, fd, mut s, pod, "DELETED")? }
     }
     if rs.uid != "" && (c.rows[0].finalized || rs.owner != app.uid) {
-        return write_child(fd, mut s, rs, "DELETED")?
+        return write_child(dir, fd, mut s, rs, "DELETED")?
     }
     if c.rows[0].finalized { return false }
     if rs.uid == "" {
         let replica = child("ReplicaSet", "demo-rs", c.rows[0].owner)
         replica.desired = app.desired
-        return write_child(fd, mut s, replica, "ADDED")?
+        return write_child(dir, fd, mut s, replica, "ADDED")?
     }
     if rs.desired != app.desired {
         rs.desired = app.desired
-        return write_child(fd, mut s, rs, "MODIFIED")?
+        return write_child(dir, fd, mut s, rs, "MODIFIED")?
     }
     if wants && !keep {
         let next = c.rows[0].pods[0]
         if next.uid != "u${s.revision + 1}" { fail .Corrupt }
         let pending = child("Pod", "demo-0", next.owner)
         pending.phase = "Pending"
-        return write_child(fd, mut s, pending, "ADDED")?
+        return write_child(dir, fd, mut s, pending, "ADDED")?
     }
     let ready: u64 = 0
     if keep {
@@ -95,7 +95,7 @@ fn control_step(fd: i32, mut s: State, mut observed: bool) -> bool needs { Disk,
         if node != "n1" { fail .Corrupt }
         if pod.node == "" {
             pod.node = node.clone()
-            return write_child(fd, mut s, pod, "MODIFIED")?
+            return write_child(dir, fd, mut s, pod, "MODIFIED")?
         }
         // D transfers the live pidfd only after leasing the IP from E and
         // observing the embedded process's listening socket and marker.
@@ -117,35 +117,35 @@ fn control_step(fd: i32, mut s: State, mut observed: bool) -> bool needs { Disk,
         if pod.ready != 1 {
             pod.ready = 1
             pod.phase = "Running"
-            return write_child(fd, mut s, pod, "MODIFIED")?
+            return write_child(dir, fd, mut s, pod, "MODIFIED")?
         }
         if slice.uid != "" && (!route || slice.target != pod.uid || slice.owner != svc.uid) {
-            return write_child(fd, mut s, slice, "DELETED")?
+            return write_child(dir, fd, mut s, slice, "DELETED")?
         }
         if route && slice.uid == "" {
             let view = child("EndpointSlice", "svc-local", svc.uid)
             view.target = pod.uid.clone()
-            return write_child(fd, mut s, view, "ADDED")?
+            return write_child(dir, fd, mut s, view, "ADDED")?
         }
         ready = 1
     }
     if rs.ready != ready {
         rs.ready = ready
-        return write_child(fd, mut s, rs, "MODIFIED")?
+        return write_child(dir, fd, mut s, rs, "MODIFIED")?
     }
     if app.ready != ready {
         app.ready = ready
-        return write_child(fd, mut s, app, "MODIFIED")?
+        return write_child(dir, fd, mut s, app, "MODIFIED")?
     }
     false
 }
 
-fn converge(fd: i32, mut s: State) -> bool needs { Disk, Http, fhost.Host } fails { Fault } {
+fn converge(dir: i32, fd: i32, mut s: State) -> bool needs { Disk, Http, fhost.Host } fails { Fault } {
     // The server serializes the full pass. Acknowledged actuator work
     // stays valid while the remaining changes only update API projections.
     let observed = false
     for i in 0..16 {
-        if !control_step(fd, mut s, mut observed)? {
+        if !control_step(dir, fd, mut s, mut observed)? {
             let pod = machinery.latest(projection(s)?, "Pod", "ns", "demo-0")
             return pod.uid != "" && pod.node == ""
         }
