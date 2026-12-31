@@ -6,11 +6,11 @@ fn deployment(key: str, uid: str, rev: u64, count: u64, deleting: bool) -> Deplo
 
 test "C1 synthetic indexed watch and relist" {
     let c = controller()
-    assert watch(mut c, deployment("a","d",1,1,false))
-    assert watch(mut c, deployment("b","e",1,0,false))
-    assert watch(mut c, deployment("a","d",2,2,false))
-    assert !watch(mut c, deployment("a","d",2,2,false))
-    assert !watch(mut c, deployment("a","d",1,1,true))
+    assert control_watch(mut c, deployment("a","d",1,1,false))
+    assert control_watch(mut c, deployment("b","e",1,0,false))
+    assert control_watch(mut c, deployment("a","d",2,2,false))
+    assert !control_watch(mut c, deployment("a","d",2,2,false))
+    assert !control_watch(mut c, deployment("a","d",1,1,true))
     resync(mut c)
     assert c.fifo.len() == 2 && c.fifo[0] == 0 && c.fifo[1] == 1
     drain(mut c)
@@ -25,7 +25,7 @@ fn node(name: str, ready: bool, slots: u64, volume: str) -> Node {
 test "C2 synthetic local volume, capacity, pending and scale" {
     let c = controller()
     c.cluster.nodes = [node("a",true,3,"other"),node("b",false,2,"data"),node("z",true,0,"data"),node("n",true,1,"data")]
-    assert watch(mut c, deployment("app","d",1,2,false))
+    assert control_watch(mut c, deployment("app","d",1,2,false))
     drain(mut c)
     assert c.rows[0].pods.len() == 2 && c.cluster.bindings.len() == 1
     assert c.rows[0].pods[0].owner == "d/rs"
@@ -36,7 +36,7 @@ test "C2 synthetic local volume, capacity, pending and scale" {
     drain(mut c)
     assert c.cluster.bindings.get("u2")? == "n"
     assert c.cluster.binds == 2 && c.cluster.creates == 2
-    assert watch(mut c, deployment("app","d",2,1,false))
+    assert control_watch(mut c, deployment("app","d",2,1,false))
     drain(mut c)
     assert c.cluster.bindings.len() == 1 && c.cluster.bindings.contains("u1")
 }
@@ -59,7 +59,7 @@ test "C3 frozen v0 resource watch and synthetic Deployment replacement" {
         c.cluster.nodes = [node("n1",true,1,"data"),node("n2",true,1,"data")]
         let app = deployment("app","d",1,1,false)
         app.volume = ""
-        assert watch(mut c,move app)
+        assert control_watch(mut c,move app)
         drain(mut c)
         let r = Resource { key: "ns/p", uid: "", revision: 0, phase: "" }
         for i in 0..events.len() {
@@ -70,7 +70,7 @@ test "C3 frozen v0 resource watch and synthetic Deployment replacement" {
             if out.code == "ok" && e.op == "delete" {
                 c.cluster.nodes[0].ready = false
                 assert lost(mut c,"app",e.uid)
-                recover(mut c)
+                control_recover(mut c)
             }
             drain(mut c)
             assert c.rows[0].pods.len() == 1 && c.cluster.bindings.len() == 1
@@ -88,13 +88,13 @@ test "C3 frozen v0 endpoint replay and two stable reconciliations" {
         assert pack.version == 0 && events.len() == 5 && pack.results.len() == events.len()
         let c = controller()
         c.cluster.nodes = [node("n1",true,1,"data")]
-        assert watch(mut c,deployment("ns/svc","d",1,1,false))
+        assert control_watch(mut c,deployment("ns/svc","d",1,1,false))
         drain(mut c)
         for i in 0..events.len() {
             golden(endpoint(mut c,"ns/svc",events[i]),pack.results[i])
             drain(mut c)
             for pass in 0..2 {
-                if pass == 0 { recover(mut c) } else { resync(mut c) }
+                if pass == 0 { control_recover(mut c) } else { resync(mut c) }
                 drain(mut c)
                 assert c.rows[0].pods.len() == 1 && c.cluster.creates == 1
                 assert c.cluster.bindings.len() == 1 && c.cluster.binds == 1
@@ -115,24 +115,24 @@ test "C3 frozen v0 endpoint replay and two stable reconciliations" {
 test "C3 synthetic cascade and same-name recreation" {
     let c = controller()
     c.cluster.nodes = [node("n",true,3,"data")]
-    assert watch(mut c,deployment("svc","d",1,2,false))
-    assert watch(mut c,deployment("other","e",1,1,false))
+    assert control_watch(mut c,deployment("svc","d",1,2,false))
+    assert control_watch(mut c,deployment("other","e",1,1,false))
     drain(mut c)
     let ready = S3EndpointV0 { service: "svc", uid: "u1", address: "10.0.0.7", revision: 1, state: "ready" }
     assert endpoint(mut c,"svc",ready).code == "ok"
     drain(mut c)
     assert c.rows[0].slice.routes.len() == 1
-    assert watch(mut c,deployment("svc","d",2,2,true))
+    assert control_watch(mut c,deployment("svc","d",2,2,true))
     assert !c.rows[0].finalized
-    recover(mut c)
+    control_recover(mut c)
     drain(mut c)
     assert c.rows[0].finalized && c.rows[0].rs == "" && c.rows[0].pods.len() == 0
     assert c.rows[0].slice.routes.len() == 0 && c.rows[0].slice.ready.len() == 0
     assert c.cluster.bindings.len() == 1 && c.cluster.bindings.contains("u3")
-    assert !watch(mut c,deployment("svc","d",3,2,false))
-    assert watch(mut c,deployment("svc","new",4,1,false))
+    assert !control_watch(mut c,deployment("svc","d",3,2,false))
+    assert control_watch(mut c,deployment("svc","new",4,1,false))
     drain(mut c)
-    assert !watch(mut c,deployment("svc","d",5,0,true))
+    assert !control_watch(mut c,deployment("svc","d",5,0,true))
     assert endpoint(mut c,"svc",ready).code == "stale"
     assert c.rows[0].pods[0].owner == "new/rs" && c.rows[0].pods[0].uid == "u4"
     assert !c.rows[0].finalized && c.cluster.bindings.len() == 2
@@ -141,7 +141,7 @@ test "C3 synthetic cascade and same-name recreation" {
 test "C3 synthetic snapshot, retained claim and replacement after restart" {
     let c = controller()
     c.cluster.nodes = [node("z",true,2,"data"),node("n",true,1,"data")]
-    assert watch(mut c,deployment("app","d",1,1,false))
+    assert control_watch(mut c,deployment("app","d",1,1,false))
     drain(mut c)
     assert c.cluster.pins.get("data")? == "n"
     assert lost(mut c,"app","u1")
@@ -160,10 +160,43 @@ test "C3 synthetic snapshot, retained claim and replacement after restart" {
 test "C2 synthetic release wakes a pending owner in the same batch" {
     let c = controller()
     c.cluster.nodes = [node("n",true,1,"data")]
-    assert watch(mut c,deployment("a","d",1,1,false))
+    assert control_watch(mut c,deployment("a","d",1,1,false))
     drain(mut c)
-    assert watch(mut c,deployment("b","e",1,1,false))
-    assert watch(mut c,deployment("a","d",2,0,true))
+    assert control_watch(mut c,deployment("b","e",1,1,false))
+    assert control_watch(mut c,deployment("a","d",2,0,true))
     drain(mut c)
     assert c.cluster.bindings.len() == 1 && c.cluster.bindings.get("u2")? == "n"
+}
+
+test "C3 reject delayed readiness before queued removal drains" {
+    let c = controller()
+    c.cluster.nodes = [node("n",true,1,"data")]
+    assert control_watch(mut c,deployment("svc","d",1,1,false))
+    drain(mut c)
+    let ready = S3EndpointV0 { service: "svc", uid: "u1", address: "10.0.0.7", revision: 2, state: "ready" }
+    assert lost(mut c,"svc","u1")
+    assert endpoint(mut c,"svc",ready).code == "stale"
+    drain(mut c)
+    ready.uid = "u2"
+    assert control_watch(mut c,deployment("svc","d",2,0,false))
+    assert endpoint(mut c,"svc",ready).code == "stale"
+    assert control_watch(mut c,deployment("svc","new",3,1,false))
+    assert endpoint(mut c,"svc",ready).code == "stale"
+    drain(mut c)
+    assert c.rows[0].slice.routes.len() == 0
+}
+
+test "C2 replacement on another claim releases a slot even at constant binding count" {
+    let c = controller()
+    c.cluster.nodes = [node("n1",true,1,"data"),node("n2",true,1,"other")]
+    assert control_watch(mut c,deployment("a","first",1,1,false))
+    drain(mut c)
+    assert control_watch(mut c,deployment("b","waiting",2,1,false))
+    let next = deployment("a","replacement",3,1,false)
+    next.volume = "other"
+    assert control_watch(mut c,move next)
+    drain(mut c)
+    assert c.cluster.bindings.get("u2")? == "n1"
+    assert c.cluster.bindings.get("u3")? == "n2"
+    assert c.cluster.bindings.len() == 2
 }

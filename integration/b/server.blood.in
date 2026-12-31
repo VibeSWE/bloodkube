@@ -97,13 +97,25 @@ fn api_server() -> u8 needs { fhost.Host, Http, Disk, std.sys.Stdio, std.sys.Fs 
     let fd = Disk.open("api")
     if fd < 0 { fail .Io }
     defer Disk.close(fd)
+    let controlled = fhost.Host.linked() == 1
     let state = recover(fd)?
+    // Keep the reserved controller names out of a general-purpose API WAL.
+    if controlled != std.sys.Fs.exists("api/controllers")? {
+        if !controlled || state.revision != 0 { return 77 }
+        std.sys.Fs.write_durable("api/controllers", "v1", .Stable)?
+    }
     let _ = projection(state)?
     let port = fhost.Host.listen()
     if port < 1 { return 70 }
     std.sys.Stdio.write_out("$port\n")?
+    let pending = false
+    if controlled { pending = converge(fd, mut state)? }
     let buf = Vec.filled<u8>(8192, 0)
     loop {
+        if pending && fhost.Host.incoming() == 0 {
+            pending = converge(fd, mut state)?
+            continue
+        }
         let n = Http.head(mut buf)
         if n < 0 { return 70 }
         if n == 0 { continue }
@@ -112,11 +124,14 @@ fn api_server() -> u8 needs { fhost.Host, Http, Disk, std.sys.Stdio, std.sys.Fs 
             send_api(machinery.problem(400, "BadRequest", false), "")
             continue
         }
+        call.request.controlled = controlled
+        let before = state.revision
         let r = try { transact(fd, mut state, call.principal, call.request)? } catch {
             Fault.Limit => machinery.problem(507, "InsufficientStorage", false),
             _ => ?
         }
         let stream = if call.request.watch && r.code == 200 { call.request.path.clone() } else { "" }
         send_api(r, stream)
+        if controlled && (pending || state.revision != before) { pending = converge(fd, mut state)? }
     }
 }

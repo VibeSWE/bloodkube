@@ -36,6 +36,22 @@ for path, obj in routes.items():
     print('    if path ==', json.dumps(path), '{ return', json.dumps(json.dumps(obj)), '}')
 print('    ""\n}')
 
+# The integrated local controller also exposes JSON read models.
+routes["/api/v1"]["resources"].append(resource("Service", actions=["create", "delete", "list", "get", "watch"]))
+reads = ["get", "list", "watch"]
+routes["/apis/apps/v1"]["resources"].append(resource("ReplicaSet", actions=reads))
+gv = "discovery.k8s.io/v1"
+dv = dict(groupVersion=gv, version="v1")
+group = dict(apiVersion="v1", kind="APIGroup", name="discovery.k8s.io", versions=[dv], preferredVersion=dv)
+routes["/apis"]["groups"].append(group)
+routes["/apis/discovery.k8s.io"] = group
+routes["/apis/"+gv] = dict(apiVersion="v1", kind="APIResourceList", groupVersion=gv,
+                           resources=[resource("EndpointSlice", actions=reads)])
+print("pub fn fullDiscovery(path: str) -> str {")
+for path, obj in routes.items():
+    print('    if path ==', json.dumps(path), '{ return', json.dumps(json.dumps(obj)), '}')
+print('    ""\n}')
+
 # The IR projection supplies names and field numbers. Types here describe
 # just the selected JSON output, including the extra stock apps counters.
 def record(name, fields, source=None):

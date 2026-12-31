@@ -12,4 +12,6 @@ The starting package uses Blood 0.0.28. Run `blood check` and `blood test` at th
 
 [Runtime and networking](integration/de/README.md) adds the embedded sandbox, worker adoption, cluster DNS and local volume checks. The [supervised sandbox](integration/f/README.md) adds role selection, identity checks, mTLS and coordinated worker restart.
 
-The [durable API](integration/b/README.md) connects B to A’s WAL and F’s mTLS supervisor. Run `integration/run b` for the stock kubectl and watch tests, or `integration/run` for all four integrations with one build.
+The [durable API](integration/b/README.md) connects B to A’s WAL and F’s mTLS supervisor. Run `integration/run b` for the stock kubectl and watch tests.
+
+[API-driven reconciliation](integration/c/README.md) adds C to the same binary. Run `integration/run c` to deploy the packaged workload from an empty node, exercise service discovery and replace the Pod with its volume intact. Run `integration/run` for all five integration suites with one build.

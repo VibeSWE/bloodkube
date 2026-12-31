@@ -74,6 +74,8 @@ Wire production transitions to deterministic providers. Prepare the independent 
 
 ### I1 · Reconcile
 
+**Passed on native Linux ARM64 and AMD64** with A’s durable store and a live D/E sandbox. See the [controller review and evidence](integration/c/README.md).
+
 **Control loops** · Requires B, C
 
 Replace recorded API responses with the real API over a fixture store. Reconcile a Deployment and Service against a synthetic worker.

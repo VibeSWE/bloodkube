@@ -5,9 +5,12 @@ stage=${1:?supply an empty staging directory}
 sh lanes/A/stage.sh "$stage"
 sha256sum -c lanes/B/pins
 python3 lanes/B/generate.py --schema-only > "$stage/schema.blood"
-for src in lanes/B/{api,proto,wire}.blood.in integration/b/*.blood.in; do
+for src in lanes/B/{api,proto,wire,packaged}.blood.in integration/b/*.blood.in; do
     cp "$src" "$stage/$(basename "$src" .in)"
 done
+cp lanes/C/control.blood "$stage/"
+cp lanes/C/projection.blood "$stage/control_projection.blood"
+cp integration/c/reconcile.blood.in "$stage/reconcile.blood"
 cp lanes/E/{*.blood,*.c,live.py} "$stage/"
 cp lanes/E/node.blood.in "$stage/node.blood"
 cp integration/ae/replay.py "$stage/"

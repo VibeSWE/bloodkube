@@ -123,11 +123,11 @@ static void mapping(const char *name, const char *value) {
     CHECK(close(fd));
 }
 
-static void run_image(int in, int out) {
+static void run_image(int in, int out, int direct) {
     CHECK(dup2(in, 0));
     CHECK(dup2(out, 1));
     CHECK(close_range(3, ~0U, 0));
-    execle("/probe", "/probe", NULL, (char *const[]){NULL});
+    execle("/probe", "/probe", direct ? "direct" : NULL, NULL, (char *const[]){NULL});
     err(1, "exec");
 }
 
@@ -141,7 +141,7 @@ static int launch(void *unused) {
     CHECK(mount("claim", "root/data", NULL, MS_BIND, NULL));
     CHECK(chroot("root"));
     CHECK(chdir("/"));
-    run_image(input[0], output[1]);
+    run_image(input[0], output[1], 0);
     return 1;
 }
 
@@ -268,7 +268,7 @@ static void enter(int pid, const char *uid, size_t len, const char *marker, size
     CHECK(child);
     if (!child) {
         REQUIRE(getpid() > 1);
-        run_image(in[0], out[1]);
+        run_image(in[0], out[1], connected == 2);
     }
     close(in[0]);
     close(out[1]);
@@ -346,7 +346,7 @@ int bkd_network_watch(void);
 
 // Only the anchor holds the gates. F passes the live handle to each
 // credential-checked worker. Closing the control socket requests drain.
-void bkd_hold(void) {
+void bkd_offer(void) {
     char token = 'P';
     struct iovec data = {&token, 1};
     union { struct cmsghdr align; char bytes[CMSG_SPACE(sizeof(int))]; } buf = {0};
@@ -358,6 +358,9 @@ void bkd_hold(void) {
     c->cmsg_len = CMSG_LEN(sizeof live);
     memcpy(CMSG_DATA(c), &live, sizeof live);
     REQUIRE(sendmsg(STDOUT_FILENO, &msg, MSG_NOSIGNAL) == 1);
+}
+
+int bkd_next(char *out, size_t cap) {
     alarm(0);
     struct pollfd fds[] = {{STDOUT_FILENO, POLLIN, 0}, {live, POLLIN, 0},
                            {bkd_network_watch(), POLLIN, 0}};
@@ -365,4 +368,12 @@ void bkd_hold(void) {
     do { rc = poll(fds, 3, -1); } while (rc < 0 && errno == EINTR);
     alarm(30);
     REQUIRE(rc > 0 && fds[0].revents && !fds[1].revents && !fds[2].revents);
+    ssize_t n = recv(STDOUT_FILENO, out, cap, MSG_TRUNC);
+    REQUIRE(n >= 0 && (size_t)n < cap);
+    return n;
+}
+
+void bkd_ack(void) {
+    // A server restart may close the request path during teardown.
+    (void)send(STDOUT_FILENO, "K", 1, MSG_NOSIGNAL);
 }

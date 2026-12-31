@@ -12,7 +12,7 @@ kubectl version --client
 integration/run b
 ```
 
-Use `integration/run` for all four suites with one binary. The recorded runs also ran `lanes/F/run.sh`, `blood check` and `blood test`. The separate [B oracle](../../lanes/B/README.md) needs a populated Go module cache.
+Use `integration/run` for all five suites with one binary. The recorded runs also ran `lanes/F/run.sh`, `blood check` and `blood test`. The separate [B oracle](../../lanes/B/README.md) needs a populated Go module cache.
 
 ## Review and design
 
@@ -30,4 +30,4 @@ Use `integration/run` for all four suites with one binary. The recorded runs als
 
 ## Limits
 
-This gate covers the [B object projection](../../lanes/B/README.md) with a synthetic workload. The D/E sandbox still consumes the recorded assignment under I3. Controller delivery, installation and certificate enrollment remain separate. The serialized server rebuilds a view per request. Slow readers can delay other requests until the socket timeout. Lists must fit one page, watch clients reconnect to the replacement port, and A retains its single-member 16 MiB WAL limit. These runs exercise process crashes and planned restarts. They do not qualify power-loss recovery or general Kubernetes compatibility.
+This gate covers the [B object projection](../../lanes/B/README.md) with a synthetic workload. The [I1 suite](../c/README.md) now connects to a live D/E sandbox through the controller profile. Installation and certificate enrollment remain separate. The serialized server rebuilds a view per request. Slow readers can delay other requests until the socket timeout. Lists must fit one page, watch clients reconnect to the replacement port, and A retains its single-member 16 MiB WAL limit. These runs exercise process crashes and planned restarts. They do not qualify power-loss recovery or general Kubernetes compatibility.

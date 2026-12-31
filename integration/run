@@ -2,16 +2,18 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 suite=${1:-all}
-case "$suite" in ae|de|f|b|all) ;; *) echo "usage: $0 [ae|de|f|b|all]" >&2; exit 2 ;; esac
+case "$suite" in ae|de|f|b|c|all) ;; *) echo "usage: $0 [ae|de|f|b|c|all]" >&2; exit 2 ;; esac
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 export BLOOD_NO_VERDICT_CACHE=1 BLOOD_OFFLINE=1 PYTHONOPTIMIZE=0
 uname -srm
 blood --version
 integration/stage.sh "$stage"
-cp integration/de/verify.py lanes/F/fixtures.py "$stage/"
+cp integration/clients.py integration/de/verify.py lanes/F/fixtures.py "$stage/"
 cp integration/f/verify.py "$stage/supervise.py"
 cp integration/b/verify.py "$stage/api_test.py"
+cp integration/c/verify.py "$stage/control_test.py"
+cp integration/c/{deployment,service}.json "$stage/"
 repo=$PWD
 cd "$stage"
 gcc -Wall -Wextra -Werror -Ivendor/include -fsyntax-only host.c tls.c http.c native.c peer.c io.c link.c socket.c
@@ -23,6 +25,9 @@ readelf -d bloodkube > dynamic
 grep NEEDED dynamic
 if [[ -f vendor/lib/libfhssl.a ]] && grep -E 'NEEDED.*lib(ssl|crypto)' dynamic; then exit 1; fi
 host=$(readlink /proc/self/ns/net)
+if [[ $suite == all || $suite == c ]]; then
+    timeout 100 unshare -Urnpf --mount-proc python3 -Bu control_test.py "$host"
+fi
 if [[ $suite == all || $suite == b ]]; then
     timeout 90 unshare -Urnpf --mount-proc python3 -Bu api_test.py "$host"
 fi

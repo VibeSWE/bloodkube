@@ -14,7 +14,9 @@ package, disables the test verdict cache and removes the staging directory.
 Root discovery also includes the lane. No Python producer or running service
 is required.
 
-## Evidence
+[I1 integration](../../integration/c/README.md) runs these controllers with the durable API, supervisor, sandbox and node network on ARM64 and AMD64. The current standalone lane includes two additional regressions for queued removal and cross-node replacement.
+
+## Original Dispatch evidence
 
 Linux x86_64, Blood 0.0.28 (#b2b54442). Both checks returned `ok: check`.
 Isolated lane and root test summaries, respectively:
@@ -42,10 +44,10 @@ ok listed=0 picked=17 executed=17 passed=17 failed=0 skipped=0 refused=0
   name reuse with a new UID, and JSON snapshot recovery with a pending
   deletion. The replacement waits for the pinned volume node to return.
 
-## Integration
+## Standalone interface
 
 Use controller(), populate cluster.nodes, deliver Deployment list/watch rows
-via watch and call drain. Supply complete initial rows and explicit deletion
+via control_watch and call drain. Supply complete initial rows and explicit deletion
 events. resync queues all known keys after inventory changes. The Work row
 embeds one ReplicaSet identity owned by the Deployment UID and one Pod per
 slot. A monotonically increasing cluster counter supplies fixture UIDs.
@@ -70,4 +72,4 @@ capacity and one ReplicaSet per owner cover the lane. No selector joins,
 rolling updates, durable API transactions, live watches, worker mounts or
 network programming were tested. Integration must supply authoritative UIDs,
 revision translation, persistence, retries and periodic resync. The code adds
-no runtime process or native dependency. Linux arm64 remains unverified.
+no runtime process or native dependency. The original Dispatch run covered x86_64.

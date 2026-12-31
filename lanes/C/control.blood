@@ -44,7 +44,7 @@ fn resync(mut c: Controller) {
 }
 
 // Retain tombstones so delayed updates cannot resurrect finalized owners.
-fn watch(mut c: Controller, move d: Deployment) -> bool {
+fn control_watch(mut c: Controller, move d: Deployment) -> bool {
     let i = c.index.get(d.key) ?? c.rows.len()
     if i == c.rows.len() {
         c.index.insert(d.key.clone(), i)
@@ -129,8 +129,11 @@ fn drain(mut c: Controller) {
     for i in c.fifo {
         let _ = c.pending.remove(i)
         let before = c.cluster.bindings.len()
+        let scheduled = c.cluster.binds
         reconcile(mut c.rows[i], mut c.cluster)
-        if c.cluster.bindings.len() < before { released = true }
+        // A replacement can move to another node in the same pass. The
+        // global binding count alone cannot tell whether a slot opened.
+        if c.cluster.bindings.len() < before + (c.cluster.binds - scheduled) { released = true }
     }
     c.fifo.clear()
     // Capacity released late in a batch can unblock an earlier pending Pod.
