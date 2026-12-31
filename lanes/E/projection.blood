@@ -1,0 +1,103 @@
+namespace network
+
+// Synthetic Service stream, independent of each EndpointSlice member's revision.
+@derive(std.Json)
+pub struct Service {
+    key: str, revision: u64, deleted: bool, headless: bool,
+    clusterIP: str, port: u16, targetPort: u16
+}
+@derive(std.Json)
+pub struct Endpoint { service: str, uid: str, address: str, revision: u64, state: str }
+pub struct Projection { svc: Service, members: Vec<Endpoint> }
+
+pub fn empty() -> Projection {
+    Projection { svc: Service { key: "", revision: 0, deleted: true, headless: false,
+        clusterIP: "", port: 0, targetPort: 0 }, members: [] }
+}
+
+pub fn service(mut p: Projection, s: Service) -> str {
+    let parts = s.key.split("/")
+    if parts.len() != 2 || parts[0] == "" || parts[1] == "" ||
+        (p.svc.key != "" && s.key != p.svc.key) ||
+        (!s.deleted && !s.headless && (s.clusterIP != "10.96.0.1" || s.port == 0 || s.targetPort == 0)) {
+        return "invalid"
+    }
+    if s.revision <= p.svc.revision {
+        if std.json.encode(s) == std.json.encode(p.svc) { return "duplicate" }
+        return "stale"
+    }
+    p.svc = s.clone()
+    "ok"
+}
+
+fn ready(e: Endpoint) -> str {
+    if e.state == "ready" { return e.address.clone() }
+    ""
+}
+
+pub fn endpoint(mut p: Projection, e: Endpoint) -> Reply {
+    if e.uid == "" || e.service == "" || e.revision == 0 ||
+        (e.state != "ready" && e.state != "terminating" && e.state != "deleted") {
+        return reply("invalid", "", "")
+    }
+    let effect = "${e.state} ${e.uid}@${e.revision}"
+    for i in 0..p.members.len() {
+        let prev = p.members[i]
+        if prev.service != e.service || prev.uid != e.uid { continue }
+        if e.revision <= prev.revision {
+            let code = if std.json.encode(e) == std.json.encode(prev) { "duplicate" } else { "stale" }
+            return reply(code, ready(prev), "")
+        }
+        p.members[i] = e.clone()
+        return reply("ok", ready(e), effect)
+    }
+    p.members.push(e.clone())
+    reply("ok", ready(e), effect)
+}
+
+// Never forward to an address recycled for another Pod.
+pub fn targets(p: Projection, pool: Pool) -> Vec<u64> {
+    let out = Vec.new<u64>()
+    if !p.svc.deleted {
+        for e in p.members {
+            if e.service != p.svc.key || e.state != "ready" { continue }
+            for l in pool.rows {
+                if l.slot != 0 && l.uid == e.uid && address(l.slot) == e.address { out.push(l.slot) }
+            }
+        }
+    }
+    out
+}
+
+test "E2 frozen endpoint v0" {
+    provide { std.sys.Host } {
+        let events = std.json.decode<Vec<Endpoint>>(std.sys.Fs.read_text("investigations/s3/inputs/endpoint.json")?)?
+        let expected = std.json.decode<Pack>(std.sys.Fs.read_text("investigations/s3/golden/endpoint.json")?)?
+        assert expected.version == 0 && events.len() == expected.results.len()
+        let p = empty()
+        for i in 0..events.len() { verify(endpoint(mut p, events[i]), expected.results[i]) }
+    }
+}
+
+test "E2 membership respects service, readiness and current address owner" {
+    let p = empty()
+    let pool = Pool { rows: [Lease { uid: "a", attempt: 1, slot: 1, sandbox: "s" }], limit: 2 }
+    let s = Service { key: "ns/svc", revision: 1, deleted: false, headless: false,
+                      clusterIP: "10.96.0.1", port: 80, targetPort: 8080 }
+    let e = Endpoint { service: "ns/svc", uid: "a", address: "10.0.0.1", revision: 1, state: "ready" }
+    assert endpoint(mut p, e).code == "ok"
+    assert targets(p, pool).len() == 0
+    assert service(mut p, s) == "ok"
+    assert service(mut p, s) == "duplicate"
+    assert targets(p, pool)[0] == 1
+    pool.rows[0].uid = "b"
+    assert targets(p, pool).is_empty()
+    pool.rows[0].uid = "a"
+    s.deleted = true
+    s.revision = 2
+    assert service(mut p, s) == "ok"
+    s.revision = 1
+    s.deleted = false
+    assert service(mut p, s) == "stale"
+    assert targets(p, pool).is_empty()
+}
