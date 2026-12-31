@@ -1,0 +1,303 @@
+#define _GNU_SOURCE
+#include <err.h>
+#include <errno.h>
+#include <sys/file.h>
+#include <fcntl.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#include "image.h"
+
+#define CHECK(expr) do { if ((expr) < 0) err(1, "%s", #expr); } while (0)
+#define REQUIRE(expr) do { if (!(expr)) errx(1, "%s", #expr); } while (0)
+
+static void save(const char *path, const void *data, size_t len, mode_t mode) {
+    int fd = open("pending", O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, mode);
+    CHECK(fd);
+    REQUIRE(write(fd, data, len) == (ssize_t)len);
+    CHECK(fsync(fd));
+    CHECK(close(fd));
+    CHECK(rename("pending", path));
+    if (!strncmp(path, "root/", 5)) {
+        CHECK((fd = open("root", O_DIRECTORY)));
+        CHECK(fsync(fd));
+        CHECK(close(fd));
+    }
+    int dir = open(".", O_DIRECTORY);
+    CHECK(dir);
+    CHECK(fsync(dir));
+    CHECK(close(dir));
+}
+
+void bkd_prepare(const char *uid, size_t len) {
+    CHECK(mkdir("root", 0700));
+    // pack.py verified the OCI descriptors and resolved this exact extent.
+    int fd = open(DIGEST, O_RDONLY | O_NOFOLLOW);
+    CHECK(fd);
+    unsigned char *elf = malloc(LENGTH);
+    REQUIRE(elf);
+    REQUIRE(pread(fd, elf, LENGTH, OFFSET) == LENGTH);
+    REQUIRE(!memcmp(elf, image + OFFSET, LENGTH));
+    close(fd);
+    save("root/probe", elf, LENGTH, 0500);
+    free(elf);
+    save("root/uid", uid, len, 0400);
+    save("root/resolv.conf", "nameserver 127.0.0.1\n", 21, 0400);
+    CHECK(mkdir("root/data", 0700));
+}
+
+#include <sched.h>
+#include <signal.h>
+#include <sys/mount.h>
+#include <sys/syscall.h>
+#include <sys/wait.h>
+
+static int input[2], output[2], live;
+static pid_t probe;
+static char stack[1024 * 1024] __attribute__((aligned(16)));
+
+static void discard(const char *path, int flags) {
+    if (unlinkat(AT_FDCWD, path, flags) < 0 && errno != ENOENT)
+        err(1, "discard %s", path);
+}
+
+// This slot belongs to a single anchor. Never traverse a symlink or
+// recursively remove unknown data left by a previous process.
+void bkd_collect(void) {
+    int dir = open("root", O_DIRECTORY | O_NOFOLLOW);
+    if (dir < 0 && errno == ENOENT) return;
+    CHECK(dir);
+    discard("root/probe", 0);
+    discard("root/uid", 0);
+    discard("root/resolv.conf", 0);
+    discard("root/data", AT_REMOVEDIR);
+    close(dir);
+    discard("root", AT_REMOVEDIR);
+}
+
+void bkd_init(void) {
+    int lock = open(".", O_DIRECTORY | O_CLOEXEC);
+    CHECK(lock);
+    CHECK(flock(lock, LOCK_EX | LOCK_NB));
+    discard("pending", 0);
+    bkd_collect();
+    alarm(30);
+    save(DIGEST, image, sizeof image, 0400);
+    if (mkdir("claim", 0700) < 0 && errno != EEXIST) err(1, "claim");
+    int claim = open("claim", O_DIRECTORY | O_NOFOLLOW);
+    CHECK(claim);
+    close(claim);
+}
+
+void bkd_commit(const char *record, size_t n) {
+    save("journal", record, n, 0600);
+}
+
+static void send_byte(int fd) {
+    REQUIRE(write(fd, "g", 1) == 1);
+}
+
+static void receive_byte(int fd) {
+    char c;
+    REQUIRE(read(fd, &c, 1) == 1 && c == 'g');
+}
+
+static void mapping(const char *name, const char *value) {
+    char path[80];
+    snprintf(path, sizeof path, "/proc/%d/%s", probe, name);
+    int fd = open(path, O_WRONLY);
+    CHECK(fd);
+    REQUIRE(write(fd, value, strlen(value)) == (ssize_t)strlen(value));
+    CHECK(close(fd));
+}
+
+static void run_image(int in, int out) {
+    CHECK(dup2(in, 0));
+    CHECK(dup2(out, 1));
+    CHECK(close_range(3, ~0U, 0));
+    execle("/probe", "/probe", NULL, (char *const[]){NULL});
+    err(1, "exec");
+}
+
+static int launch(void *unused) {
+    close(input[1]);
+    close(output[0]);
+    receive_byte(input[0]);
+    REQUIRE(getuid() == 0 && getpid() == 1);
+    CHECK(mount(NULL, "/", NULL, MS_REC | MS_PRIVATE, NULL));
+    CHECK(mount("claim", "root/data", NULL, MS_BIND, NULL));
+    CHECK(chroot("root"));
+    CHECK(chdir("/"));
+    run_image(input[0], output[1]);
+    return 1;
+}
+
+int bkd_start(void) {
+    CHECK(pipe2(input, O_CLOEXEC));
+    CHECK(pipe2(output, O_CLOEXEC));
+    probe = clone(launch, stack + sizeof stack,
+                  CLONE_NEWUSER | CLONE_NEWPID | CLONE_NEWNS | SIGCHLD, NULL);
+    CHECK(probe);
+    close(input[0]);
+    close(output[1]);
+    char value[64];
+    mapping("setgroups", "deny");
+    snprintf(value, sizeof value, "0 %u 1", getuid());
+    mapping("uid_map", value);
+    snprintf(value, sizeof value, "0 %u 1", getgid());
+    mapping("gid_map", value);
+    live = syscall(SYS_pidfd_open, probe, 0);
+    CHECK(live);
+    send_byte(input[1]);
+    return probe;
+}
+
+unsigned char bkd_record(void) {
+    char line[2];
+    REQUIRE(read(output[0], line, 2) == 2 && line[1] == '\n');
+    fprintf(stderr, "pid=%d stdout=%c\n", probe, line[0]);
+    return line[0];
+}
+
+static int reap(pid_t pid) {
+    int status;
+    REQUIRE(waitpid(pid, &status, 0) == pid && WIFEXITED(status));
+    return WEXITSTATUS(status);
+}
+
+void bkd_release(void) {
+    send_byte(input[1]);
+}
+
+int bkd_finish(void) {
+    int status = reap(probe);
+    close(input[1]);
+    close(output[0]);
+    close(live);
+    fprintf(stderr, "pid=%d exit=%d\n", probe, status);
+    return status;
+}
+
+void bkd_archive(void) {
+    char name[64];
+    snprintf(name, sizeof name, "exit-%d", probe);
+    CHECK(link("journal", name));
+    int fd = open(".", O_DIRECTORY);
+    CHECK(fd);
+    CHECK(fsync(fd));
+    close(fd);
+}
+
+// Only the anchor hands out descriptors. A worker never looks up a
+// process from the journal's numeric PID alone.
+enum { LIVE = 100, READY, GATE };
+
+static int target(int pid, const char *suffix) {
+    char path[80];
+    snprintf(path, sizeof path, "/proc/%d/%s", pid, suffix);
+    int fd = open(path, O_RDONLY | O_CLOEXEC);
+    CHECK(fd);
+    return fd;
+}
+
+static void verify(const char *path, const char *expected, size_t n) {
+    char buf[256];
+    int fd = open(path, O_RDONLY | O_NOFOLLOW);
+    CHECK(fd);
+    REQUIRE(n < sizeof buf && read(fd, buf, sizeof buf) == (ssize_t)n &&
+            !memcmp(buf, expected, n));
+    close(fd);
+}
+
+// Enter namespaces in a single-threaded helper. PID membership takes
+// effect on fork. Execute the image entrypoint again as a readiness probe.
+static void enter(int pid, const char *uid, size_t len, const char *marker, size_t size, int create) {
+    int user = target(pid, "ns/user"), mnt = target(pid, "ns/mnt");
+    int ns = target(pid, "ns/pid"), root = target(pid, "root");
+    CHECK(setns(user, CLONE_NEWUSER));
+    CHECK(setns(mnt, CLONE_NEWNS));
+    CHECK(setns(ns, CLONE_NEWPID));
+    CHECK(fchdir(root));
+    CHECK(chroot("."));
+    CHECK(chdir("/"));
+    verify("/uid", uid, len);
+    verify("/resolv.conf", "nameserver 127.0.0.1\n", 21);
+    if (create) {
+        CHECK(chdir("/data"));
+        save("marker", marker, size, 0600);
+        CHECK(chdir("/"));
+    }
+    verify("/data/marker", marker, size);
+    int in[2], out[2];
+    CHECK(pipe(in));
+    CHECK(pipe(out));
+    pid_t child = fork();
+    CHECK(child);
+    if (!child) {
+        REQUIRE(getpid() > 1);
+        run_image(in[0], out[1]);
+    }
+    close(in[0]);
+    close(out[1]);
+    send_byte(in[1]);
+    send_byte(in[1]);
+    close(in[1]);
+    REQUIRE(reap(child) == 37);
+    char buf[8];
+    REQUIRE(read(out[0], buf, sizeof buf) == 6 && !memcmp(buf, "A\nB\nC\n", 6));
+    _exit(0);
+}
+
+void bkd_adopt(int pid, const char *uid, size_t len, const char *marker, size_t size, int create) {
+    char info[512], match[64];
+    int fd = open("/proc/self/fdinfo/100", O_RDONLY);
+    CHECK(fd);
+    ssize_t n = read(fd, info, sizeof info - 1);
+    CHECK(n);
+    close(fd);
+    info[n] = 0;
+    snprintf(match, sizeof match, "\nPid:\t%d\n", pid);
+    REQUIRE(strstr(info, match));
+    CHECK(syscall(SYS_pidfd_send_signal, LIVE, 0, NULL, 0));
+    pid_t helper = fork();
+    CHECK(helper);
+    if (!helper) enter(pid, uid, len, marker, size, create);
+    REQUIRE(reap(helper) == 0);
+    CHECK(syscall(SYS_pidfd_send_signal, LIVE, 0, NULL, 0));
+    fprintf(stderr, "worker=%d adopted=%d exec=ABC/37 marker=verified\n", getpid(), pid);
+    send_byte(READY);
+    if (create) for (;;) pause();
+    send_byte(GATE);
+}
+
+void bkd_worker(const char *id, size_t len, int interrupt) {
+    char request[256];
+    REQUIRE(len < sizeof request && !memchr(id, 0, len));
+    memcpy(request, id, len);
+    request[len] = 0;
+    int ready[2];
+    CHECK(pipe2(ready, O_CLOEXEC));
+    pid_t worker = fork();
+    CHECK(worker);
+    if (!worker) {
+        CHECK(dup2(live, LIVE));
+        CHECK(dup2(ready[1], READY));
+        CHECK(dup2(input[1], GATE));
+        execl("/proc/self/exe", "worker", interrupt ? "first" : "resume", request, NULL);
+        _exit(127);
+    }
+    close(ready[1]);
+    receive_byte(ready[0]);
+    close(ready[0]);
+    if (interrupt) {
+        CHECK(kill(worker, SIGKILL));
+        int status;
+        REQUIRE(waitpid(worker, &status, 0) == worker && WIFSIGNALED(status) &&
+                WTERMSIG(status) == SIGKILL);
+        fprintf(stderr, "worker=%d reaped SIGKILL\n", worker);
+    } else REQUIRE(reap(worker) == 0);
+    int status;
+    REQUIRE(waitpid(probe, &status, WNOHANG) == 0);
+}
