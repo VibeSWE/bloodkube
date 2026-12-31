@@ -2,7 +2,7 @@ namespace bloodkube
 
 // A, B, C, D, E and F share the binary, with independent role lifetimes.
 pub fn main() fails { bkd.LeaseFailure, std.sys.IoError, std.Malformed, std.json.Bad, Fault, network.NodeFailure } {
-    provide { std.sys.Host, std.os.Libc, Disk, Http, fhost.Host, network.Linux, bkd.Linux } {
+    provide { std.sys.Host, std.os.Libc, Disk, Http, fhost.Host, network.Linux, bkd.Linux, bkd.Manager } {
         let args = std.os.args()
         if args.len() == 2 && args[0] == "store" {
             serve_store(args[1])?
@@ -13,8 +13,8 @@ pub fn main() fails { bkd.LeaseFailure, std.sys.IoError, std.Malformed, std.json
         } else if args.len() == 4 && args[0] == "runtime" && args[1] == "adopt" {
             bkd.attach_bound(args[2], args[3] == "service")?
         } else if !args.is_empty() && args[0] == "runtime" &&
-            (args.len() == 1 || (args.len() == 2 && (args[1] == "--interrupt-worker" || args[1] == "anchor" || args[1] == "attach")) ||
-             (args.len() == 3 && (args[1] == "logs" || args[1] == "first" || args[1] == "resume"))) {
+            (args.len() == 1 || (args.len() == 2 && (args[1] == "--interrupt-worker" || args[1] == "manage" || args[1] == "anchor" || args[1] == "attach")) ||
+             (args.len() == 3 && (args[1] == "pod" || args[1] == "create" || args[1] == "logs" || args[1] == "first" || args[1] == "resume"))) {
             bkd.run(args.slice(1, args.len()), true)?
         } else {
             let code = fhost.run(args)?

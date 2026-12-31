@@ -18,7 +18,7 @@ cp lanes/F/{host.blood,host.c,tls.c} "$stage/"
 cp integration/b/http.c "$stage/"
 lanes/F/provider.sh "$stage"
 cp integration/main.blood.in "$stage/main.blood"
-cp lanes/D/{runtime.blood,network.blood,native.c,peer.c} "$stage/"
+cp lanes/D/{runtime.blood,network.blood,manager.blood,manager.c,native.c,peer.c} "$stage/"
 sed 's/^namespace bloodkube$/namespace bkd/' s3_v0.blood > "$stage/contracts.blood"
 cp investigations/s3/inputs/attempt.json "$stage/input.json"
 cp investigations/s3/golden/attempt.json "$stage/golden.json"
@@ -42,7 +42,7 @@ Package {
             include_dirs: ["vendor/include"]
             lib_dirs: ["vendor/lib"]
             libs: ["fhssl", "fhcrypto"]
-            c_sources: ["host.c", "tls.c", "http.c", "io.c", "native.c", "peer.c", "link.c", "socket.c"] }
+            c_sources: ["host.c", "tls.c", "http.c", "io.c", "native.c", "manager.c", "peer.c", "link.c", "socket.c"] }
     }
 }
 PKG

@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 suite=${1:-all}
-case "$suite" in ae|de|f|b|c|q|all) ;; *) echo "usage: $0 [ae|de|f|b|c|q|all] [--report FILE]" >&2; exit 2 ;; esac
+case "$suite" in ae|de|f|b|c|managed|q|all) ;; *) echo "usage: $0 [ae|de|f|b|c|managed|q|all] [--report FILE]" >&2; exit 2 ;; esac
 if (( $# )); then shift; fi
 if [[ $suite != q && $suite != all && $# != 0 ]]; then exit 2; fi
 stage=$(mktemp -d)
@@ -19,7 +19,7 @@ cp integration/c/verify.py "$stage/control_test.py"
 cp integration/c/{deployment,service}.json "$stage/"
 repo=$PWD
 cd "$stage"
-gcc -Wall -Wextra -Werror -Ivendor/include -fsyntax-only host.c tls.c http.c native.c peer.c io.c link.c socket.c
+gcc -Wall -Wextra -Werror -Ivendor/include -fsyntax-only host.c tls.c http.c native.c manager.c peer.c io.c link.c socket.c
 blood check
 blood test
 blood build --offline --opt 1 -o bloodkube
@@ -39,6 +39,8 @@ if [[ $suite == q || $suite == all ]]; then
         esac
     done
     lanes/Q/run.sh --native "$stage/bloodkube" --report "$report" "${flags[@]}"
+elif [[ $suite == managed ]]; then
+    python3 -Bu "$repo/lanes/D/multi.py" --integrated
 else
     "$repo/integration/exercise" "$suite"
 fi

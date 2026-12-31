@@ -1,7 +1,9 @@
 namespace bkd
 
 pub fn main() fails { LeaseFailure, std.sys.IoError, std.Malformed, std.json.Bad } {
-    provide { std.sys.Host, Linux } {
-        run(std.os.args(), false)?
+    provide { std.sys.Host, Linux, Manager } {
+        let args = std.os.args()
+        if !args.is_empty() && args[0] == "runtime" { run(args.slice(1, args.len()), false)? }
+        else { run(args, false)? }
     }
 }

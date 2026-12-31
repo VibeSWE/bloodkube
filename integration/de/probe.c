@@ -81,6 +81,16 @@ static void check_service(int direct) {
 
 int main(int argc, char **argv) {
     if (getpid() != 1) alarm(15);
+    // Managed slots use their own claim and no routed E lease.
+    if (argc == 2 && !strcmp(argv[1], "local")) {
+        char gate;
+        REQUIRE(write(1, "A\n", 2) == 2);
+        REQUIRE(read(0, &gate, 1) == 1 && gate == 'g');
+        REQUIRE(write(1, "B\n", 2) == 2);
+        REQUIRE(read(0, &gate, 1) == 1 && gate == 'g');
+        REQUIRE(write(1, "C\n", 2) == 2);
+        return 37;
+    }
     int file = open("/uid", O_RDONLY);
     REQUIRE(file >= 0);
     uid_len = read(file, uid, sizeof uid);
