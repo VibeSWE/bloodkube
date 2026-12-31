@@ -1,0 +1,137 @@
+namespace machinery
+
+test "legacy discovery fixture" {
+    let apps = std.json.Value.parse(discovery("/apis/apps/v1"))?
+    assert (apps.get("groupVersion")?.as_str() ?? "") == "apps/v1"
+    assert discovery("/api/v1").contains("pods/binding")
+    assert PodSpec_nodeName == 10
+    assert Deployment_spec == 2
+}
+
+fn request(method: str, path: str, body: str) -> Request {
+    Request { method: method.clone(), path: path.clone(), body: body.clone(), accept: "application/json", watch: false, cursor: "" }
+}
+
+fn json(r: Response) -> str { std.text.from_utf8_slice(r.body) ?? "" }
+
+test "fixture lifecycle, conditional status and authorization" {
+    let db = fixture()
+    let path = "/api/v1/namespaces/ns/pods"
+    let create = request("POST", path, "{\"metadata\":{\"name\":\"p\"}}")
+    assert serve(mut db, "admin", create).code == 201
+    assert serve(mut db, "admin", create).code == 409
+    let bind = request("POST", "$path/p/binding", "{\"metadata\":{\"name\":\"p\",\"uid\":\"u1\"},\"target\":{\"kind\":\"Node\",\"name\":\"n1\"}}")
+    assert serve(mut db, "admin", bind).code == 201
+    let update = request("PUT", "$path/p/status", "{\"metadata\":{\"name\":\"p\",\"resourceVersion\":\"2\"},\"spec\":{\"nodeName\":\"bad\"},\"status\":{\"phase\":\"Running\"}}")
+    assert serve(mut db, "system:node:n2", update).code == 403
+    assert db.history.len() == 2
+    let ok = serve(mut db, "system:node:n1", update)
+    assert ok.code == 200
+    assert json(ok).contains("Running")
+    assert json(ok).contains("n1")
+    assert serve(mut db, "admin", update).code == 409
+    assert db.history.len() == 3
+    let delete = request("DELETE", "$path/p", "{\"preconditions\":{\"uid\":\"u1\"}}")
+    assert serve(mut db, "admin", delete).code == 200
+    assert serve(mut db, "admin", create).code == 201
+    assert serve(mut db, "admin", delete).code == 409
+    assert db.history.len() == 5
+}
+
+fn trace(ext: str, accept: str) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let db = fixture()
+    let path = "/api/v1/namespaces/ns/pods"
+    let r = request("POST", path, std.sys.Fs.read_text("pod.json")?)
+    r.accept = accept.clone()
+    let created = serve(mut db, "admin", r)
+    assert created.code == 201
+    if ext == ".pb" { assert created.media == PROTO } else { assert created.media == "application/json" }
+    std.sys.Fs.write("created$ext", created.body)?
+    r.path = "$path/p/binding"
+    r.body = "{\"metadata\":{\"name\":\"p\"},\"target\":{\"kind\":\"Node\",\"name\":\"n1\"}}"
+    assert serve(mut db, "admin", r).code == 201
+    let list = request("GET", path, "")
+    list.accept = accept.clone()
+    std.sys.Fs.write("list$ext", serve(mut db, "admin", list).body)?
+    r.path = "$path/p/status"
+    r.method = "PUT"
+    r.body = "{\"metadata\":{\"name\":\"p\",\"resourceVersion\":\"2\"},\"status\":{\"phase\":\"Running\"}}"
+    assert serve(mut db, "admin", r).code == 200
+    let conflict = serve(mut db, "admin", r)
+    assert conflict.code == 409
+    std.sys.Fs.write("conflict$ext", conflict.body)?
+    assert serve(mut db, "admin", request("DELETE", "$path/p", "")).code == 200
+    list.watch = true
+    list.cursor = "2"
+    let stream = serve(mut db, "admin", list)
+    if ext == ".pb" { assert stream.media == "${PROTO};stream=watch" }
+    std.sys.Fs.write("watch$ext", stream.body)?
+    compact(mut db)
+    let expired = serve(mut db, "admin", list)
+    assert expired.code == 410
+    std.sys.Fs.write("expired$ext", expired.body)?
+    list.watch = false
+    list.cursor = ""
+    std.sys.Fs.write("relist$ext", serve(mut db, "admin", list).body)?
+    let apps = "/apis/apps/v1/namespaces/ns/deployments"
+    r.path = apps.clone()
+    r.method = "POST"
+    r.body = "{\"metadata\":{\"name\":\"d\"}}"
+    assert serve(mut db, "admin", r).code == 201
+    r.method = "PUT"
+    r.path = "$apps/d"
+    r.body = "{\"metadata\":{\"name\":\"d\",\"resourceVersion\":\"5\"},\"spec\":{\"replicas\":130}}"
+    assert serve(mut db, "admin", r).code == 200
+    r.path = "$apps/d/status"
+    r.body = "{\"metadata\":{\"name\":\"d\",\"resourceVersion\":\"6\"},\"status\":{\"readyReplicas\":3}}"
+    std.sys.Fs.write("deployment$ext", serve(mut db, "admin", r).body)?
+}
+
+test "stock codec fixture exports" {
+    provide { std.sys.Host } {
+        trace(".json", "application/json")?
+        trace(".pb", "application/vnd.kubernetes.protobuf,application/json")?
+    }
+}
+
+test "fixture rejects malformed preconditions and unsupported media before commit" {
+    let db = fixture()
+    let path = "/api/v1/namespaces/ns/pods"
+    let r = request("POST", path, "{\"metadata\":{\"name\":\"p\"}}")
+    r.accept = "text/plain"
+    assert serve(mut db, "admin", r).code == 406
+    assert db.history.len() == 0
+    r.accept = "*/*"
+    assert serve(mut db, "admin", r).code == 201
+    let bad = request("DELETE", "$path/p", "{\"preconditions\":{\"resourceVersion\":1}}")
+    assert serve(mut db, "admin", bad).code == 400
+    assert db.history.len() == 1
+    let get = request("GET", "$path/p", "")
+    assert serve(mut db, "admin", get).code == 200
+    assert serve(mut db, "system:node:n1", get).code == 403
+}
+
+test "fixture list and resume isolate namespaces and retain the compaction boundary" {
+    let db = fixture()
+    let path = "/api/v1/namespaces/ns/pods"
+    let r = request("POST", path, "{\"metadata\":{\"name\":\"p\"}}")
+    assert serve(mut db, "admin", r).code == 201
+    compact(mut db)
+    r.path = "/api/v1/namespaces/other/pods"
+    assert serve(mut db, "admin", r).code == 201
+    let list = request("GET", path, "")
+    let result = std.json.Value.parse(json(serve(mut db, "admin", list)))?
+    assert result.get("items")?.len() == 1
+    assert field(result.get("metadata")?, "resourceVersion") == "2"
+    list.watch = true
+    list.cursor = "1"
+    let empty = serve(mut db, "admin", list)
+    assert empty.code == 200
+    assert empty.body.len() == 0
+    assert serve(mut db, "admin", request("DELETE", "$path/p", "")).code == 200
+    assert json(serve(mut db, "admin", list)).contains("DELETED")
+    list.cursor = "0"
+    assert serve(mut db, "admin", list).body.len() == 0
+    list.cursor = "bogus"
+    assert serve(mut db, "admin", list).code == 400
+}
