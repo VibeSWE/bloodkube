@@ -1,0 +1,169 @@
+namespace bloodkube
+
+fn deployment(key: str, uid: str, rev: u64, count: u64, deleting: bool) -> Deployment {
+    Deployment { key: key.clone(), service: key.clone(), uid: uid.clone(), revision: rev, replicas: count, volume: "data", deleting: deleting }
+}
+
+test "C1 synthetic indexed watch and relist" {
+    let c = controller()
+    assert watch(mut c, deployment("a","d",1,1,false))
+    assert watch(mut c, deployment("b","e",1,0,false))
+    assert watch(mut c, deployment("a","d",2,2,false))
+    assert !watch(mut c, deployment("a","d",2,2,false))
+    assert !watch(mut c, deployment("a","d",1,1,true))
+    resync(mut c)
+    assert c.fifo.len() == 2 && c.fifo[0] == 0 && c.fifo[1] == 1
+    drain(mut c)
+    assert c.rows[0].rs == "d/rs" && c.rows[1].owner == "e"
+    assert c.pending.len() == 0
+}
+
+fn node(name: str, ready: bool, slots: u64, volume: str) -> Node {
+    Node { name: name.clone(), ready: ready, capacity: slots, volumes: [volume.clone()] }
+}
+
+test "C2 synthetic local volume, capacity, pending and scale" {
+    let c = controller()
+    c.cluster.nodes = [node("a",true,3,"other"),node("b",false,2,"data"),node("z",true,0,"data"),node("n",true,1,"data")]
+    assert watch(mut c, deployment("app","d",1,2,false))
+    drain(mut c)
+    assert c.rows[0].pods.len() == 2 && c.cluster.bindings.len() == 1
+    assert c.rows[0].pods[0].owner == "d/rs"
+    assert c.cluster.bindings.get("u1")? == "n"
+    c.cluster.nodes[1].ready = true
+    c.cluster.nodes[3].capacity = 2
+    resync(mut c)
+    drain(mut c)
+    assert c.cluster.bindings.get("u2")? == "n"
+    assert c.cluster.binds == 2 && c.cluster.creates == 2
+    assert watch(mut c, deployment("app","d",2,1,false))
+    drain(mut c)
+    assert c.cluster.bindings.len() == 1 && c.cluster.bindings.contains("u1")
+}
+
+fn fixture(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    std.sys.Fs.read_text("investigations/s3/$path.json")?
+}
+
+fn golden(actual: S3ResultV0, expected: S3ResultV0) {
+    assert actual.code == expected.code && actual.value == expected.value
+    assert actual.effect == expected.effect && actual.retry == expected.retry
+}
+
+test "C3 frozen v0 resource watch and synthetic Deployment replacement" {
+    provide { std.sys.Host } {
+        let events = std.json.decode<Vec<S3ResourceV0>>(fixture("inputs/resource")?)?
+        let pack = std.json.decode<S3PackV0>(fixture("golden/resource")?)?
+        assert pack.version == 0 && events.len() == 6 && pack.results.len() == events.len()
+        let c = controller()
+        c.cluster.nodes = [node("n1",true,1,"data"),node("n2",true,1,"data")]
+        let app = deployment("app","d",1,1,false)
+        app.volume = ""
+        assert watch(mut c,move app)
+        drain(mut c)
+        let r = Resource { key: "ns/p", uid: "", revision: 0, phase: "" }
+        for i in 0..events.len() {
+            let e = events[i]
+            let out = resource(mut r,mut c.cluster,e)
+            golden(out,pack.results[i])
+            if e.op == "status" { assert r.phase == "Running" }
+            if out.code == "ok" && e.op == "delete" {
+                c.cluster.nodes[0].ready = false
+                assert lost(mut c,"app",e.uid)
+                recover(mut c)
+            }
+            drain(mut c)
+            assert c.rows[0].pods.len() == 1 && c.cluster.bindings.len() == 1
+        }
+        assert !lost(mut c,"app","u1")
+        assert c.rows[0].pods[0].uid == "u2" && c.cluster.bindings.get("u2")? == "n2"
+        assert c.cluster.creates == 2 && c.cluster.binds == 2
+    }
+}
+
+test "C3 frozen v0 endpoint replay and two stable reconciliations" {
+    provide { std.sys.Host } {
+        let events = std.json.decode<Vec<S3EndpointV0>>(fixture("inputs/endpoint")?)?
+        let pack = std.json.decode<S3PackV0>(fixture("golden/endpoint")?)?
+        assert pack.version == 0 && events.len() == 5 && pack.results.len() == events.len()
+        let c = controller()
+        c.cluster.nodes = [node("n1",true,1,"data")]
+        assert watch(mut c,deployment("ns/svc","d",1,1,false))
+        drain(mut c)
+        for i in 0..events.len() {
+            golden(endpoint(mut c,"ns/svc",events[i]),pack.results[i])
+            drain(mut c)
+            for pass in 0..2 {
+                if pass == 0 { recover(mut c) } else { resync(mut c) }
+                drain(mut c)
+                assert c.rows[0].pods.len() == 1 && c.cluster.creates == 1
+                assert c.cluster.bindings.len() == 1 && c.cluster.binds == 1
+                assert c.cluster.bindings.get("u1")? == "n1"
+                let s = c.rows[0].slice
+                if i < 2 {
+                    assert s.routes.len() == 1 && s.routes.get("u1")? == pack.results[i].value
+                    assert s.writes == 1
+                } else {
+                    assert s.routes.len() == 0 && s.writes == 2
+                }
+            }
+        }
+        assert c.rows[0].slice.revisions.get("u1")? == 3
+    }
+}
+
+test "C3 synthetic cascade and same-name recreation" {
+    let c = controller()
+    c.cluster.nodes = [node("n",true,3,"data")]
+    assert watch(mut c,deployment("svc","d",1,2,false))
+    assert watch(mut c,deployment("other","e",1,1,false))
+    drain(mut c)
+    let ready = S3EndpointV0 { service: "svc", uid: "u1", address: "10.0.0.7", revision: 1, state: "ready" }
+    assert endpoint(mut c,"svc",ready).code == "ok"
+    drain(mut c)
+    assert c.rows[0].slice.routes.len() == 1
+    assert watch(mut c,deployment("svc","d",2,2,true))
+    assert !c.rows[0].finalized
+    recover(mut c)
+    drain(mut c)
+    assert c.rows[0].finalized && c.rows[0].rs == "" && c.rows[0].pods.len() == 0
+    assert c.rows[0].slice.routes.len() == 0 && c.rows[0].slice.ready.len() == 0
+    assert c.cluster.bindings.len() == 1 && c.cluster.bindings.contains("u3")
+    assert !watch(mut c,deployment("svc","d",3,2,false))
+    assert watch(mut c,deployment("svc","new",4,1,false))
+    drain(mut c)
+    assert !watch(mut c,deployment("svc","d",5,0,true))
+    assert endpoint(mut c,"svc",ready).code == "stale"
+    assert c.rows[0].pods[0].owner == "new/rs" && c.rows[0].pods[0].uid == "u4"
+    assert !c.rows[0].finalized && c.cluster.bindings.len() == 2
+}
+
+test "C3 synthetic snapshot, retained claim and replacement after restart" {
+    let c = controller()
+    c.cluster.nodes = [node("z",true,2,"data"),node("n",true,1,"data")]
+    assert watch(mut c,deployment("app","d",1,1,false))
+    drain(mut c)
+    assert c.cluster.pins.get("data")? == "n"
+    assert lost(mut c,"app","u1")
+    c.cluster.nodes[1].ready = false
+    let data = std.json.encode(Snapshot { rows: c.rows, cluster: c.cluster })
+    let next = restore(data)?
+    drain(mut next)
+    assert next.cluster.bindings.len() == 0 && next.rows[0].pods[0].uid == "u2"
+    next.cluster.nodes[1].ready = true
+    resync(mut next)
+    drain(mut next)
+    assert next.cluster.bindings.get("u2")? == "n"
+    assert next.cluster.creates == 2 && next.cluster.binds == 2
+}
+
+test "C2 synthetic release wakes a pending owner in the same batch" {
+    let c = controller()
+    c.cluster.nodes = [node("n",true,1,"data")]
+    assert watch(mut c,deployment("a","d",1,1,false))
+    drain(mut c)
+    assert watch(mut c,deployment("b","e",1,1,false))
+    assert watch(mut c,deployment("a","d",2,0,true))
+    drain(mut c)
+    assert c.cluster.bindings.len() == 1 && c.cluster.bindings.get("u2")? == "n"
+}
