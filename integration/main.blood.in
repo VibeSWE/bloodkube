@@ -1,7 +1,7 @@
 namespace bloodkube
 
 // A, B, D, E and F share the binary, with independent role lifetimes.
-pub fn main() fails { std.sys.IoError, std.Malformed, std.json.Bad, Fault, network.NodeFailure } {
+pub fn main() fails { bkd.LeaseFailure, std.sys.IoError, std.Malformed, std.json.Bad, Fault, network.NodeFailure } {
     provide { std.sys.Host, std.os.Libc, Disk, Http, fhost.Host, network.Linux, bkd.Linux } {
         let args = std.os.args()
         if args.len() == 2 && args[0] == "store" {

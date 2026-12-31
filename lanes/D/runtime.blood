@@ -4,6 +4,7 @@ pub extern service Linux {
     fn network(start: i32) = "bkd_network"
     fn request(line: [u8], mut out: [u8]) -> i32 = "bkd_request"
     fn hold() = "bkd_hold"
+    fn cancel() = "bkd_cancel"
     fn go() = "bkd_go"
     fn prepare(uid: [u8]) = "bkd_prepare"
     fn init() = "bkd_init"
@@ -31,6 +32,30 @@ pub fn decide(active: S3AttemptV0, event: S3AttemptV0) -> S3ResultV0 {
     }
     let code = if same && event.op == "assign" { "duplicate" } else if same && event.op == "exit" { "ok" } else { "stale" }
     S3ResultV0 { code: code, value: current, effect: "", retry: "none" }
+}
+
+// Stream revisions order deliveries. A later delivery can still refer to
+// an attempt retired before another UID occupied this slot.
+fn decide_next(active: S3AttemptV0, event: S3AttemptV0, high: Map<str,u64>) -> S3ResultV0 {
+    let result = decide(active, event)
+    if !result.effect.is_empty() && event.attempt <= (high.get(event.uid) ?? 0) {
+        return S3ResultV0 { code: "stale", value: key(active), effect: "", retry: "none" }
+    }
+    result
+}
+
+test "retired attempts stay stale across UID changes even on newer deliveries" {
+    let active = S3AttemptV0 { op: "assign", uid: "u2", attempt: 1, node: "n1", revision: 4 }
+    let event = S3AttemptV0 { op: "assign", uid: "u1", attempt: 2, node: "n1", revision: 5 }
+    let high = Map.new<str,u64>()
+    high.insert("u1", 2)
+    high.insert("u2", 1)
+    assert decide_next(active, active, high).code == "duplicate"
+    assert decide_next(active, event, high).code == "stale"
+    event.attempt = 1
+    assert decide_next(active, event, high).effect == ""
+    event.attempt = 3
+    assert decide_next(active, event, high).effect == "start u1/3"
 }
 
 fn initial() -> S3AttemptV0 {
@@ -87,11 +112,14 @@ fn read_state() -> Journal needs { std.sys.Fs } fails { std.sys.IoError, std.Mal
     std.json.decode<Journal>(std.sys.Fs.read_text("journal")?)?
 }
 
-fn begin_attempt(a: S3AttemptV0, connected: bool) -> i32 needs { Linux } fails { std.Malformed, std.json.Bad } {
+fn begin_attempt(a: S3AttemptV0, connected: bool) -> i32 needs { Linux } fails { LeaseFailure, std.Malformed, std.json.Bad } {
     checkpoint(a, 0, "", -1)
     Linux.prepare(a.uid)
     let pid = Linux.start()
-    if connected { lease(a, pid, "add", "ok")? }
+    if connected {
+        errdefer Linux.cancel()
+        lease(a, pid, "add", "ok")?
+    }
     Linux.go()
     let logs = std.bytes.Bytes.new()
     logs.push_byte(Linux.record())
@@ -109,7 +137,7 @@ fn advance(a: S3AttemptV0, pid: i32) needs { Linux, std.sys.Fs } fails { std.sys
     checkpoint(a, pid, logs.to_str()?, -1)
 }
 
-fn launch(a: S3AttemptV0, interrupt: i32, connected: bool) -> i32 needs { Linux, std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+fn launch(a: S3AttemptV0, interrupt: i32, connected: bool) -> i32 needs { Linux, std.sys.Fs } fails { LeaseFailure, std.sys.IoError, std.Malformed, std.json.Bad } {
     let pid = begin_attempt(a, connected)?
     if interrupt == 1 {
         Linux.worker(key(a), 1)
@@ -120,7 +148,7 @@ fn launch(a: S3AttemptV0, interrupt: i32, connected: bool) -> i32 needs { Linux,
     pid
 }
 
-fn retire(a: S3AttemptV0, pid: i32, connected: bool) needs { Linux, std.sys.Fs } fails { std.Malformed, std.sys.IoError, std.json.Bad } {
+fn retire(a: S3AttemptV0, pid: i32, connected: bool) needs { Linux, std.sys.Fs } fails { LeaseFailure, std.Malformed, std.sys.IoError, std.json.Bad } {
     let state = read_state()?
     assert state.pid == pid && key(state.active) == key(a) && state.status == -1
     let logs = std.bytes.Bytes.new()
@@ -138,7 +166,7 @@ fn retire(a: S3AttemptV0, pid: i32, connected: bool) needs { Linux, std.sys.Fs }
     Linux.collect()
 }
 
-pub fn run(args: Vec<str>, connected: bool) needs { Linux, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+pub fn run(args: Vec<str>, connected: bool) needs { Linux, std.sys.Fs, std.sys.Stdio } fails { LeaseFailure, std.sys.IoError, std.Malformed, std.json.Bad } {
     if connected && args.len() == 1 && args[0] == "attach" {
         let state = read_state()?
         assert state.status == -1 && state.pid > 0 && state.logs == "A"
@@ -185,13 +213,15 @@ pub fn run(args: Vec<str>, connected: bool) needs { Linux, std.sys.Fs, std.sys.S
         return
     }
     let active = initial()
+    let high = Map.new<str,u64>()
     let pid: i32 = 0
     for event in events {
-        let result = decide(active, event)
+        let result = decide_next(active, event, high)
         if !result.effect.is_empty() {
             if pid > 0 { retire(active, pid, connected)? }
             active = event.clone()
             pid = launch(active, if interrupt { 1 } else { 0 }, connected)?
+            high.insert(active.uid.clone(), active.attempt)
             interrupt = false
         } else if pid > 0 && result.code == "ok" && event.op == "exit" {
             retire(active, pid, connected)?

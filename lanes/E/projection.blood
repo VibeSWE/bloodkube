@@ -26,15 +26,23 @@ pub fn service(mut p: Projection, s: Service) -> str {
         if std.json.encode(s) == std.json.encode(p.svc) { return "duplicate" }
         return "stale"
     }
-    // Preserve per-member revision fences across deletion. A new Service
-    // with the same name must receive fresh readiness before forwarding.
-    if s.deleted {
+    // Keep revision fences, including updates delivered between delete and
+    // recreation. The initial empty projection still permits endpoint-first replay.
+    if s.deleted || (p.svc.deleted && p.svc.key == s.key) {
         for i in 0..p.members.len() {
             if p.members[i].service == s.key { p.members[i].state = "deleted" }
         }
     }
     p.svc = s.clone()
     "ok"
+}
+
+// Only committed lease transitions revoke readiness. Keep the last
+// revision so replaying an earlier ready event cannot revive the member.
+fn withdraw_uid(mut p: Projection, uid: str) {
+    for i in 0..p.members.len() {
+        if p.members[i].uid == uid { p.members[i].state = "deleted" }
+    }
 }
 
 fn ready(e: Endpoint) -> str {
@@ -120,13 +128,15 @@ test "E2 service recreation needs a fresh ready endpoint" {
     s.revision = 2
     s.deleted = true
     assert service(mut p, s) == "ok"
+    e.revision = 8
+    assert endpoint(mut p, e).code == "ok"
     s.revision = 3
     s.deleted = false
     assert service(mut p, s) == "ok"
     assert targets(p, pool).is_empty()
-    let _ = endpoint(mut p, e)
+    assert endpoint(mut p, e).code == "stale"
     assert targets(p, pool).is_empty()
-    e.revision = 8
+    e.revision = 9
     assert endpoint(mut p, e).code == "ok"
     assert targets(p, pool).len() == 1
 }
