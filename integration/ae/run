@@ -1,16 +1,3 @@
 #!/bin/bash
-set -euo pipefail
-cd "$(dirname "$0")/../.."
-stage=$(mktemp -d)
-trap 'rm -rf "$stage"' EXIT
-export BLOOD_NO_VERDICT_CACHE=1 BLOOD_OFFLINE=1 PYTHONOPTIMIZE=0
-integration/ae/stage.sh "$stage"
-cd "$stage"
-blood check
-blood test
-blood build --offline --opt 1 -o bloodkube
-sha256sum bloodkube
-host=$(readlink /proc/self/ns/net)
-for phase in first restart; do
-    timeout 45 unshare -Urnpf --mount-proc python3 -u replay.py "$host" "$phase"
-done
+set -eu
+exec "$(dirname "$0")/../run" ae

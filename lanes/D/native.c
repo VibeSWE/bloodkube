@@ -13,6 +13,9 @@
 #define CHECK(expr) do { if ((expr) < 0) err(1, "%s", #expr); } while (0)
 #define REQUIRE(expr) do { if (!(expr)) errx(1, "%s", #expr); } while (0)
 
+int bkd_connected(void);
+static const char resolver[] = "nameserver 10.0.0.254\n";
+
 static void save(const char *path, const void *data, size_t len, mode_t mode) {
     int fd = open("pending", O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, mode);
     CHECK(fd);
@@ -44,7 +47,8 @@ void bkd_prepare(const char *uid, size_t len) {
     save("root/probe", elf, LENGTH, 0500);
     free(elf);
     save("root/uid", uid, len, 0400);
-    save("root/resolv.conf", "nameserver 127.0.0.1\n", 21, 0400);
+    CHECK(mkdir("root/etc", 0700));
+    save("root/etc/resolv.conf", resolver, sizeof resolver - 1, 0400);
     CHECK(mkdir("root/data", 0700));
 }
 
@@ -71,7 +75,13 @@ void bkd_collect(void) {
     CHECK(dir);
     discard("root/probe", 0);
     discard("root/uid", 0);
-    discard("root/resolv.conf", 0);
+    discard("root/resolv.conf", 0); // earlier fixture layout
+    int etc = openat(dir, "etc", O_DIRECTORY | O_NOFOLLOW);
+    if (etc >= 0) {
+        if (unlinkat(etc, "resolv.conf", 0) && errno != ENOENT) err(1, "remove resolver");
+        close(etc);
+        discard("root/etc", AT_REMOVEDIR);
+    } else if (errno != ENOENT) err(1, "open root/etc");
     discard("root/data", AT_REMOVEDIR);
     close(dir);
     discard("root", AT_REMOVEDIR);
@@ -122,6 +132,7 @@ static void run_image(int in, int out) {
 }
 
 static int launch(void *unused) {
+    (void)unused;
     close(input[1]);
     close(output[0]);
     receive_byte(input[0]);
@@ -137,8 +148,20 @@ static int launch(void *unused) {
 int bkd_start(void) {
     CHECK(pipe2(input, O_CLOEXEC));
     CHECK(pipe2(output, O_CLOEXEC));
-    probe = clone(launch, stack + sizeof stack,
-                  CLONE_NEWUSER | CLONE_NEWPID | CLONE_NEWNS | SIGCHLD, NULL);
+    int flags = CLONE_NEWUSER | CLONE_NEWPID | CLONE_NEWNS | SIGCHLD;
+    int node = -1;
+    if (bkd_connected()) {
+        // E only manages netns owned by the disposable node user namespace.
+        // The gated child inherits that netns before entering its own userns.
+        node = open("/proc/self/ns/net", O_RDONLY | O_CLOEXEC);
+        CHECK(node);
+        CHECK(unshare(CLONE_NEWNET));
+    } else flags |= CLONE_NEWNET;
+    probe = clone(launch, stack + sizeof stack, flags, NULL);
+    if (node >= 0) {
+        CHECK(setns(node, CLONE_NEWNET));
+        close(node);
+    }
     CHECK(probe);
     close(input[0]);
     close(output[1]);
@@ -150,9 +173,10 @@ int bkd_start(void) {
     mapping("gid_map", value);
     live = syscall(SYS_pidfd_open, probe, 0);
     CHECK(live);
-    send_byte(input[1]);
     return probe;
 }
+
+void bkd_go(void) { send_byte(input[1]); }
 
 unsigned char bkd_record(void) {
     char line[2];
@@ -183,7 +207,11 @@ int bkd_finish(void) {
 void bkd_archive(void) {
     char name[64];
     snprintf(name, sizeof name, "exit-%d", probe);
-    CHECK(link("journal", name));
+    // A new PID namespace can reuse an archived PID. Keep all prior exits.
+    for (unsigned suffix = 1; link("journal", name) != 0; ++suffix) {
+        if (errno != EEXIST || !suffix) err(1, "archive journal");
+        snprintf(name, sizeof name, "exit-%d-%u", probe, suffix);
+    }
     int fd = open(".", O_DIRECTORY);
     CHECK(fd);
     CHECK(fsync(fd));
@@ -213,18 +241,21 @@ static void verify(const char *path, const char *expected, size_t n) {
 
 // Enter namespaces in a single-threaded helper. PID membership takes
 // effect on fork. Execute the image entrypoint again as a readiness probe.
-static void enter(int pid, const char *uid, size_t len, const char *marker, size_t size, int create) {
+static void enter(int pid, const char *uid, size_t len, const char *marker, size_t size, int connected) {
     int user = target(pid, "ns/user"), mnt = target(pid, "ns/mnt");
     int ns = target(pid, "ns/pid"), root = target(pid, "root");
+    int net = target(pid, "ns/net");
+    if (connected) CHECK(setns(net, CLONE_NEWNET));
     CHECK(setns(user, CLONE_NEWUSER));
+    if (!connected) CHECK(setns(net, CLONE_NEWNET));
     CHECK(setns(mnt, CLONE_NEWNS));
     CHECK(setns(ns, CLONE_NEWPID));
     CHECK(fchdir(root));
     CHECK(chroot("."));
     CHECK(chdir("/"));
     verify("/uid", uid, len);
-    verify("/resolv.conf", "nameserver 127.0.0.1\n", 21);
-    if (create) {
+    verify("/etc/resolv.conf", resolver, sizeof resolver - 1);
+    if (!connected && access("/data/marker", F_OK) != 0 && errno == ENOENT) {
         CHECK(chdir("/data"));
         save("marker", marker, size, 0600);
         CHECK(chdir("/"));
@@ -250,7 +281,7 @@ static void enter(int pid, const char *uid, size_t len, const char *marker, size
     _exit(0);
 }
 
-void bkd_adopt(int pid, const char *uid, size_t len, const char *marker, size_t size, int create) {
+void bkd_adopt(int pid, const char *uid, size_t len, const char *marker, size_t size, int create, int connected) {
     char info[512], match[64];
     int fd = open("/proc/self/fdinfo/100", O_RDONLY);
     CHECK(fd);
@@ -263,7 +294,7 @@ void bkd_adopt(int pid, const char *uid, size_t len, const char *marker, size_t 
     CHECK(syscall(SYS_pidfd_send_signal, LIVE, 0, NULL, 0));
     pid_t helper = fork();
     CHECK(helper);
-    if (!helper) enter(pid, uid, len, marker, size, create);
+    if (!helper) enter(pid, uid, len, marker, size, connected);
     REQUIRE(reap(helper) == 0);
     CHECK(syscall(SYS_pidfd_send_signal, LIVE, 0, NULL, 0));
     fprintf(stderr, "worker=%d adopted=%d exec=ABC/37 marker=verified\n", getpid(), pid);
@@ -285,7 +316,9 @@ void bkd_worker(const char *id, size_t len, int interrupt) {
         CHECK(dup2(live, LIVE));
         CHECK(dup2(ready[1], READY));
         CHECK(dup2(input[1], GATE));
-        execl("/proc/self/exe", "worker", interrupt ? "first" : "resume", request, NULL);
+        if (bkd_connected())
+            execl("/proc/self/exe", "bloodkube", "runtime", interrupt ? "first" : "resume", request, NULL);
+        else execl("/proc/self/exe", "worker", interrupt ? "first" : "resume", request, NULL);
         _exit(127);
     }
     close(ready[1]);

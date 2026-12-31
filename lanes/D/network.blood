@@ -1,0 +1,37 @@
+namespace bkd
+
+@derive(std.Json)
+struct Binding { request: S3LeaseV0, pid: i32 }
+
+fn request(line: str) -> S3ResultV0 needs { Linux } fails { std.Malformed, std.json.Bad } {
+    let buf = Vec.filled<u8>(4096, 0)
+    let n = Linux.request(line, mut buf.items.slice_mut(0, 4096))
+    assert n > 0
+    std.json.decode<S3ResultV0>(std.text.from_utf8_slice(buf[0..n.to_u64()])?)?
+}
+
+fn stop_network(connected: bool) needs { Linux } {
+    if connected { Linux.network(0) }
+}
+
+fn configure_service() needs { Linux } fails { std.Malformed, std.json.Bad } {
+    // Recorded one-Service assignment until B and C supply watch updates.
+    let spec = "{\"key\":\"ns/svc\",\"revision\":1,\"deleted\":false,\"headless\":false,\"clusterIP\":\"10.96.0.1\",\"port\":8081,\"targetPort\":8080}"
+    let result = request("service $spec")?
+    assert result.code == "ok"
+}
+
+fn lease(a: S3AttemptV0, pid: i32, op: str, expected: str) needs { Linux } fails { std.Malformed, std.json.Bad } {
+    let q = S3LeaseV0 { op: op.clone(), uid: a.uid.clone(), attempt: a.attempt, sandbox: key(a) }
+    let b = Binding { request: q, pid }
+    let result = request("lease ${std.json.encode(b)}")?
+    assert result.code == expected
+    if op == "add" { assert result.value == "10.0.0.1" }
+}
+
+fn publish(a: S3AttemptV0, state: str) needs { Linux } fails { std.Malformed, std.json.Bad } {
+    let rev = a.revision * 2 + if state == "ready" { 0 } else { 1 }
+    let e = S3EndpointV0 { service: "ns/svc", uid: a.uid.clone(), address: "10.0.0.1", revision: rev, state: state.clone() }
+    let result = request("endpoint ${std.json.encode(e)}")?
+    assert result.code == "ok"
+}

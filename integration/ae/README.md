@@ -1,5 +1,7 @@
 # A and E integration review
 
+[D/E integration](../../integration/de/README.md) extends the common staged binary with the runtime. The current build also needs a static libc development archive for its embedded workload.
+
 The integration branch combines A at `4551214` and E at `807432f` with verified G0 at `2136dee`. The G0 experiments and frozen S3 inputs are unchanged. The [ARM64](evidence/arm64.log) and [AMD64](evidence/amd64.log) runs cover the provider changes in this branch.
 
 ## Reproduce

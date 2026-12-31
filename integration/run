@@ -1,0 +1,27 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+suite=${1:-all}
+case "$suite" in ae|de|all) ;; *) echo "usage: $0 [ae|de|all]" >&2; exit 2 ;; esac
+stage=$(mktemp -d)
+trap 'rm -rf "$stage"' EXIT
+export BLOOD_NO_VERDICT_CACHE=1 BLOOD_OFFLINE=1 PYTHONOPTIMIZE=0
+uname -srm
+blood --version
+integration/stage.sh "$stage"
+cp integration/de/verify.py "$stage/"
+cd "$stage"
+gcc -Wall -Wextra -Werror -fsyntax-only native.c peer.c io.c link.c socket.c
+blood check
+blood test
+blood build --offline --opt 1 -o bloodkube
+sha256sum bloodkube
+host=$(readlink /proc/self/ns/net)
+if [[ $suite != ae ]]; then
+    timeout 70 unshare -Urnpf --mount-proc python3 -u verify.py "$host"
+fi
+if [[ $suite != de ]]; then
+    for phase in first restart; do
+        timeout 45 unshare -Urnpf --mount-proc python3 -u replay.py "$host" "$phase"
+    done
+fi

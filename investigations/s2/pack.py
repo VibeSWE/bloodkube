@@ -6,6 +6,7 @@ from pathlib import Path
 import platform
 import subprocess
 import tarfile
+import argparse
 
 
 def encode(value):
@@ -34,7 +35,10 @@ def blob(kind, data):
 
 
 arch, machine = {"aarch64": ("arm64", 183), "x86_64": ("amd64", 62)}[platform.machine()]
-subprocess.run(["cc", "-nostdlib", "-static", "-no-pie", "-s",
+parser = argparse.ArgumentParser()
+parser.add_argument("--prebuilt", action="store_true", help="pack a supplied native ./probe ELF")
+if not parser.parse_args().prebuilt:
+    subprocess.run(["cc", "-nostdlib", "-static", "-no-pie", "-s",
                 "-Wl,--build-id=none,-z,noexecstack", "probe.S", "-o", "probe"], check=True)
 elf = Path("probe").read_bytes()
 assert elf[:6] == b"\x7fELF\x02\x01" and int.from_bytes(elf[18:20], "little") == machine

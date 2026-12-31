@@ -1,5 +1,7 @@
 # D · Worker and volumes
 
+The [D/E integration review](../../integration/de/README.md) covers the updated driver, controlled interruption and both native targets. The observations below describe the original standalone investigation.
+
 From the repository root, run as an unprivileged Linux user with Blood,
 a C compiler, Python 3, procfs and user namespaces enabled.
 
