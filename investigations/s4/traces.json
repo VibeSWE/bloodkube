@@ -1,0 +1,34 @@
+{
+  "target": "shared feasibility fixture v0",
+  "schema_status": "provisional S4 mapping",
+  "input": [{"id":"A","add":1},{"id":"B","add":1}],
+  "actions": ["commit A", "ack A", "submit B", "execute cut", "power loss", "recover", "retry B iff unanswered"],
+  "draws": ["cut index in [0,3)", "power loss seed in [0,1000)"],
+  "final_wal": "A\nB\n",
+  "cases": [
+    {
+      "seed": 0, "decisions": [1,700], "token": "bt1_2_s4_0_1_700",
+      "cut": "after stable B newline, before delivery",
+      "failure": "reply lost, outcome unknown to client",
+      "retry": "same B already committed, acknowledge without append",
+      "recovered_mask": 3,
+      "observations": ["sync-A","ack-A","sync-B","drop-B","crash","recover-A","recover-B","retry-B","dedup-B","ack-B"]
+    },
+    {
+      "seed": 1, "decisions": [2,519], "token": "bt1_2_s4_1_2_519",
+      "cut": "after stable B byte, before newline",
+      "failure": "crash before commit or reply, incomplete tail",
+      "retry": "trim fragment and append same B once",
+      "recovered_mask": 1,
+      "observations": ["sync-A","ack-A","sync-fragment","crash","recover-A","trim-B","retry-B","sync-B","ack-B"]
+    },
+    {
+      "seed": 3, "decisions": [0,561], "token": "bt1_2_s4_3_0_561",
+      "cut": "after both acknowledgements",
+      "failure": "neither target fault, clean restart control",
+      "retry": "none",
+      "recovered_mask": 3,
+      "observations": ["sync-A","ack-A","sync-B","ack-B","crash","recover-A","recover-B"]
+    }
+  ]
+}
