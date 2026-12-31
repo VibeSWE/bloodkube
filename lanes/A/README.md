@@ -166,12 +166,62 @@ ELF files were produced. Only x86-64 ran.
 * The optional upgrade test checks 1,030 legacy WAL commits and 1,290 total
   commits in a v1 checkpoint plus suffix, including a scoped write and restart.
 
+## VM power cuts
+
+Run from the root with access to /dev/kvm, QEMU x86-64, mkfs.ext4, cpio,
+ldd, Python 3 and a static C toolchain for the guest init. Supply a local
+x86-64 kernel with initramfs, devtmpfs, serial console, virtio PCI/block
+and ext4 built in. The default is the kernel used below.
+
+```sh
+KERNEL=/usr/lib/modules/7.2.11-arch1-1/vmlinuz bash lanes/A/power/run.sh
+```
+
+The runner builds offline in a temporary directory. No host mounts, host
+block devices, network interfaces or external services are used. The test
+build adds serial cut markers to a staged copy of the Linux I/O bridge.
+The initial acknowledged commands, post-ack cuts and all recovery probes
+use the ordinary Blood provider. The C init runs only as guest PID 1.
+
+Each synthetic fixture starts with a private 64 MiB ext4 image. The rotation
+fixture seeds 257 real provider writes with large request IDs to reach the
+normal 16 MiB threshold. In each fresh VM the provider acknowledges create,
+delete and compact before the target write. QEMU receives SIGKILL at a
+serial marker. A test-only NBD server on a private Unix socket retains
+writes through the last completed FLUSH and drops its volatile overlay.
+Each recovery boots another VM from just the retained bytes. The harness
+requires the ext4 recovery flag on the interrupted image, mounts it with
+the guest kernel and checks the WAL header before opening the provider.
+It then checks the snapshot, compaction floor, tombstone, watch sequence,
+duplicate receipts and exactly one revision advance after retry.
+
+Local run on x86-64 Linux 7.2.5-3-omarchy, QEMU 11.1.1 KVM, guest Linux
+7.2.11-arch1-1, Blood 0.0.28 (#8f5d68d6). The compiler warned about a known
+Clang 23.1.3 loop-vectorization issue at -O2/-O3. The runner uses the default
+Blood build profile. All 14 VM cuts and 14 recovery boots passed.
+
+| Synthetic cut | Runs | Target retry observed |
+| --- | ---: | --- |
+| Synced partial frame, append and rotation | 2 | ok |
+| Complete write before fsync, append and rotation | 2 | ok |
+| Forced writeback without a flush, append and rotation | 2 | ok, one volatile write lost in each run |
+| WAL fsync before acknowledgement, append and rotation | 2 | duplicate |
+| Acknowledgement, append and rotation | 2 | duplicate |
+| Checkpoint written, synced, renamed, directory synced | 4 | ok |
+
+The synced partial frame deliberately forces a torn suffix onto stable
+storage. The writeback case uses sync_file_range and requires at least one
+pending device write. For an ordinary unsynced write either complete or
+absent is legal. A rename before directory sync may expose either valid
+image. After directory sync the v2 header is required.
+
 ## Limits
 
-Process kills and constructed disk prefixes do not simulate device power loss,
-storage that lies about flushes, or arbitrary media corruption. An unsynced
+The VM cuts lose guest RAM and simulated device cache contents. Physical
+power removal, devices that lie about flushes, reordered or partially
+persisted cache contents and arbitrary media corruption remain untested. An unsynced
 proposal may disappear on power failure. The local filesystem must honor
-fsync. No arm64 runtime, multi-voter protocol, API/TLS or VM integration was
+fsync. No arm64 runtime, multi-voter protocol, API/TLS or full-node integration was
 tested. This increment provides single-key transactions and current snapshots.
 The active suffix is bounded independently of the checkpoint. Rotation is
 synchronous and holds the image in memory. Budget disk space for both files.
