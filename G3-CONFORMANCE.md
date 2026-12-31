@@ -80,9 +80,9 @@ Run the pinned `e2e.test` for each architecture from outside the guest, over G1'
 
 **Persistence** · Can start immediately
 
-Store opaque documents under the new keys. Convert existing stores on open, or refuse them with a clear error. Raise the 64-event watch window, which every resource in the cluster shares. Keep the 64 KiB entry limit for G3 and return a typed error above it.
+Store opaque documents under the new keys. Refuse existing stores with a clear error. Do not migrate them. Raise the 64-event watch window, which every resource in the cluster shares. Keep the 64 KiB entry limit for G3 and return a typed error above it.
 
-**Pass when** — The A crash matrix and epoch tests pass with documents of varied size. A G1 store either upgrades with identical UIDs and revisions or is refused untouched.
+**Pass when** — The A crash matrix and epoch tests pass with documents of varied size. A G1 store is refused with a clear error and left untouched.
 
 ### B4 · Schema-driven codecs
 
@@ -169,7 +169,7 @@ The informational 462-test run picks the next gate. The likely candidate is ordi
 
 Stay on v1.37.3 until G3 passes. Upstream stable is v1.38.0 with 467 tests, and moving the schema and the suite together would make failures harder to place.
 
-## Decisions to make first
+## Decisions
 
-1. **Existing stores.** Recommended: refuse old stores with a clear error. All known ones are test data, and migration adds crash cases to prove.
-2. **Unrunnable Pods.** Recommended: store them and leave them Pending with a reason, as Kubernetes does. Rejecting them is simpler, but blocks later API-only Pod tests.
+1. **Existing stores are refused, not migrated.** All known ones are test data, and migration adds crash cases to prove.
+2. **Pods the runtime cannot run are stored and stay Pending with a reason,** as Kubernetes does. Rejecting them would block later API-only Pod tests.
