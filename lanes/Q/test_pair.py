@@ -13,7 +13,16 @@ EVIDENCE = Path(__file__).resolve().parents[2] / "integration/q/evidence"
 
 class NativeReports(unittest.TestCase):
     def test_archives(self):
-        check_pair({arch: EVIDENCE / f"{arch}.json" for arch in ("arm64", "amd64")}, logs=True)
+        for folder in (EVIDENCE, EVIDENCE.with_name("reconciliation")):
+            with self.subTest(folder=folder.name):
+                check_pair({arch: folder / f"{arch}.json" for arch in ("arm64", "amd64")}, logs=True)
+
+    def test_wrong_archive_generation(self):
+        for arch in ("arm64", "amd64"):
+            paths = {name: EVIDENCE / f"{name}.json" for name in ("arm64", "amd64")}
+            paths[arch] = EVIDENCE.with_name("reconciliation") / f"{arch}.json"
+            with self.subTest(replaced=arch), self.assertRaisesRegex(ValueError, "different staged sources"):
+                check_pair(paths, logs=True)
 
     def test_mixed_candidates(self):
         with tempfile.TemporaryDirectory() as tmp:

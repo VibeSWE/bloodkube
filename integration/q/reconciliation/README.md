@@ -1,6 +1,13 @@
 # A, C, D and Q follow-up
 
-The original [two-target approval](../README.md) remains at `35ec5e3`. The reconciled candidate passed native ARM64 verification. A matching AMD64 run is outstanding. Keep the new reports in this directory. The old AMD64 binary belongs to the baseline.
+The reconciled candidate passed native verification on Linux ARM64 and AMD64. Both builds used the same staged Blood and C sources, with digest `450f3d64bffccd2c170ee7fe0a34e4aa89b5bc2a32d0f67907a9f7191aa4feca`. Both passed the five integration suites and rejected both negative controls. The [original pair](../README.md) at `35ec5e3` remains reproducible separately. Pairing either new report with the other architecture's original report fails the source check.
+
+| Linux build | Candidate SHA-256 prefix | Native run | Managed Pods | Local suites |
+| --- | --- | --- | --- | --- |
+| ARM64 | `9cf922893af6` | [Report](arm64.json) · [Log](arm64.log) | [Passed](managed-arm64.log) | [A](a-arm64.log) · [Upgrade](upgrade-arm64.log) · [C](c-arm64.log) · [D](d-arm64.log) · [Q](q-tests-arm64.log) |
+| AMD64 | `14ed9d05347a` | [Report](amd64.json) · [Log](amd64.log) | [Passed](managed-amd64.log) | [A](a-amd64.log) · [Upgrade](upgrade-amd64.log) · [C](c-amd64.log) · [D](d-amd64.log) · [Q](q-tests-amd64.log) |
+
+On AMD64, the build of `09f3777` used one Blood job, temporary memory-backed storage and a 4 GiB memory limit. The managed run produced the same binary as the native gate. The [root check](root-check-amd64.log) and [34 uncached root tests](root-test-amd64.log) passed. The standalone storage run checked 570 torn WAL prefixes and recovery across two receipt epochs.
 
 ## Changes and checks
 
@@ -27,7 +34,7 @@ out=integration/q/reconciliation/$arch
 python3 -B lanes/Q/check_log.py "$arch" "$out.json" "$out.log"
 ```
 
-Once both runs are present, check the pair.
+Check the pair with both logs.
 
 ```sh
 python3 -B lanes/Q/pair.py --logs \
