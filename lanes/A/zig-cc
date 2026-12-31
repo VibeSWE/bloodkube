@@ -1,0 +1,8 @@
+#!/bin/bash
+args=()
+for arg in "$@"; do
+    [[ $arg == -Wl,--*state || $arg == -Wl,-z,nopack-relative-relocs ]] && continue
+    [[ $arg == -march=* || $arg == -mcpu=* ]] && continue
+    [[ $arg == -- ]] || args+=("${arg/aarch64-unknown-linux-gnu/aarch64-linux-gnu}")
+done
+exec "${ZIG:-zig}" cc "${args[@]}"
