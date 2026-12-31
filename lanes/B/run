@@ -1,0 +1,16 @@
+#!/bin/bash
+set -eu
+cd "$(dirname "$0")/../.."
+sha256sum -c lanes/B/pins
+stage=$(mktemp -d)
+trap 'rm -rf "$stage"' EXIT
+printf 'Package { name: "machinery" }\n' > "$stage/package.blood"
+python3 lanes/B/generate.py > "$stage/schema.blood"
+for file in lanes/B/*.blood.in; do cp "$file" "$stage/$(basename "$file" .in)"; done
+cp lanes/B/stock.go lanes/B/stock "$stage/"
+cp lanes/B/stock.mod "$stage/go.mod"
+cd "$stage"
+./stock
+blood check
+BLOOD_NO_VERDICT_CACHE=1 blood test
+./oracle verify
