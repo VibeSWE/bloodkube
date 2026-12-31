@@ -61,15 +61,13 @@ test "C3 frozen v0 resource watch and synthetic Deployment replacement" {
         app.volume = ""
         assert watch(mut c,move app)
         drain(mut c)
-        let r = Resource { key: "ns/p", uid: "", revision: 0, phase: "" }
         for i in 0..events.len() {
             let e = events[i]
-            let out = resource(mut r,mut c.cluster,e)
+            let out = resource(mut c,"app",e)
             golden(out,pack.results[i])
-            if e.op == "status" { assert r.phase == "Running" }
+            if e.op == "status" { assert c.cluster.cursors.get(e.key)?.phase == "Running" }
             if out.code == "ok" && e.op == "delete" {
                 c.cluster.nodes[0].ready = false
-                assert lost(mut c,"app",e.uid)
                 recover(mut c)
             }
             drain(mut c)
@@ -166,4 +164,88 @@ test "C2 synthetic release wakes a pending owner in the same batch" {
     assert watch(mut c,deployment("a","d",2,0,true))
     drain(mut c)
     assert c.cluster.bindings.len() == 1 && c.cluster.bindings.get("u2")? == "n"
+}
+
+test "C4 synthetic restart rejects stale assignments and removes orphan bindings" {
+    let c = controller()
+    c.cluster.nodes = [node("a",true,1,"data")]
+    assert watch(mut c,deployment("app","d",1,1,false))
+    drain(mut c)
+    let old = S3ResourceV0 { op: "assign", key: "ns/p", uid: "u1", revision: 1, value: "a" }
+    let delete = S3ResourceV0 { op: "delete", key: "ns/p", uid: "u1", revision: 2, value: "" }
+    assert resource(mut c,"app",old).code == "ok"
+    assert resource(mut c,"app",delete).code == "ok"
+    // Checkpoint after the delete but before the queued replacement.
+    c.cluster.bindings.insert("orphan","a")
+    let next = restore(std.json.encode(Snapshot { rows: c.rows, cluster: c.cluster }))?
+    drain(mut next)
+    assert resource(mut next,"app",old).code == "stale"
+    assert resource(mut next,"app",delete).code == "duplicate"
+    let late = S3ResourceV0 { op: "assign", key: "ns/p", uid: "u1", revision: 8, value: "a" }
+    assert resource(mut next,"app",late).code == "stale"
+    let fresh = S3ResourceV0 { op: "assign", key: "ns/p", uid: "u2", revision: 3, value: "a" }
+    assert resource(mut next,"app",fresh).code == "ok"
+    let again = restore(std.json.encode(Snapshot { rows: next.rows, cluster: next.cluster }))?
+    assert resource(mut again,"app",fresh).code == "duplicate"
+    assert resource(mut again,"app",old).code == "stale"
+    drain(mut again)
+    assert again.cluster.bindings.len() == 1 && again.cluster.bindings.get("u2")? == "a"
+    assert again.cluster.creates == 2 && again.cluster.binds == 2
+}
+
+test "C4 synthetic claim change replaces Pod and withdraws old route" {
+    let c = controller()
+    c.cluster.nodes = [node("a",true,1,"data"),node("b",true,1,"other")]
+    assert watch(mut c,deployment("app","d",1,1,false))
+    drain(mut c)
+    let ready = S3EndpointV0 { service: "app", uid: "u1", address: "10.0.0.1", revision: 1, state: "ready" }
+    assert endpoint(mut c,"app",ready).code == "ok"
+    drain(mut c)
+    let change = deployment("app","d",2,1,false)
+    change.volume = "other"
+    assert watch(mut c,move change)
+    drain(mut c)
+    resync(mut c)
+    drain(mut c)
+    assert !c.cluster.bindings.contains("u1")
+    assert c.cluster.bindings.get("u2")? == "b" && c.cluster.bindings.len() == 1
+    assert c.cluster.pins.get("data")? == "a" && c.cluster.pins.get("other")? == "b"
+    assert c.rows[0].slice.routes.len() == 0 && c.rows[0].slice.writes == 2
+    assert endpoint(mut c,"app",ready).code == "stale"
+    assert c.cluster.creates == 2 && c.cluster.binds == 2
+}
+
+test "C4 synthetic unavailable claim stays pending across recovery" {
+    let c = controller()
+    c.cluster.nodes = [node("a",true,1,"data"),node("b",false,1,"other")]
+    assert watch(mut c,deployment("app","d",1,1,false))
+    drain(mut c)
+    let change = deployment("app","d",2,1,false)
+    change.volume = "other"
+    assert watch(mut c,move change)
+    let next = restore(std.json.encode(Snapshot { rows: c.rows, cluster: c.cluster }))?
+    drain(mut next)
+    resync(mut next)
+    drain(mut next)
+    assert next.cluster.bindings.len() == 0 && next.rows[0].pods[0].claim == "other"
+    assert !next.cluster.pins.contains("other")
+    next.cluster.nodes[1].ready = true
+    resync(mut next)
+    drain(mut next)
+    assert next.cluster.bindings.get("u2")? == "b"
+    assert next.cluster.creates == 2 && next.cluster.binds == 2
+}
+
+test "C4 synthetic claim move wakes pending Pod despite unchanged binding count" {
+    let c = controller()
+    c.cluster.nodes = [node("a",true,1,"data"),node("b",true,1,"other")]
+    assert watch(mut c,deployment("app","d",1,1,false))
+    drain(mut c)
+    assert watch(mut c,deployment("waiting","e",1,1,false))
+    let change = deployment("app","d",2,1,false)
+    change.volume = "other"
+    assert watch(mut c,move change)
+    drain(mut c)
+    assert c.cluster.bindings.get("u2")? == "a" && c.cluster.bindings.get("u3")? == "b"
+    assert c.cluster.bindings.len() == 2
 }

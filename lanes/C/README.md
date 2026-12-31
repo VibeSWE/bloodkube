@@ -1,4 +1,4 @@
-# C1–C3 control loops
+# C1–C4 control loops
 
 Run from the repository root on a local Blood installation.
 
@@ -16,12 +16,12 @@ is required.
 
 ## Evidence
 
-Linux x86_64, Blood 0.0.28 (#b2b54442). Both checks returned `ok: check`.
+Linux x86_64, Blood 0.0.28 (#8f5d68d6). Both checks returned `ok: check`.
 Isolated lane and root test summaries, respectively:
 
 ```text
-ok listed=0 picked=7 executed=7 passed=7 failed=0 skipped=0 refused=0
-ok listed=0 picked=17 executed=17 passed=17 failed=0 skipped=0 refused=0
+ok listed=0 picked=11 executed=11 passed=11 failed=0 skipped=0 refused=0
+ok listed=0 picked=21 executed=21 passed=21 failed=0 skipped=0 refused=0
 ```
 
 - C1 synthetic watch fixtures exercise indexed FIFO coalescing, two owners,
@@ -42,6 +42,17 @@ ok listed=0 picked=17 executed=17 passed=17 failed=0 skipped=0 refused=0
   name reuse with a new UID, and JSON snapshot recovery with a pending
   deletion. The replacement waits for the pinned volume node to return.
 
+- C4 synthetic restart replay checkpoints a deletion before queue drain,
+  injects an orphan binding and restores twice. Historical assignments and a
+  newer delivery for the retired UID cannot recreate a binding. The current
+  assignment replays as duplicate. One Pod and one binding remain.
+- C4 synthetic storage fixtures change the claim while retaining the owner.
+  They check route withdrawal, old claim retention, replacement placement,
+  pending recovery without a feasible node and reuse of released capacity
+  by a waiting Pod within the same drain.
+
+Run just these four cases with `BLOOD_NO_VERDICT_CACHE=1 blood test -k C4`.
+
 ## Integration
 
 Use controller(), populate cluster.nodes, deliver Deployment list/watch rows
@@ -53,12 +64,20 @@ Bindings map Pod UID to node name. Volume strings are cluster-wide claim
 identifiers. Nodes advertise feasible claims and the first binding pins a
 claim across Pod replacement. Claims and Deployment tombstones survive cleanup.
 
-Feed B's v0 Pod stream to resource with a Resource cursor per namespaced key.
-On accepted deletion call lost with the owning Deployment key and deleted UID.
+Feed B's v0 Pod stream to `resource(mut c, deployment_key, event)` after
+scheduling. Assignments confirm an existing binding for the live UID and node.
+The controller owns the cursor for each namespaced Pod key. An accepted
+deletion marks the Pod lost and queues its owner in the same call.
+A claim change replaces the Pod and retains the old claim pin. This can
+interrupt service while the replacement waits for feasible storage.
 Deliver readiness via endpoint and drain before exposing slice.routes to E.
 Finalize by withdrawing routes and removing bindings and Pods before clearing
 the ReplicaSet. Save Snapshot rows and cluster together and call restore then
-drain after restart. Persist resource cursors separately.
+drain after restart. Cluster includes watch cursors. Recovery filters bindings
+against the complete owned Pod inventory before scheduling. Only supply
+bindings managed by this controller. C4 adds cursor and Pod claim fields to
+the internal snapshot. Rebuild from an authoritative list for older snapshots.
+The frozen S3 v0 wire fixtures are unchanged.
 
 ## Boundaries
 
