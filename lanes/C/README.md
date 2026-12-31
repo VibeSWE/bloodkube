@@ -1,0 +1,73 @@
+# C1–C3 control loops
+
+Run from the repository root on a local Blood installation.
+
+```sh
+lanes/C/run
+blood check
+BLOOD_NO_VERDICT_CACHE=1 blood test
+```
+
+The runner stages only the root package manifest, frozen DTOs, S3 inputs and
+goldens, and lane Blood files in a fresh temporary directory. It checks the
+package, disables the test verdict cache and removes the staging directory.
+Root discovery also includes the lane. No Python producer or running service
+is required.
+
+## Evidence
+
+Linux x86_64, Blood 0.0.28 (#b2b54442). Both checks returned `ok: check`.
+Isolated lane and root test summaries, respectively:
+
+```text
+ok listed=0 picked=7 executed=7 passed=7 failed=0 skipped=0 refused=0
+ok listed=0 picked=17 executed=17 passed=17 failed=0 skipped=0 refused=0
+```
+
+- C1 synthetic watch fixtures exercise indexed FIFO coalescing, two owners,
+  stale and duplicate revisions and full resync.
+- C2 synthetic node inventories exercise readiness, capacity, missing local
+  data, stable bindings, scale-down and a late release waking pending work.
+- C3 frozen investigations/s3 inputs/resource.json and golden/resource.json
+  compare all four result fields for six deliveries. A synthetic single-replica
+  Deployment without a claim and a node readiness change drive u1 to u2.
+  The stale delete leaves one binding on n2.
+- C3 frozen inputs/endpoint.json and golden/endpoint.json under the same S3
+  directory compare all four fields for five deliveries. After every event,
+  rebuild the queue and index, drain, resync and drain again. Each pass checks
+  one Pod creation, one bind and one active binding. Exactly one route write
+  occurs through duplicate readiness, then one withdrawal through termination,
+  deletion and stale replay. The final watermark is 3.
+- C3 synthetic fixtures check cascading cleanup with an unrelated owner,
+  name reuse with a new UID, and JSON snapshot recovery with a pending
+  deletion. The replacement waits for the pinned volume node to return.
+
+## Integration
+
+Use controller(), populate cluster.nodes, deliver Deployment list/watch rows
+via watch and call drain. Supply complete initial rows and explicit deletion
+events. resync queues all known keys after inventory changes. The Work row
+embeds one ReplicaSet identity owned by the Deployment UID and one Pod per
+slot. A monotonically increasing cluster counter supplies fixture UIDs.
+Bindings map Pod UID to node name. Volume strings are cluster-wide claim
+identifiers. Nodes advertise feasible claims and the first binding pins a
+claim across Pod replacement. Claims and Deployment tombstones survive cleanup.
+
+Feed B's v0 Pod stream to resource with a Resource cursor per namespaced key.
+On accepted deletion call lost with the owning Deployment key and deleted UID.
+Deliver readiness via endpoint and drain before exposing slice.routes to E.
+Finalize by withdrawing routes and removing bindings and Pods before clearing
+the ReplicaSet. Save Snapshot rows and cluster together and call restore then
+drain after restart. Persist resource cursors separately.
+
+## Boundaries
+
+Real host filesystem reads and Blood JSON codecs exercise the frozen contract.
+Nodes, readiness and API deliveries are fixtures. This single-writer model
+assumes trusted listed state, monotone local revisions and identical equal
+revisions. One explicit Service per Deployment, one local claim, unit Pod
+capacity and one ReplicaSet per owner cover the lane. No selector joins,
+rolling updates, durable API transactions, live watches, worker mounts or
+network programming were tested. Integration must supply authoritative UIDs,
+revision translation, persistence, retries and periodic resync. The code adds
+no runtime process or native dependency. Linux arm64 remains unverified.
