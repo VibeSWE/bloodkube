@@ -1,35 +1,50 @@
 namespace bloodkube
 
 // One watch cursor per Pod key. The binding index is shared with scheduling.
+@derive(std.Json)
 struct Resource {
-    key: str, uid: str, revision: u64, phase: str
+    uid: str, revision: u64, phase: str
 }
 
 fn control_result(code: str, value: str, effect: str) -> S3ResultV0 {
     S3ResultV0 { code: code.clone(), value: value.clone(), effect: effect.clone(), retry: "none" }
 }
 
-fn resource(mut r: Resource, mut cluster: Cluster, e: S3ResourceV0) -> S3ResultV0 {
-    if e.key != r.key || e.revision < r.revision { return control_result("stale",r.uid,"") }
+// Watch assignments confirm scheduler decisions. Never recreate a binding
+// from a delayed observation, even when it arrives with a newer revision.
+fn resource(mut c: Controller, deployment_key: str, e: S3ResourceV0) -> S3ResultV0 {
+    let r = c.cluster.cursors.get(e.key) ?? Resource { uid: "", revision: 0, phase: "" }
+    if e.revision < r.revision { return control_result("stale",r.uid,"") }
     if e.revision == r.revision { return control_result("duplicate",r.uid,"") }
+    let i = c.index.get(deployment_key) ?? c.rows.len()
+    if i == c.rows.len() || !current_pod(c.rows[i],e.uid) { return control_result("stale",r.uid,"") }
     if e.op == "assign" {
-        if r.uid != e.uid {
-            let _ = cluster.bindings.remove(r.uid)
-            r.phase = ""
+        if e.value.is_empty() || (c.cluster.bindings.get(e.uid) ?? "") != e.value {
+            return control_result("stale",r.uid,"")
         }
+        if r.uid != e.uid { r.phase = "" }
         r.uid = e.uid.clone()
-        cluster.bindings.insert(e.uid.clone(), e.value.clone())
     } else if e.uid != r.uid {
         return control_result("stale",r.uid,"")
     } else if e.op == "delete" {
-        let _ = cluster.bindings.remove(e.uid)
+        if !lost(mut c,deployment_key,e.uid) { return control_result("stale",r.uid,"") }
+        let _ = c.cluster.bindings.remove(e.uid)
         r.uid = ""
         r.phase = ""
     } else {
         r.phase = e.value.clone()
     }
     r.revision = e.revision
-    control_result("ok",r.uid,"${e.op} ${e.uid}=${e.value}@${e.revision}")
+    let out = control_result("ok",r.uid,"${e.op} ${e.uid}=${e.value}@${e.revision}")
+    c.cluster.cursors.insert(e.key.clone(),move r)
+    out
+}
+
+fn current_pod(w: Work, uid: str) -> bool {
+    for p in w.pods {
+        if p.uid == uid { return retained(w,p) }
+    }
+    false
 }
 
 // Readiness is observed independently of the resource stream. Rebuild the
@@ -60,7 +75,7 @@ fn observe(mut w: Work, e: S3EndpointV0) -> str {
     if e.revision < high { return "stale" }
     if e.revision == high { return "duplicate" }
     for p in w.pods {
-        if p.uid == e.uid && p.owner == w.rs && !p.removed && p.slot < w.desired.replicas {
+        if p.uid == e.uid && retained(w,p) {
             w.slice.revisions.insert(e.uid.clone(), e.revision)
             if e.state == "ready" && !e.address.is_empty() {
                 w.slice.ready.insert(e.uid.clone(), e.address.clone())
@@ -106,14 +121,25 @@ fn control_recover(mut c: Controller) {
     c.index = Map.new<str,u64>()
     c.pending = Set.new<u64>()
     c.fifo.clear()
-    for i in 0..c.rows.len() { c.index.insert(c.rows[i].desired.key.clone(),i) }
+    // Rebuild from the complete owned inventory before counting capacity.
+    let live = Map.new<str,str>()
+    for i in 0..c.rows.len() {
+        c.index.insert(c.rows[i].desired.key.clone(),i)
+        let w = c.rows[i]
+        for p in w.pods {
+            if retained(w,p) && c.cluster.bindings.contains(p.uid) {
+                live.insert(p.uid.clone(),c.cluster.bindings.get(p.uid) ?? "")
+            }
+        }
+    }
+    c.cluster.bindings = move live
     resync(mut c)
 }
 
 @derive(std.Json)
 struct Snapshot { rows: Vec<Work>, cluster: Cluster }
 
-fn restore(data: str) -> Controller fails { std.json.Bad } {
+fn control_restore(data: str) -> Controller fails { std.json.Bad } {
     let saved = std.json.decode<Snapshot>(data)?
     let c = controller()
     c.rows = saved.rows

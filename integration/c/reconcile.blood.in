@@ -14,7 +14,7 @@ fn planned(app: machinery.Object, rs: machinery.Object, pod: machinery.Object, r
         c.rows[0].rs = rs.uid.clone()
     }
     if pod.uid != "" {
-        c.rows[0].pods.push(Pod { uid: pod.uid.clone(), owner: pod.owner.clone(), slot: 0,
+        c.rows[0].pods.push(Pod { uid: pod.uid.clone(), owner: pod.owner.clone(), slot: 0, claim: "ns/data",
             removed: pod.owner != rs.uid || rs.uid == "" })
         if pod.node != "" {
             c.cluster.bindings.insert(pod.uid.clone(), pod.node.clone())

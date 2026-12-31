@@ -7,7 +7,7 @@ struct Deployment {
 
 @derive(std.Json)
 struct Pod {
-    uid: str, owner: str, slot: u64, removed: bool
+    uid: str, owner: str, slot: u64, removed: bool, claim: str
 }
 
 @derive(std.Json)
@@ -17,6 +17,7 @@ struct Node {
 
 @derive(std.Json)
 struct Cluster {
+    cursors: Map<str,Resource>,
     nodes: Vec<Node>, pins: Map<str,str>, bindings: Map<str,str>, creates: u64, binds: u64
 }
 
@@ -31,7 +32,7 @@ struct Controller {
 }
 
 fn controller() -> Controller {
-    let cluster = Cluster { nodes: [], pins: Map.new<str,str>(), bindings: Map.new<str,str>(), creates: 0, binds: 0 }
+    let cluster = Cluster { cursors: Map.new<str,Resource>(), nodes: [], pins: Map.new<str,str>(), bindings: Map.new<str,str>(), creates: 0, binds: 0 }
     Controller { cluster: move cluster, index: Map.new<str,u64>(), rows: [], pending: Set.new<u64>(), fifo: [] }
 }
 
@@ -82,17 +83,24 @@ fn schedule(mut cluster: Cluster, pod: Pod, claim: str) {
     }
 }
 
-fn reconcile(mut w: Work, mut cluster: Cluster) {
+fn retained(w: Work, p: Pod) -> bool {
+    !p.removed && p.owner == w.rs && p.claim == w.desired.volume
+        && w.owner == w.desired.uid && !w.desired.deleting && p.slot < w.desired.replicas
+}
+
+fn reconcile(mut w: Work, mut cluster: Cluster) -> bool {
+    let released = false
     if w.slice.service != w.desired.service { w.slice = empty_slice(w.desired.service) }
     let keep = Vec.new<Pod>()
     for p in w.pods {
-        if !p.removed && w.owner == w.desired.uid && !w.desired.deleting && p.slot < w.desired.replicas {
+        if retained(w,p) {
             keep.push(p.clone())
         } else {
             withdraw(mut w.slice,p.uid)
             let _ = w.slice.ready.remove(p.uid)
             let _ = w.slice.revisions.remove(p.uid)
             let _ = cluster.bindings.remove(p.uid)
+            released = true
         }
     }
     w.pods = move keep
@@ -105,21 +113,22 @@ fn reconcile(mut w: Work, mut cluster: Cluster) {
         w.owner = w.desired.uid.clone()
         w.rs = "${w.owner}/rs"
     }
-    if w.finalized { return }
+    if w.finalized { return released }
     for slot in 0..w.desired.replicas {
         let found = false
         for p in w.pods { if p.slot == slot { found = true } }
         if !found {
             cluster.creates += 1
-            w.pods.push(Pod { uid: "u${cluster.creates}", owner: w.rs.clone(), slot: slot, removed: false })
+            w.pods.push(Pod { uid: "u${cluster.creates}", owner: w.rs.clone(), slot: slot, removed: false, claim: w.desired.volume.clone() })
         }
     }
     place(mut w,mut cluster)
+    released
 }
 
 fn place(mut w: Work, mut cluster: Cluster) {
     for p in w.pods {
-        schedule(mut cluster, p, w.desired.volume)
+        schedule(mut cluster, p, p.claim)
         project(mut w.slice,cluster,p.uid)
     }
 }
@@ -128,12 +137,7 @@ fn drain(mut c: Controller) {
     let released = false
     for i in c.fifo {
         let _ = c.pending.remove(i)
-        let before = c.cluster.bindings.len()
-        let scheduled = c.cluster.binds
-        reconcile(mut c.rows[i], mut c.cluster)
-        // A replacement can move to another node in the same pass. The
-        // global binding count alone cannot tell whether a slot opened.
-        if c.cluster.bindings.len() < before + (c.cluster.binds - scheduled) { released = true }
+        if reconcile(mut c.rows[i], mut c.cluster) { released = true }
     }
     c.fifo.clear()
     // Capacity released late in a batch can unblock an earlier pending Pod.
