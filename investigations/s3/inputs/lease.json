@@ -1,0 +1,6 @@
+[
+  {"op":"add","uid":"u1","attempt":1,"sandbox":"s1"},
+  {"op":"add","uid":"u1","attempt":1,"sandbox":"s1"},
+  {"op":"add","uid":"u1","attempt":2,"sandbox":"s2"},
+  {"op":"delete","uid":"u1","attempt":1,"sandbox":"s1"}
+]

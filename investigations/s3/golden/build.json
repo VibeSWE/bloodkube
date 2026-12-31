@@ -1,0 +1,23 @@
+{
+  "results": [
+    {
+      "code": "ok",
+      "effect": "install combined linux/arm64 red",
+      "retry": "none",
+      "value": "red"
+    },
+    {
+      "code": "duplicate",
+      "effect": "",
+      "retry": "none",
+      "value": "red"
+    },
+    {
+      "code": "clusterMismatch",
+      "effect": "",
+      "retry": "none",
+      "value": "red"
+    }
+  ],
+  "version": 0
+}

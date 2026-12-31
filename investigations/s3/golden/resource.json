@@ -1,0 +1,41 @@
+{
+  "results": [
+    {
+      "code": "ok",
+      "effect": "assign u1=n1@1",
+      "retry": "none",
+      "value": "u1"
+    },
+    {
+      "code": "ok",
+      "effect": "status u1=Running@2",
+      "retry": "none",
+      "value": "u1"
+    },
+    {
+      "code": "duplicate",
+      "effect": "",
+      "retry": "none",
+      "value": "u1"
+    },
+    {
+      "code": "ok",
+      "effect": "delete u1=@3",
+      "retry": "none",
+      "value": ""
+    },
+    {
+      "code": "ok",
+      "effect": "assign u2=n2@4",
+      "retry": "none",
+      "value": "u2"
+    },
+    {
+      "code": "stale",
+      "effect": "",
+      "retry": "none",
+      "value": "u2"
+    }
+  ],
+  "version": 0
+}

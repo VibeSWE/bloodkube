@@ -1,0 +1,47 @@
+{
+  "results": [
+    {
+      "code": "ok",
+      "effect": "put ns/p=one@1",
+      "retry": "none",
+      "value": "1"
+    },
+    {
+      "code": "duplicate",
+      "effect": "",
+      "retry": "none",
+      "value": "1"
+    },
+    {
+      "code": "conflict",
+      "effect": "",
+      "retry": "reread",
+      "value": "1"
+    },
+    {
+      "code": "ok",
+      "effect": "",
+      "retry": "none",
+      "value": "ns/p=one@1"
+    },
+    {
+      "code": "ok",
+      "effect": "put ns/p=two@2",
+      "retry": "none",
+      "value": "2"
+    },
+    {
+      "code": "ok",
+      "effect": "floor 2",
+      "retry": "none",
+      "value": ""
+    },
+    {
+      "code": "expired",
+      "effect": "",
+      "retry": "relist",
+      "value": "2"
+    }
+  ],
+  "version": 0
+}

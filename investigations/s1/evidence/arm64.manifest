@@ -1,0 +1,31 @@
+linux/arm64 | native ISA, OrbStack Linux VM, Debian container; Ubuntu trace evidence/arm64.strace
+build: macOS 26.6.2 arm64, Homebrew clang and ld.lld 23.1.7
+compiler SHA256 b08e3888f5d24aa9f7974c3585361fc6866b51a3793bbb1fc89dbab342969eef
+sysroot and harness image sha256:65630931ba8c125ada0ab8cdfc8ee3f62f9636b139b2445c09e0c8f3840a8731
+libc6-dev:arm64	2.41-12+deb13u4
+libssl-dev:arm64	3.5.7-1~deb13u3
+libzstd-dev:arm64	1.5.7+dfsg-1
+zlib1g-dev:arm64	1:1.3.dfsg+really1.3.1-1+b1
+./sysroot.sh arm64 .blood/clean/arm64
+./build.sh arm64 .blood/clean/arm64
+BLOOD_CC=<clang wrapper --sysroot=arm64> BLOOD_CPU=generic BLOOD_OFFLINE=1 blood build sone.main --offline --target aarch64-unknown-linux-gnu -o .blood/work/arm64-host
+Blood defaults for optimization, LTO and symbols. SHA256 for ELF and staged static archives below.
+blood 0.0.28 (#43475fb3, store vintage #b6a0044a)
+ok: built sone.main -> .blood/work/arm64-host
+.blood/work/arm64-host: ELF 64-bit LSB pie executable, ARM aarch64, version 1 (SYSV), dynamically linked, interpreter /lib/ld-linux-aarch64.so.1, for GNU/Linux 3.7.0, stripped
+dd6219cd64110f0b77872bd707f94a614115f02c9bc0da74368453205b4097c9  .blood/work/arm64-host
+8bfa94e6cbb1baabc0b577ebac371ee677a3041bc1efb290f2369256d0826274  vendor/lib/libs1crypto.a
+89fa7d03d3aa465310a36bfa8924807f111a8ac6402f4a371f9b8d5ba9a4c521  vendor/lib/libs1ssl.a
+1467a9ff69fd2b8f3179138f846a0f0168fa958edcbbd4b917844e08f5b6dea9  vendor/lib/libs1z.a
+ef2be4d19f1d1731ba20332750477abd9843d69f60da8f04f9016bdcc38ec49c  vendor/lib/libs1zstd.a
+llvm-readelf -dV .blood/work/arm64-host (NEEDED and version requirements)
+  0x0000000000000001 (NEEDED)       Shared library: [libc.so.6]
+  0x0000000000000001 (NEEDED)       Shared library: [ld-linux-aarch64.so.1]
+  0x0020:   Name: GLIBC_2.17  Flags: none  Version: 2
+  0x0030:   Name: GLIBC_2.25  Flags: none  Version: 6
+  0x0040:   Name: GLIBC_2.32  Flags: none  Version: 5
+  0x0050:   Name: GLIBC_2.33  Flags: none  Version: 4
+  0x0060:   Name: GLIBC_2.34  Flags: none  Version: 3
+  0x0070:   Name: GLIBC_2.38  Flags: none  Version: 8
+  0x0080:   Name: GLIBC_2.17  Flags: none  Version: 7
+./exercise.sh arm64 > evidence/arm64.log

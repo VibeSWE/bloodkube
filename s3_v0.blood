@@ -1,0 +1,46 @@
+namespace bloodkube
+
+// Internal fixture DTOs. Revision numbers are local to a stream.
+@derive(std.Json)
+pub struct S3BuildV0 { cluster: str, role: str, target: str, compiler: str }
+@derive(std.Json)
+pub struct S3StoreV0 { op: str, request: str, key: str, revision: u64, value: str }
+@derive(std.Json)
+pub struct S3ResourceV0 { op: str, key: str, uid: str, revision: u64, value: str }
+@derive(std.Json)
+pub struct S3AuthV0 { principal: str, verb: str, key: str, uid: str, assigned: str }
+@derive(std.Json)
+pub struct S3AttemptV0 { op: str, uid: str, attempt: u64, node: str, revision: u64 }
+@derive(std.Json)
+pub struct S3LeaseV0 { op: str, uid: str, attempt: u64, sandbox: str }
+@derive(std.Json)
+pub struct S3EndpointV0 { service: str, uid: str, address: str, revision: u64, state: str }
+@derive(Copy, std.Json)
+pub struct S3TraceV0 { seed: u64, cut: u64, power: u64 }
+@derive(std.Json)
+pub struct S3ReplayV0 {
+    token: str, recovered_mask: u64, observations: Vec<str>,
+    final_wal: str, total: u64, retry: str
+}
+
+@derive(std.Json)
+pub struct S3ResultV0 { code: str, value: str, effect: str, retry: str }
+@derive(std.Json)
+pub struct S3PackV0 { version: u32, results: Vec<S3ResultV0> }
+@derive(std.Json)
+pub struct S3ImageV0 { target: str, digest: str, manifest: str, config: str }
+@derive(std.Json)
+pub struct S3TracePackV0 { version: u32, workload: Vec<S3ImageV0>, results: Vec<S3ReplayV0> }
+
+pub fn s3_valid_result(r: S3ResultV0) -> bool {
+    if r.code == "ok" { return r.retry == "none" }
+    if !r.effect.is_empty() { return false }
+    if r.code == "conflict" { return r.retry == "reread" }
+    if r.code == "expired" { return r.retry == "relist" }
+    (r.code == "duplicate" || r.code == "stale" || r.code == "clusterMismatch"
+        || r.code == "allow" || r.code == "denied") && r.retry == "none"
+}
+
+pub fn s3_allowed(a: S3AuthV0) -> bool {
+    a.verb == "get" && !a.assigned.is_empty() && a.principal == "system:node:${a.assigned}"
+}

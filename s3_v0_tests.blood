@@ -1,0 +1,221 @@
+namespace bloodkube
+
+fn s3_read(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    std.sys.Fs.read_text("investigations/s3/$path.json")?
+}
+
+fn s3_results(lane: str, count: u64) -> Vec<S3ResultV0> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    let pack = std.json.decode<S3PackV0>(s3_read("golden/$lane")?)?
+    assert pack.version == FIXTURE_VERSION
+    assert pack.results.len() == count
+    for r in pack.results { assert s3_valid_result(r) }
+    pack.results
+}
+
+fn s3_expect(r: S3ResultV0, code: str, value: str, effect: str) {
+    assert r.code == code
+    assert r.value == value
+    assert r.effect == effect
+}
+
+test "s3 build" {
+    provide { std.sys.Host } {
+        let x = std.json.decode<Vec<S3BuildV0>>(s3_read("inputs/build")?)?
+        let y = s3_results("build", x.len())?
+        assert x.len() == 3
+        for i in 0..x.len() {
+            let b = x[i]
+            assert b.compiler == "0.0.28" && b.role == "combined"
+            assert b.target == "linux/arm64"
+            if i == 0 {
+                s3_expect(y[i], "ok", b.cluster, "install ${b.role} ${b.target} ${b.cluster}")
+            } else {
+                let code = if b.cluster == x[0].cluster { "duplicate" } else { "clusterMismatch" }
+                s3_expect(y[i], code, x[0].cluster, "")
+            }
+        }
+    }
+}
+
+test "s3 store" {
+    provide { std.sys.Host } {
+        let x = std.json.decode<Vec<S3StoreV0>>(s3_read("inputs/store")?)?
+        let y = s3_results("store", x.len())?
+        assert x.len() == 7
+        let rev: u64 = 0
+        let floor: u64 = 0
+        let snapshot = ""
+        let last = ""
+        for i in 0..x.len() {
+            let q = x[i]
+            assert q.key == "ns/p"
+            if q.op == "put" {
+                if q.request == last {
+                    s3_expect(y[i], "duplicate", "$rev", "")
+                } else if q.revision != rev {
+                    s3_expect(y[i], "conflict", "$rev", "")
+                } else {
+                    rev = rev + 1
+                    last = q.request.clone()
+                    snapshot = "${q.key}=${q.value}@$rev"
+                    s3_expect(y[i], "ok", "$rev", "put $snapshot")
+                }
+            } else if q.op == "list" {
+                s3_expect(y[i], "ok", snapshot, "")
+            } else if q.op == "compact" {
+                assert q.revision <= rev
+                floor = q.revision
+                s3_expect(y[i], "ok", "", "floor $floor")
+            } else {
+                assert q.op == "watch" && q.revision < floor
+                s3_expect(y[i], "expired", "$floor", "")
+            }
+        }
+    }
+}
+
+test "s3 resource" {
+    provide { std.sys.Host } {
+        let x = std.json.decode<Vec<S3ResourceV0>>(s3_read("inputs/resource")?)?
+        let y = s3_results("resource", x.len())?
+        assert x.len() == 6
+        let uid = ""
+        let rev: u64 = 0
+        for i in 0..x.len() {
+            let e = x[i]
+            assert e.key == "ns/p"
+            if e.revision == rev {
+                s3_expect(y[i], "duplicate", uid, "")
+            } else if e.revision < rev || (e.op != "assign" && e.uid != uid) {
+                s3_expect(y[i], "stale", uid, "")
+            } else {
+                rev = e.revision
+                uid = if e.op == "delete" { "" } else { e.uid.clone() }
+                s3_expect(y[i], "ok", uid, "${e.op} ${e.uid}=${e.value}@$rev")
+            }
+        }
+        assert uid == "u2"
+    }
+}
+
+test "s3 auth" {
+    provide { std.sys.Host } {
+        let x = std.json.decode<Vec<S3AuthV0>>(s3_read("inputs/auth")?)?
+        let y = s3_results("auth", x.len())?
+        assert x.len() == 3
+        for i in 0..x.len() {
+            let code = if s3_allowed(x[i]) { "allow" } else { "denied" }
+            s3_expect(y[i], code, x[i].uid, "")
+        }
+    }
+}
+
+test "s3 attempt" {
+    provide { std.sys.Host } {
+        let x = std.json.decode<Vec<S3AttemptV0>>(s3_read("inputs/attempt")?)?
+        let y = s3_results("attempt", x.len())?
+        assert x.len() == 4
+        let active = ""
+        for i in 0..x.len() {
+            let a = x[i]
+            let id = "${a.uid}/${a.attempt}"
+            assert a.node == "n1" && a.uid == "u1"
+            if a.op == "exit" {
+                assert id != active && a.revision > x[i-1].revision
+                s3_expect(y[i], "stale", active, "")
+            } else if id == active {
+                s3_expect(y[i], "duplicate", active, "")
+            } else {
+                assert a.op == "assign"
+                active = id
+                s3_expect(y[i], "ok", active, "start $active")
+            }
+        }
+        assert active == "u1/2"
+    }
+}
+
+test "s3 lease" {
+    provide { std.sys.Host } {
+        let x = std.json.decode<Vec<S3LeaseV0>>(s3_read("inputs/lease")?)?
+        let y = s3_results("lease", x.len())?
+        assert x.len() == 4
+        let sandbox = ""
+        let ip = ""
+        for i in 0..x.len() {
+            let q = x[i]
+            assert q.uid == "u1"
+            if q.op == "delete" {
+                assert q.sandbox != sandbox
+                s3_expect(y[i], "stale", ip, "")
+            } else if q.sandbox == sandbox {
+                s3_expect(y[i], "duplicate", ip, "")
+            } else {
+                assert q.op == "add"
+                sandbox = q.sandbox.clone()
+                ip = "10.0.0.${q.attempt}"
+                s3_expect(y[i], "ok", ip, "bind $sandbox=$ip")
+            }
+        }
+        assert ip == "10.0.0.2"
+    }
+}
+
+test "s3 endpoint" {
+    provide { std.sys.Host } {
+        let x = std.json.decode<Vec<S3EndpointV0>>(s3_read("inputs/endpoint")?)?
+        let y = s3_results("endpoint", x.len())?
+        assert x.len() == 5
+        let high: u64 = 0
+        let route = ""
+        for i in 0..x.len() {
+            let e = x[i]
+            assert e.service == "ns/svc" && e.uid == "u1"
+            if e.revision > high {
+                high = e.revision
+                route = if e.state == "ready" { e.address.clone() } else { "" }
+                s3_expect(y[i], "ok", route, "${e.state} ${e.uid}@$high")
+            } else {
+                let code = if e.revision == high { "duplicate" } else { "stale" }
+                s3_expect(y[i], code, route, "")
+            }
+        }
+        assert route.is_empty() && high == 3
+    }
+}
+
+test "s3 trace" {
+    provide { std.sys.Host } {
+        let x = std.json.decode<Vec<S3TraceV0>>(s3_read("inputs/trace")?)?
+        let pack = std.json.decode<S3TracePackV0>(s3_read("golden/trace")?)?
+        assert pack.workload.len() == 2
+        assert pack.workload[0].target == "linux/amd64"
+        assert pack.workload[1].target == "linux/arm64"
+        for image in pack.workload {
+            assert image.digest.starts_with("sha256:") && image.digest.len() == 71
+        }
+        assert pack.version == FIXTURE_VERSION && pack.results.len() == 3 && x.len() == 3
+        for i in 0..x.len() {
+            let q = x[i]
+            let r = pack.results[i]
+            assert r.token == "bt1_2_s4_${q.seed}_${q.cut}_${q.power}"
+            assert r.total == 2 && r.final_wal == "A\nB\n"
+            let events = std.text.join(r.observations, " ")
+            if q.cut == 1 {
+                assert r.recovered_mask == 3 && r.retry == "dedup"
+                assert events == "sync-A ack-A sync-B drop-B crash recover-A recover-B retry-B dedup-B ack-B"
+            } else if q.cut == 2 {
+                assert r.recovered_mask == 1 && r.retry == "append"
+                assert events == "sync-A ack-A sync-fragment crash recover-A trim-B retry-B sync-B ack-B"
+            } else {
+                assert q.cut == 0 && r.recovered_mask == 3 && r.retry == "none"
+                assert events == "sync-A ack-A sync-B ack-B crash recover-A recover-B"
+            }
+        }
+    }
+}
+
+test "s3 reject incompatible effects and retries" {
+    assert !s3_valid_result(S3ResultV0 { code: "stale", value: "", effect: "delete s2", retry: "none" })
+    assert !s3_valid_result(S3ResultV0 { code: "expired", value: "2", effect: "", retry: "none" })
+}
