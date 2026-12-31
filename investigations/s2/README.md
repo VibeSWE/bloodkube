@@ -1,8 +1,8 @@
 # S2 Linux OCI lifetime fixture v0
 
-**Full acceptance blocked.** Native Linux arm64 demonstrated worker interruption
-and recovery in user, mount and PID namespaces. This host supplied no delegated
-test cgroup. The budget path compiled only. Linux amd64 remains untested.
+**Linux arm64 passed in a diskless KVM guest.** The native host run
+covered the same interruption and recovery without a delegated leaf.
+Linux amd64 and the combined S1 binary remain untested.
 No simulator, service manager, external runtime, Blean or DST participated.
 
 ## Reproduce from the repository root
@@ -75,7 +75,51 @@ direct child is still live at A and B. The probe has no fork path. No
 signal targets a recovered numeric PID. The pure Blood regression covers
 exact attempt matching, including prefix and delimiter confusion.
 
-### Budget blocker and dedicated VM follow-up
+### Linux arm64 VM result
+
+Run with absolute paths to local inputs on an arm64 KVM host with cpio,
+a compatible glibc and a kernel with built-in initramfs and PL011 support.
+
+```sh
+QEMU=/path/to/qemu-system-aarch64 QEMU_LIB=/path/to/qemu/libs \
+BUSYBOX=/path/to/static/busybox KERNEL=/boot/vmlinuz-linux-aurora \
+investigations/s2/vm.sh
+```
+
+QEMU_LIB is optional for a system QEMU. Tested with QEMU 11.1.3,
+BusyBox 1.36.1-4 and kernel 7.3.0-11-1-ARCH. This runner builds the
+same Blood entry point and embeds the same arm64 manifest listed above.
+Guest init prepares a private v2 subtree, sets the probe leaf limit,
+delegates migration and drops to UID/GID 1000 before executing /s2.
+No host mounts, disks or network devices are attached. BusyBox handles
+guest boot and teardown only. The first two boot attempts exposed missing
+BusyBox applet links and the guest loader's /usr/lib search path. Both
+were corrected in the initramfs recipe.
+
+Observed serial trace, abbreviated:
+
+```text
+uid=1000(tester) gid=1000(tester) groups=1000(tester)
+0::/test/anchor
+budget verified: pid=76 pids.current=1 pids.max=1
+anchor=73 probe=76
+probe=76 stdout=A
+worker=77 reaped SIGKILL
+probe=76 stdout=B
+worker=78 request=pod/1 reply=stale
+worker=79 request=pod/2 reply=pod/2|76|AB|running
+probe=76 stdout=C
+reaped probe=76 status=37
+worker=80 request=pod/2 reply=pod/2|76|ABC|37
+S2_VM_PASS
+```
+
+The runner requires the guest success marker after checking root removal,
+empty membership, pids.current = 0 and successful removal of both leaves
+and their parent. The test verifies placement and the configured limit.
+It does not attempt an over-limit fork.
+
+### Direct host budget blocker and follow-up
 
 Read-only reproducer on this host:
 
@@ -98,8 +142,7 @@ moved by writing its PID to cgroup.procs. Require the single matching PID,
 pids.current = 1, the same interruption assertions and an empty cgroup.procs
 after wait. The fixture leaves the pre-existing leaf with its owner.
 
-- Linux arm64: repeat with that delegation, compare digests under the same
-  toolchain and retain the budgeted trace. Recheck the S1 combined binary.
+- Linux arm64: repeat the budgeted VM run with the S1 combined binary.
 - Linux amd64: build natively with the x86_64 syscall branch, check ELF
   machine 62, record both new digests and linkage, then run both modes
   and repeat in the combined binary. No cross-build result is claimed.
