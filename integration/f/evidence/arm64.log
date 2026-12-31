@@ -1,0 +1,157 @@
+Linux 7.3.0-11-1-ARCH aarch64
+blood 0.0.28 (#cfa97bf2, store vintage #b6a0044a)
+libssl.a: OK
+libcrypto.a: OK
+/usr/bin/ld: /tmp/cch0JFzU.o: in function `main':
+probe.c:(.text+0xa8): warning: Using 'getaddrinfo' in statically linked applications requires at runtime the shared libraries from the glibc version used for linking
+linux/arm64 sha256:cfe6c729e0fb06752b4a4f4af3cc53bbd739328c427587f615d30208e013f7e5 layout 6264bae923be7f0a03dc6996c2a7837551dd83368408cd4a3326a00a2342664b
+ok: check
+ok listed=0 picked=14 executed=14 passed=14 failed=0 skipped=0 refused=0
+ok: built bloodkube.main -> bloodkube
+3c9a737d0e50e862d4506239353c8683cb69ead979226a27211fb914a890944c  bloodkube
+ 0x0000000000000001 (NEEDED)             Shared library: [libc.so.6]
+ 0x0000000000000001 (NEEDED)             Shared library: [ld-linux-aarch64.so.1]
+F1 build v0 3/3, read-only plan, recovery and corruption passed
+F2 auth v0 3/3, server isolation, mTLS rejection and substitution passed
+F3 local GET, status, doctor, preflight, targeted restart and crash recovery passed
+Worker-only role and crash budget passed
+ready server 16 54829
+PASS server role and clean shutdown
+network service {"key":"ns/svc","revision":1,"deleted":false,"headless":false,"clusterIP":"10.96.0.1","port":8081,"targetPort":8080} -> {"code":"ok","value":"","effect":"","retry":"none"}
+network lease {"request":{"op":"add","uid":"u1","attempt":1,"sandbox":"u1/1"},"pid":35} -> {"code":"ok","value":"10.0.0.1","effect":"bind u1/1=10.0.0.1","retry":"none"}
+pid1 marker created
+pid=35 stdout=A
+network endpoint {"service":"ns/svc","uid":"u1","address":"10.0.0.1","revision":2,"state":"ready"} -> {"code":"ok","value":"10.0.0.1","effect":"ready u1@2","retry":"none"}
+sandbox DNS svc.ns.svc.cluster.local -> 10.96.0.1:8081 TCP uid=u1
+worker=37 adopted=35 exec=ABC/37 marker=verified
+ready worker 37 0
+sandbox DNS svc.ns.svc.cluster.local -> 10.96.0.1:8081 TCP uid=u1
+worker=45 adopted=35 exec=ABC/37 marker=verified
+ready worker 45 0
+sandbox DNS svc.ns.svc.cluster.local -> 10.96.0.1:8081 TCP uid=u1
+worker=49 adopted=35 exec=ABC/37 marker=verified
+ready worker 49 0
+PASS stable sandbox PID, netns, interface and volume inode 35 net:[4026533428] 2 7286104
+pid=35 stdout=B
+network endpoint {"service":"ns/svc","uid":"u1","address":"10.0.0.1","revision":3,"state":"deleted"} -> {"code":"ok","value":"","effect":"deleted u1@3","retry":"none"}
+network lease {"request":{"op":"delete","uid":"u1","attempt":1,"sandbox":"u1/1"},"pid":35} -> {"code":"ok","value":"","effect":"release u1/1=10.0.0.1","retry":"none"}
+pid=35 stdout=C
+pid=35 exit=37
+PASS worker role and clean shutdown
+ready server 68 53981
+network service {"key":"ns/svc","revision":1,"deleted":false,"headless":false,"clusterIP":"10.96.0.1","port":8081,"targetPort":8080} -> {"code":"ok","value":"","effect":"","retry":"none"}
+network lease {"request":{"op":"add","uid":"u1","attempt":1,"sandbox":"u1/1"},"pid":71} -> {"code":"ok","value":"10.0.0.1","effect":"bind u1/1=10.0.0.1","retry":"none"}
+pid1 marker created
+pid=71 stdout=A
+network endpoint {"service":"ns/svc","uid":"u1","address":"10.0.0.1","revision":2,"state":"ready"} -> {"code":"ok","value":"10.0.0.1","effect":"ready u1@2","retry":"none"}
+sandbox DNS svc.ns.svc.cluster.local -> 10.96.0.1:8081 TCP uid=u1
+worker=73 adopted=71 exec=ABC/37 marker=verified
+ready worker 73 0
+PASS live beyond the old 10/15/30 second fixture deadlines
+sandbox DNS svc.ns.svc.cluster.local -> 10.96.0.1:8081 TCP uid=u1
+worker=82 adopted=71 exec=ABC/37 marker=verified
+ready worker 82 0
+sandbox DNS svc.ns.svc.cluster.local -> 10.96.0.1:8081 TCP uid=u1
+worker=86 adopted=71 exec=ABC/37 marker=verified
+ready worker 86 0
+ready server 91 43249
+PASS stable sandbox PID, netns, interface and volume inode 71 net:[4026533428] 3 7286134
+pid=71 stdout=B
+network endpoint {"service":"ns/svc","uid":"u1","address":"10.0.0.1","revision":3,"state":"deleted"} -> {"code":"ok","value":"","effect":"deleted u1@3","retry":"none"}
+network lease {"request":{"op":"delete","uid":"u1","attempt":1,"sandbox":"u1/1"},"pid":71} -> {"code":"ok","value":"","effect":"release u1/1=10.0.0.1","retry":"none"}
+pid=71 stdout=C
+pid=71 exit=37
+PASS combined role and clean shutdown
+PASS normal startup: one recorded assignment, one sandbox, no injected kill
+network service {"key":"ns/svc","revision":1,"deleted":false,"headless":false,"clusterIP":"10.96.0.1","port":8081,"targetPort":8080} -> {"code":"ok","value":"","effect":"","retry":"none"}
+network lease {"request":{"op":"add","uid":"u1","attempt":1,"sandbox":"u1/1"},"pid":21} -> {"code":"ok","value":"10.0.0.1","effect":"bind u1/1=10.0.0.1","retry":"none"}
+pid1 marker created
+pid=21 stdout=A
+network endpoint {"service":"ns/svc","uid":"u1","address":"10.0.0.1","revision":2,"state":"ready"} -> {"code":"ok","value":"10.0.0.1","effect":"ready u1@2","retry":"none"}
+sandbox DNS svc.ns.svc.cluster.local -> 10.96.0.1:8081 TCP uid=u1
+worker=23 adopted=21 exec=ABC/37 marker=verified
+worker=23 reaped SIGKILL
+network lease {"request":{"op":"add","uid":"u1","attempt":1,"sandbox":"u1/1"},"pid":21} -> {"code":"duplicate","value":"10.0.0.1","effect":"","retry":"none"}
+sandbox DNS svc.ns.svc.cluster.local -> 10.96.0.1:8081 TCP uid=u1
+worker=27 adopted=21 exec=ABC/37 marker=verified
+pid=21 stdout=B
+network endpoint {"service":"ns/svc","uid":"u1","address":"10.0.0.1","revision":3,"state":"deleted"} -> {"code":"ok","value":"","effect":"deleted u1@3","retry":"none"}
+network lease {"request":{"op":"delete","uid":"u1","attempt":1,"sandbox":"u1/1"},"pid":21} -> {"code":"ok","value":"","effect":"release u1/1=10.0.0.1","retry":"none"}
+pid=21 stdout=C
+pid=21 exit=37
+network lease {"request":{"op":"add","uid":"u1","attempt":2,"sandbox":"u1/2"},"pid":31} -> {"code":"ok","value":"10.0.0.1","effect":"bind u1/2=10.0.0.1","retry":"none"}
+pid1 marker retained
+pid=31 stdout=A
+network endpoint {"service":"ns/svc","uid":"u1","address":"10.0.0.1","revision":4,"state":"ready"} -> {"code":"ok","value":"10.0.0.1","effect":"ready u1@4","retry":"none"}
+sandbox DNS svc.ns.svc.cluster.local -> 10.96.0.1:8081 TCP uid=u1
+worker=33 adopted=31 exec=ABC/37 marker=verified
+pid=31 stdout=B
+network endpoint {"service":"ns/svc","uid":"u1","address":"10.0.0.1","revision":5,"state":"deleted"} -> {"code":"ok","value":"","effect":"deleted u1@5","retry":"none"}
+network lease {"request":{"op":"delete","uid":"u1","attempt":2,"sandbox":"u1/2"},"pid":31} -> {"code":"ok","value":"","effect":"release u1/2=10.0.0.1","retry":"none"}
+pid=31 stdout=C
+pid=31 exit=37
+network lease {"request":{"op":"add","uid":"u2","attempt":1,"sandbox":"u2/1"},"pid":37} -> {"code":"ok","value":"10.0.0.1","effect":"bind u2/1=10.0.0.1","retry":"none"}
+pid1 marker retained
+pid=37 stdout=A
+network endpoint {"service":"ns/svc","uid":"u2","address":"10.0.0.1","revision":8,"state":"ready"} -> {"code":"ok","value":"10.0.0.1","effect":"ready u2@8","retry":"none"}
+sandbox DNS svc.ns.svc.cluster.local -> 10.96.0.1:8081 TCP uid=u2
+worker=39 adopted=37 exec=ABC/37 marker=verified
+pid=37 stdout=B
+network endpoint {"service":"ns/svc","uid":"u2","address":"10.0.0.1","revision":9,"state":"deleted"} -> {"code":"ok","value":"","effect":"deleted u2@9","retry":"none"}
+network lease {"request":{"op":"delete","uid":"u2","attempt":1,"sandbox":"u2/1"},"pid":37} -> {"code":"ok","value":"","effect":"release u2/1=10.0.0.1","retry":"none"}
+pid=37 stdout=C
+pid=37 exit=37
+PASS D+E: one PID across worker SIGKILL, three sandboxes, four live DNS/TCP checks
+PASS volume retained, stale attempts fenced, logs archived, links/routes/rules/listeners restored
+E1 release after sandbox exit OK
+E1 failed bind rollback, live v0 replacement and stale delete OK
+E1 Pod IP echo and E2 denied TCP/8082, route restrictions OK
+A+E watch, CAS conflict, retry, UDP DNS and live forwarding passed
+Cleanup OK: both peers removed, baseline addresses, no routes or listeners
+E1 release after sandbox exit OK
+E1 failed bind rollback, live v0 replacement and stale delete OK
+E1 Pod IP echo and E2 denied TCP/8082, route restrictions OK
+A+E restart, expired watch, relist, TCP DNS, withdrawal and deletion passed
+Cleanup OK: both peers removed, baseline addresses, no routes or listeners
+linux/arm64 sha256:9f8b48433262e751cf4059a6eb652700d4bbca6ff9b4eae83e42ac68fcc92374 layout 54fb8d390350c9a8018b5d33170c06158df6527b4f159df735dc74b72470cc3c
+ok: load
+ok: check
+ok listed=0 picked=3 executed=3 passed=3 failed=0 skipped=0 refused=0
+ok: built bkd.main -> worker
+pid=2152838 stdout=A
+worker=2152839 adopted=2152838 exec=ABC/37 marker=verified
+worker=2152839 reaped SIGKILL
+worker=2152842 adopted=2152838 exec=ABC/37 marker=verified
+pid=2152838 stdout=B
+pid=2152838 stdout=C
+pid=2152838 exit=37
+pid=2152845 stdout=A
+worker=2152846 adopted=2152845 exec=ABC/37 marker=verified
+pid=2152845 stdout=B
+pid=2152845 stdout=C
+pid=2152845 exit=37
+pid=2152849 stdout=A
+worker=2152850 adopted=2152849 exec=ABC/37 marker=verified
+pid=2152849 stdout=B
+pid=2152849 stdout=C
+pid=2152849 exit=37
+{"code":"ok","value":"u1/1","effect":"start u1/1","retry":"none"}
+{"code":"duplicate","value":"u1/1","effect":"","retry":"none"}
+{"code":"ok","value":"u1/2","effect":"start u1/2","retry":"none"}
+{"code":"stale","value":"u1/2","effect":"","retry":"none"}
+{"code":"ok","value":"u2/1","effect":"start u2/1","retry":"none"}
+v0 golden matched, 3 exits, marker retained, sandbox collected
+libssl.a: OK
+libcrypto.a: OK
+blood 0.0.28 (#cfa97bf2, store vintage #b6a0044a)
+ok: check
+ok listed=0 picked=2 executed=2 passed=2 failed=0 skipped=0 refused=0
+ok: built fhost.main -> /tmp/tmp.DKKkvZQIRd/bk
+ 0x0000000000000001 (NEEDED)             Shared library: [libc.so.6]
+ 0x0000000000000001 (NEEDED)             Shared library: [ld-linux-aarch64.so.1]
+F1 build v0 3/3, read-only plan, recovery and corruption passed
+F2 auth v0 3/3, server isolation, mTLS rejection and substitution passed
+F3 local GET, status, doctor, preflight, targeted restart and crash recovery passed
+Worker-only role and crash budget passed
+ok: check
+ok listed=0 picked=17 executed=17 passed=17 failed=0 skipped=0 refused=0

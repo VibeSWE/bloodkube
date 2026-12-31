@@ -90,6 +90,8 @@ Connect the authenticated API to real storage and the supervisor. Exercise both 
 
 ### I3 · Live sandbox
 
+**Passed on native Linux ARM64 and AMD64** with a recorded assignment. See the [supervised sandbox review and evidence](integration/f/README.md).
+
 **Worker and volumes** · Requires F, D, E
 
 Connect the actual supervisor, worker, runtime, storage mounts and node networking to a recorded assignment.

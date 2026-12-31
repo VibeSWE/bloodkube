@@ -57,3 +57,6 @@ int32_t bkd_request(const char *request, size_t n, char *out, size_t cap) {
     fprintf(stderr, "network %.*s -> %.*s\n", (int)n, request, count, out);
     return count;
 }
+
+// The private reply pipe becomes readable on E shutdown.
+int bkd_network_watch(void) { return replies; }

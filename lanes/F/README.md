@@ -1,6 +1,8 @@
 # F · Linux host and identity
 
-Run from the repository root as an ordinary user. The runner stages this standalone package outside the checkout, builds offline, exercises one executable and deletes the temporary directories. It uses the installed Arch OpenSSL 3 headers and shared libraries by default. Python 3, the OpenSSL CLI, readelf and a native Blood toolchain are test dependencies. No registration, live install, network dependency or other lane is required.
+[Integrated F/D/E](../../integration/f/README.md) covers the current supervisor, both architectures and the live runtime hook. The standalone F test exercises the idle worker without a workload.
+
+Run from the repository root as an ordinary user. The runner stages this standalone package outside the checkout, builds offline, exercises one executable and deletes the temporary directories. It prefers matching native G0 archives and otherwise uses system OpenSSL development files. Python 3, the OpenSSL CLI, readelf and a native Blood toolchain are test dependencies. No registration, live install, network dependency or other lane is required.
 
 ```sh
 lanes/F/run.sh
@@ -9,13 +11,13 @@ blood check
 BLOOD_NO_VERDICT_CACHE=1 blood test
 ```
 
-For the optional S1-style embedded build, point OPENSSL_DIR at a local directory containing include/openssl, libssl.a and libcrypto.a. The runner checks both recorded arm64 archive hashes before staging the archives under unique names. The exact command on this machine was
+For the optional S1-style embedded build, point OPENSSL_DIR at a local directory containing include/openssl, libssl.a and libcrypto.a. The runner checks both recorded native archive hashes before staging the archives under unique names. The exact command on this machine was
 
 ```sh
 OPENSSL_DIR="$HOME/.cache/bloodkube-g0.m2sNm040" lanes/F/run.sh
 ```
 
-## Observed locally
+## Original lane observations
 
 Linux 7.3.0-11-1-ARCH aarch64, uid 1000. Blood 0.0.28 #cfa97bf2, store #b6a0044a differs from S1's compiler #43475fb3. Both builds warned of a known Clang 23.1.5 loop-vectorization miscompile at -O2/-O3. Recheck with a fixed compiler before release. The C warning check and both Blood checks passed. Each lane run executed 2/2 Blood tests uncached. Root executed 10/10 uncached. Both binaries produced the same harness results.
 
@@ -39,6 +41,6 @@ Use a trusted private working directory owned by the caller with mode 0700. The 
 
 Exit codes include 64 for usage, 65 for identity conflict, 70 for provider or supervisor failure, 75 for busy or unsafe directory and 77 for role, credential or access denial.
 
-## Open gates
+## Original handoff gaps
 
 The journal cut is a reconstructed post-intent fixture. Power loss, reboot, hostile directory changes and real service-manager installation remain untested. The harness uses temporary provisioned identities and recorded assignments. Enrollment, rotation, revocation, production key custody, general API handling, stock kubectl, workload adoption and live health checks remain integration work. The server processes one request at a time with socket timeouts. No native amd64 build or static archive pin was verified here. Run the same tests and dependency inspection on both clean targets before qualification. G0 composition and I2/I3 remain separate.

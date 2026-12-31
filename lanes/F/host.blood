@@ -1,0 +1,239 @@
+namespace fhost
+
+pub extern service Host {
+    fn anchor(start: i32) -> i32 = "fh_anchor"
+    fn attach() -> i32 = "fh_attach"
+    fn running(server: i32) -> i32 = "fh_running"
+    fn get(port: i32, path: [u8], mut buf: [u8]) -> i32 = "fh_get"
+    fn lock(exclusive: i32) -> i32 = "fh_lock"
+    fn credentials(server: i32, cluster: [u8], node: [u8]) -> i32 = "fh_credentials"
+    fn listen() -> i32 = "fh_listen"
+    fn receive(mut buf: [u8]) -> i32 = "fh_receive"
+    fn reply(msg: [u8]) -> i32 = "fh_reply"
+    fn start(server: i32) -> i32 = "fh_start"
+    fn stop(server: i32) = "fh_stop"
+    fn event() -> i32 = "fh_event"
+    fn idle() = "fh_idle"
+    fn claim(server: i32) -> i32 = "fh_claim"
+}
+
+pub fn services(role: str) -> str {
+    if role == "combined" { return "server worker" }
+    if role == "server" || role == "worker" { return role.clone() }
+    ""
+}
+
+fn label(s: str) -> bool {
+    if s.is_empty() || s.len() > 63 || s.starts_with("-") || s.ends_with("-") { return false }
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if !(b >= 97 && b <= 122 || b >= 48 && b <= 57 || b == 45) { return false }
+    }
+    true
+}
+
+// intent is permanent. Only apply may finish an interrupted publication.
+fn install(apply: bool, cluster: str, node: str, role: str, target: str) -> u8
+    needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    if !label(cluster) || !label(node) || services(role).is_empty()
+        || !(target == "linux/amd64" || target == "linux/arm64") { return 64 }
+    let record = "v0 $cluster $node $role $target 0.0.28"
+    let pending = std.sys.Fs.exists("intent")?
+    let ready = std.sys.Fs.exists("identity")?
+    if pending {
+        let saved = std.sys.Fs.read_text("intent")?
+        if saved != record {
+            std.sys.Stdio.eprintln("identity mismatch")
+            return 65
+        }
+        if ready {
+            if std.sys.Fs.read_text("identity")? != record { return 65 }
+            std.sys.Stdio.write_out("duplicate $cluster\n")?
+            return 0
+        }
+    } else if ready { return 65 }
+    if apply {
+        if !pending { std.sys.Fs.write_durable("intent", record, .Stable)? }
+        std.sys.Fs.write_durable("identity", record, .Stable)?
+    }
+    std.sys.Stdio.write_out("install $role $target $cluster\n")?
+    0
+}
+
+pub fn run(a: Vec<str>) -> u8 needs { Host, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    if Host.lock(if a.len() > 0 && a[0] == "apply" { 1 } else { 0 }) == 0 { return 75 }
+    if a.len() == 5 && (a[0] == "plan" || a[0] == "apply") {
+        return install(a[0] == "apply", a[1], a[2], a[3], a[4])?
+    }
+    dispatch(a)?
+}
+
+test "role isolation and identifiers" {
+    assert services("server") == "server"
+    assert services("worker") == "worker"
+    assert services("combined") == "server worker"
+    assert services("other").is_empty()
+    assert label("node-1")
+    assert !label("node 1")
+    assert !label("")
+}
+
+// The resource fields come from the current assignment, never the caller.
+pub fn allowed(principal: str, verb: str, key: str, uid: str, assigned: str) -> bool {
+    let parts = key.split("/")
+    verb == "get" && parts.len() == 2 && label(parts[0]) && label(parts[1])
+        && label(uid) && label(assigned) && principal == "system:node:$assigned"
+}
+
+fn response(line: str, pod: str) -> str {
+    let req = line.split(" ")
+    let obj = pod.split(" ")
+    if req.len() == 4 && obj.len() == 3 && req[1] == "GET" && req[3] == "HTTP/1.1\r\n"
+        && allowed(req[0], "get", obj[0], obj[1], obj[2]) {
+        let key = obj[0].split("/")
+        if req[2] == "/api/v1/namespaces/${key[0]}/pods/${key[1]}" {
+            let body = "{\"kind\":\"Pod\",\"apiVersion\":\"v1\",\"metadata\":{\"namespace\":\"${key[0]}\",\"name\":\"${key[1]}\",\"uid\":\"${obj[1]}\"}}"
+            return "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: ${body.len()}\r\nConnection: close\r\n\r\n$body"
+        }
+    }
+    "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+}
+
+fn serve() -> u8 needs { Host, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let port = Host.listen()
+    if port < 1 { return 70 }
+    std.sys.Stdio.write_out("$port\n")?
+    let buf = Vec.filled<u8>(512, 0)
+    loop {
+        let n = Host.receive(mut buf)
+        if n < 0 { return 70 }
+        if n > 0 {
+            let line = try { std.text.from_utf8(buf.slice(0, n.to_u64()))? } catch {
+                std.Malformed { .. } => ""
+            }
+            let pod = if std.sys.Fs.exists("assignment")? { std.sys.Fs.read_text("assignment")? } else { "" }
+            let sent = Host.reply(response(line, pod))
+        }
+    }
+}
+
+fn supervise(role: str, cluster: str, node: str, managed: bool) -> u8 needs { Host } {
+    let server = services(role).contains("server")
+    let worker = services(role).contains("worker")
+    // Preflight the entire installed role before starting any child.
+    if (server && Host.credentials(1, cluster, node) == 0) ||
+        (worker && Host.credentials(0, cluster, node) == 0) { return 77 }
+    if server && Host.start(1) < 0 { return 70 }
+    if managed && Host.anchor(1) == 0 {
+        Host.stop(1)
+        return 70
+    }
+    if worker && Host.start(0) < 0 {
+        if managed { let _ = Host.anchor(0) }
+        Host.stop(1)
+        return 70
+    }
+    let failures: i32 = 0
+    let rc: u8 = 0
+    loop {
+        let event = Host.event()
+        if event == -1 { break }
+        if event < 0 { rc = 70; break }
+        let which = event % 2
+        if which == 1 && !server || which == 0 && !worker { continue }
+        if event >= 2 {
+            failures = failures + 1
+            if failures > 3 { rc = 70; break }
+        }
+        // A failed preflight leaves a healthy service untouched.
+        if event < 2 && Host.credentials(which, cluster, node) == 0 { continue }
+        Host.stop(which)
+        if Host.start(which) < 0 { rc = 70; break }
+    }
+    Host.stop(0)
+    if managed && Host.anchor(0) == 0 { rc = 70 }
+    Host.stop(1)
+    rc
+}
+
+fn dispatch(a: Vec<str>) -> u8 needs { Host, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    if !std.sys.Fs.exists("identity")? || !std.sys.Fs.exists("intent")? { return 65 }
+    let record = std.sys.Fs.read_text("identity")?
+    let r = record.split(" ")
+    if record != std.sys.Fs.read_text("intent")? || r.len() != 6 || r[0] != "v0"
+        || !label(r[1]) || !label(r[2]) || services(r[3]).is_empty()
+        || !(r[4] == "linux/amd64" || r[4] == "linux/arm64") || r[5] != "0.0.28" { return 65 }
+    if a.len() == 1 && (a[0] == "status" || a[0] == "doctor") {
+        std.sys.Stdio.write_out("$record\n")?
+        for name in services(r[3]).split(" ") {
+            let server: i32 = if name == "server" { 1 } else { 0 }
+            let running = Host.running(server)
+            if running < 0 { return 70 }
+            let state = if running == 1 { "running" } else { "stopped" }
+            std.sys.Stdio.write_out("$name $state\n")?
+            if a[0] == "doctor" && Host.credentials(server, r[1], r[2]) == 0 {
+                std.sys.Stdio.eprintln("$name credential check failed")
+                return 77
+            }
+        }
+        if a[0] == "doctor" { std.sys.Stdio.write_out("identity and credentials ok\n")? }
+        return 0
+    }
+    if a.len() == 5 && a[0] == "kubectl" && a[1] == "get" && a[2] == "pod" {
+        if !services(r[3]).contains("worker") || Host.credentials(0, r[1], r[2]) == 0 { return 77 }
+        return get_pod(a[3], a[4])?
+    }
+    if a.len() == 1 && a[0] == "start" {
+        let managed = services(r[3]).contains("worker") && std.sys.Fs.exists("workload/input.json")?
+        if managed && (r[2] != "n1" || !std.sys.Fs.exists("assignment")? ||
+            std.sys.Fs.read_text("assignment")? != "ns/p u1 n1") { return 77 }
+        return supervise(r[3], r[1], r[2], managed)
+    }
+    let managed_worker = a.len() == 3 && a[0] == "service" && a[1] == "worker" && a[2] == "managed"
+    if managed_worker || (a.len() == 2 && a[0] == "service") {
+        if !((a[1] == "server" || a[1] == "worker") && services(r[3]).contains(a[1])) { return 77 }
+        let server: i32 = if a[1] == "server" { 1 } else { 0 }
+        if Host.claim(server) == 0 { return 75 }
+        if Host.credentials(server, r[1], r[2]) == 0 { return 77 }
+        if server == 1 { return serve()? }
+        if managed_worker {
+            if !std.sys.Fs.exists("workload/input.json")? { return 77 }
+            if r[2] != "n1" || !std.sys.Fs.exists("assignment")? ||
+                std.sys.Fs.read_text("assignment")? != "ns/p u1 n1" { return 77 }
+            let _ = Host.attach()
+            return 70
+        }
+        if std.sys.Fs.exists("workload/input.json")? { return 77 }
+        std.sys.Stdio.write_out("0\n")?
+        Host.idle()
+        return 0
+    }
+    64
+}
+
+test "worker scope" {
+    assert allowed("system:node:n1", "get", "ns/p", "u1", "n1")
+    assert !allowed("system:node:n1", "get", "ns/p", "u2", "n2")
+    assert !allowed("system:node:n1", "delete", "ns/p", "u1", "n1")
+    assert !allowed("server:n1", "get", "ns/p", "u1", "n1")
+}
+
+fn get_pod(key: str, number: str) -> u8 needs { Host, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let parts = key.split("/")
+    if parts.len() != 2 || !label(parts[0]) || !label(parts[1]) { return 64 }
+    let port = try { std.num.parse_u64(number)? } catch {
+        std.Malformed { .. } => 0,
+        std.Overflow { .. } => 0
+    }
+    if port == 0 || port > 65535 { return 64 }
+    let path = "/api/v1/namespaces/${parts[0]}/pods/${parts[1]}"
+    let buf = Vec.filled<u8>(8192, 0)
+    let n = Host.get(port.to_i32(), path, mut buf)
+    if n <= 0 { return 70 }
+    let reply = std.text.from_utf8(buf.slice(0, n.to_u64()))?
+    if reply.starts_with("HTTP/1.1 403 ") { return 77 }
+    let sections = reply.split("\r\n\r\n")
+    if sections.len() != 2 || !reply.starts_with("HTTP/1.1 200 ") { return 70 }
+    std.sys.Stdio.write_out("${sections[1]}\n")?
+    0
+}

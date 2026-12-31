@@ -298,6 +298,10 @@ void bkd_adopt(int pid, const char *uid, size_t len, const char *marker, size_t 
     REQUIRE(reap(helper) == 0);
     CHECK(syscall(SYS_pidfd_send_signal, LIVE, 0, NULL, 0));
     fprintf(stderr, "worker=%d adopted=%d exec=ABC/37 marker=verified\n", getpid(), pid);
+    if (create == 2) {
+        REQUIRE(write(STDOUT_FILENO, "0\n", 2) == 2);
+        for (;;) pause();
+    }
     send_byte(READY);
     if (create) for (;;) pause();
     send_byte(GATE);
@@ -333,4 +337,32 @@ void bkd_worker(const char *id, size_t len, int interrupt) {
     } else REQUIRE(reap(worker) == 0);
     int status;
     REQUIRE(waitpid(probe, &status, WNOHANG) == 0);
+}
+
+#include <sys/socket.h>
+#include <poll.h>
+
+int bkd_network_watch(void);
+
+// Only the anchor holds the gates. F passes the live handle to each
+// credential-checked worker. Closing the control socket requests drain.
+void bkd_hold(void) {
+    char token = 'P';
+    struct iovec data = {&token, 1};
+    union { struct cmsghdr align; char bytes[CMSG_SPACE(sizeof(int))]; } buf = {0};
+    struct msghdr msg = {.msg_iov = &data, .msg_iovlen = 1,
+                         .msg_control = buf.bytes, .msg_controllen = sizeof buf.bytes};
+    struct cmsghdr *c = CMSG_FIRSTHDR(&msg);
+    c->cmsg_level = SOL_SOCKET;
+    c->cmsg_type = SCM_RIGHTS;
+    c->cmsg_len = CMSG_LEN(sizeof live);
+    memcpy(CMSG_DATA(c), &live, sizeof live);
+    REQUIRE(sendmsg(STDOUT_FILENO, &msg, MSG_NOSIGNAL) == 1);
+    alarm(0);
+    struct pollfd fds[] = {{STDOUT_FILENO, POLLIN, 0}, {live, POLLIN, 0},
+                           {bkd_network_watch(), POLLIN, 0}};
+    int rc;
+    do { rc = poll(fds, 3, -1); } while (rc < 0 && errno == EINTR);
+    alarm(30);
+    REQUIRE(rc > 0 && fds[0].revents && !fds[1].revents && !fds[2].revents);
 }

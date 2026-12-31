@@ -46,7 +46,7 @@ static void serve(void) {
     struct pollfd fds[] = {{0, POLLIN, 0}, {listener, POLLIN, 0}};
     int gates = 0;
     while (gates < 2) {
-        REQUIRE(poll(fds, 2, 10000) > 0);
+        REQUIRE(poll(fds, 2, -1) > 0);
         if (fds[1].revents & POLLIN) {
             int peer = accept(listener, NULL, NULL);
             REQUIRE(peer >= 0 && send(peer, uid, 2, MSG_NOSIGNAL) == 2);
@@ -77,7 +77,7 @@ static void check_service(void) {
 }
 
 int main(void) {
-    alarm(15);
+    if (getpid() != 1) alarm(15);
     int file = open("/uid", O_RDONLY);
     REQUIRE(file >= 0 && read(file, uid, sizeof uid) == 2);
     close(file);
