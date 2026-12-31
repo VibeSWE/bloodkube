@@ -1,8 +1,8 @@
 # S2 Linux OCI lifetime fixture v0
 
-**Linux arm64 passed in a diskless KVM guest.** The native host run
+**Linux arm64 and amd64 passed in diskless KVM guests.** The arm64 host run
 covered the same interruption and recovery without a delegated leaf.
-Linux amd64 and the combined S1 binary remain untested.
+The combined S1 binary remains untested.
 No simulator, service manager, external runtime, Blean or DST participated.
 
 ## Reproduce from the repository root
@@ -119,7 +119,49 @@ empty membership, pids.current = 0 and successful removal of both leaves
 and their parent. The test verifies placement and the configured limit.
 It does not attempt an over-limit fork.
 
-### Direct host budget blocker and follow-up
+### Linux amd64 VM result
+
+Two fresh native builds and boots passed on ajs-mini-pc-02. Each used a
+temporary copy of the S2 sources, UID 1000 and the same diskless guest
+setup. The runner selects the PC machine, ttyS0 and x86_64 loader on
+this architecture. Use absolute paths to a static x86_64 BusyBox with
+setuidgid and a readable local kernel.
+
+```sh
+QEMU=/usr/bin/qemu-system-x86_64 BUSYBOX=/path/to/static/busybox \
+KERNEL=/usr/lib/modules/7.2.5-3-omarchy/vmlinuz investigations/s2/vm.sh
+```
+
+Blood 0.0.28 (#de7e0ab5, store vintage #b6a0044a), x86_64-pc-linux-gnu,
+GCC 16.2.1, glibc 2.44, libc.so.6 and /lib64/ld-linux-x86-64.so.2.
+The default build warned about Clang 23.1.3 loop vectorization at -O2/-O3.
+QEMU 11.1.2, BusyBox 1.36.1-4 and Linux 7.2.5-3-omarchy. Both builds
+passed the ELF machine 62 check, focused Blood test and embedding check.
+Both produced these SHA-256 digests:
+
+- Manifest `2513ce76e19eb4721563a8e2d6704af05a4e5e2868e9417f50833dce99818fce`
+- Layout `a247bdfa018c42d1d2a947888569a5467f1e1dbd246236e4bbb22a36e5a0f104`
+
+Observed serial trace, abbreviated:
+
+```text
+uid=1000(tester) gid=1000(tester) groups=1000(tester)
+0::/test/anchor
+budget verified: pid=75 pids.current=1 pids.max=1
+anchor=72 probe=75
+probe=75 stdout=A
+worker=76 request=pod/2 reply=pod/2|75|A|running
+worker=76 reaped SIGKILL
+probe=75 stdout=B
+worker=77 request=pod/1 reply=stale
+worker=78 request=pod/2 reply=pod/2|75|AB|running
+probe=75 stdout=C
+reaped probe=75 status=37
+worker=79 request=pod/2 reply=pod/2|75|ABC|37
+S2_VM_PASS
+```
+
+### Direct arm64 host budget blocker and follow-up
 
 Read-only reproducer on this host:
 
@@ -142,10 +184,9 @@ moved by writing its PID to cgroup.procs. Require the single matching PID,
 pids.current = 1, the same interruption assertions and an empty cgroup.procs
 after wait. The fixture leaves the pre-existing leaf with its owner.
 
-- Linux arm64: repeat the budgeted VM run with the S1 combined binary.
-- Linux amd64: build natively with the x86_64 syscall branch, check ELF
-  machine 62, record both new digests and linkage, then run both modes
-  and repeat in the combined binary. No cross-build result is claimed.
+Repeat the budgeted VM run on both targets with the S1 combined binary.
+Pin compiler revisions in the build manifests. The two native Blood builds
+share a version and store vintage but have different revisions.
 
 ### S1 handoff
 
