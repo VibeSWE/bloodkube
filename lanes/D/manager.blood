@@ -1,6 +1,8 @@
 namespace bkd
 
 extern service Manager {
+    fn oom() -> i32 = "bkd_oom"
+    fn clear_oom() = "bkd_clear_oom"
     fn init() = "bkd_manager"
     fn verify(uid: [u8]) = "bkd_verify_slot"
     fn slot(uid: [u8], pids: u64, memory: u64, cpu: u64, policy: [u8]) = "bkd_slot"
@@ -139,7 +141,8 @@ fn pod(uid: str) needs { Manager, Linux, std.sys.Fs, std.sys.Stdio } fails { std
         active = saved.active.clone()
         interrupted = saved.status < 0
         assert generation > 0
-        recover(saved, raw)
+        recover(saved, raw, Manager.oom() == 1)
+        Manager.clear_oom()
     }
     Linux.setup()
     if interrupted {

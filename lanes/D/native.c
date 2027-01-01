@@ -1,4 +1,5 @@
 #define _GNU_SOURCE
+#include <dirent.h>
 #include <err.h>
 #include <errno.h>
 #include <sys/file.h>
@@ -81,7 +82,43 @@ void bkd_collect(void) {
     discard("root", AT_REMOVEDIR);
 }
 
+// Archive history is bounded by record count and by the sum of file sizes.
+// RECORD_MAX is the exclusive size limit of a checkpoint. A byte budget
+// can never be too small for the newest record.
+enum { RECORD_MAX = 4096 };
+static uint64_t history_count, history_bytes;
+
+// Accept only the spelling printed by %llu, without signs or leading zeros.
+static int decimal(const char *text, uint64_t *value) {
+    if (*text < '1' || *text > '9') return 0;
+    uint64_t n = 0;
+    for (; *text; ++text) {
+        if (*text < '0' || *text > '9' ||
+            __builtin_mul_overflow(n, 10, &n) ||
+            __builtin_add_overflow(n, *text - '0', &n)) return 0;
+    }
+    *value = n;
+    return 1;
+}
+
+static uint64_t setting(const char *name, uint64_t fallback, uint64_t min, uint64_t max) {
+    const char *text = getenv(name);
+    if (!text) return fallback;
+    uint64_t value;
+    if (!decimal(text, &value) || value < min || value > max)
+        errx(1, "%s must be an integer from %llu to %llu", name,
+             (unsigned long long)min, (unsigned long long)max);
+    return value;
+}
+
+void bkd_history_limits(void) {
+    // Reject bad limits before touching the slot.
+    history_count = setting("BKD_HISTORY_MAX_COUNT", 32, 1, 4096);
+    history_bytes = setting("BKD_HISTORY_MAX_BYTES", 65536, RECORD_MAX, 16777216);
+}
+
 int bkd_init(void) {
+    bkd_history_limits();
     int lock = open(".", O_DIRECTORY | O_CLOEXEC);
     CHECK(lock);
     CHECK(flock(lock, LOCK_EX | LOCK_NB));
@@ -199,6 +236,79 @@ int bkd_finish(void) {
     return status;
 }
 
+static void sync_slot(void) {
+    int fd = open(".", O_DIRECTORY | O_CLOEXEC);
+    CHECK(fd);
+    CHECK(fsync(fd));
+    CHECK(close(fd));
+}
+
+struct entry { uint64_t generation, size; };
+
+static int newest_first(const void *a, const void *b) {
+    uint64_t x = ((const struct entry *)a)->generation;
+    uint64_t y = ((const struct entry *)b)->generation;
+    return (x < y) - (x > y);
+}
+
+// Recognize only regular files that this lane could have archived: a
+// canonical name, a bounded size and a record naming the same generation.
+static int archived(const char *name, struct entry *e) {
+    struct stat st;
+    if (strncmp(name, "exit-", 5) || !decimal(name + 5, &e->generation)) return 0;
+    if (lstat(name, &st) < 0 || !S_ISREG(st.st_mode) || st.st_size >= RECORD_MAX) return 0;
+    int fd = open(name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+    if (fd < 0) return 0;
+    char expected[64], actual[64];
+    int n = snprintf(expected, sizeof expected, "{\"generation\":%llu,",
+                     (unsigned long long)e->generation);
+    int match = read(fd, actual, n) == n && !memcmp(actual, expected, n);
+    close(fd);
+    e->size = st.st_size;
+    return match;
+}
+
+// Keep the longest run of newest archives within both limits. Entries newer
+// than the checkpoint are inconsistent state, left for the exclusive link
+// to reject rather than erased. The current archive is thus always first.
+static void prune(uint64_t current) {
+    DIR *dir = opendir(".");
+    REQUIRE(dir);
+    struct entry *entries = NULL;
+    size_t count = 0, capacity = 0, keep = 0;
+    for (;;) {
+        errno = 0;
+        struct dirent *d = readdir(dir);
+        if (!d) {
+            REQUIRE(errno == 0);
+            break;
+        }
+        struct entry e;
+        if (!archived(d->d_name, &e) || e.generation > current) continue;
+        if (count == capacity) {
+            capacity = capacity ? capacity * 2 : 64;
+            entries = reallocarray(entries, capacity, sizeof *entries);
+            REQUIRE(entries);
+        }
+        entries[count++] = e;
+    }
+    closedir(dir);
+    if (count) qsort(entries, count, sizeof *entries, newest_first);
+    for (uint64_t bytes = 0; keep < count && keep < history_count; ++keep) {
+        bytes += entries[keep].size;
+        if (bytes > history_bytes) break;
+    }
+    // Remove oldest first so an interrupted sweep leaves no gap. The next
+    // archive call, including terminal replay, finishes it.
+    for (size_t i = count; i > keep; --i) {
+        char name[64];
+        snprintf(name, sizeof name, "exit-%llu", (unsigned long long)entries[i-1].generation);
+        discard(name, 0);
+    }
+    if (count > keep) sync_slot();
+    free(entries);
+}
+
 void bkd_archive(uint64_t generation) {
     char name[64];
     snprintf(name, sizeof name, "exit-%llu", (unsigned long long)generation);
@@ -206,7 +316,7 @@ void bkd_archive(uint64_t generation) {
     // existing generation even if the recovered cursor is inconsistent.
     int source = open("checkpoint", O_RDONLY | O_NOFOLLOW);
     CHECK(source);
-    char record[4096];
+    char record[RECORD_MAX];
     ssize_t count = read(source, record, sizeof record);
     REQUIRE(count > 0 && count < sizeof record);
     close(source);
@@ -225,10 +335,9 @@ void bkd_archive(uint64_t generation) {
         close(a);
     }
     CHECK(unlink("pending"));
-    int fd = open(".", O_DIRECTORY);
-    CHECK(fd);
-    CHECK(fsync(fd));
-    close(fd);
+    // Make the new archive durable before removing any older one.
+    sync_slot();
+    prune(generation);
 }
 
 // Only the anchor hands out descriptors. A worker never looks up a

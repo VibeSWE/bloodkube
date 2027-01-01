@@ -71,14 +71,14 @@ fn checkpoint(generation: u64, cursor: u64, active: S3AttemptV0, pid: i32, logs:
 
 fn valid_state(state: Journal) -> bool {
     if state.status == 37 { return state.pid > 0 && state.logs == "ABC" }
-    if state.status != -1 && state.status != -2 { return false }
+    if state.status != -1 && state.status != -2 && state.status != -3 { return false }
     if state.pid == 0 { return state.logs.is_empty() }
     state.pid > 0 && (state.logs == "A" || state.logs == "AB")
 }
 
-fn recover(saved: Journal, raw: str) needs { Linux } {
+fn recover(saved: Journal, raw: str, oom: bool) needs { Linux } {
     if saved.status == -1 {
-        checkpoint(saved.generation, saved.cursor, saved.active, saved.pid, saved.logs, -2)
+        checkpoint(saved.generation, saved.cursor, saved.active, saved.pid, saved.logs, if oom { -3 } else { -2 })
     } else {
         Linux.commit(raw)
     }
@@ -176,7 +176,7 @@ pub fn main() fails { std.sys.IoError, std.Malformed, std.json.Bad } {
             begin = saved.cursor
             // No live anchor owns this directory. A PID on disk alone is
             // never authority to enter namespaces or signal a process.
-            recover(saved, raw)
+            recover(saved, raw, false)
             if saved.status >= 0 {
                 active = saved.active.clone()
                 begin = begin + 1

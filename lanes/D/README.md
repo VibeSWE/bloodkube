@@ -109,9 +109,30 @@ anchor and waits up to five seconds for an empty cgroup before reusing the
 same leaf, budget and state directory. A replacement archives interrupted
 state and launches the saved assignment. An in-flight request may return
 unavailable. The manager never replays an uncommitted request on its own.
-A leaf that fails to empty or exceeds five restarts in a 30-second window
+A leaf that fails to empty or exceeds five consecutive restarts
 is suspended until manager restart. Other slots continue operating.
 EOF shuts down the manager without respawning anchors.
+
+## OOM handling and backoff
+
+The manager disables swap for each Pod when memory.swap.max is exposed.
+It samples memory.events.local before launching each anchor and again
+after that anchor dies. Increases in both oom and oom_kill report
+OOMKilled for the Pod. A plain SIGKILL with no counter change reports
+Interrupted. The cgroup covers the entire Pod with memory.oom.group
+enabled, so this identifies a group failure without attributing the
+allocation to a specific process.
+
+The manager atomically replaces pod-UID/failure.json on failure. It
+records reason, anchor PID, oomKills delta and backoffMs. This is the
+latest failure, not an indication of current readiness. A temporary hard
+link binds the first failure observation to the exact interrupted checkpoint until
+recovery archives it. Stale observations cannot match a newer checkpoint.
+The restart delays are 100, 200, 400, 800 and 1600 ms. The failure
+count resets after 30 seconds of anchor uptime. Diagnostic write errors
+produce a warning and leave sibling Pods running. The manager waits on input and pidfds during backoff.
+Other Pods remain addressable. The recovering Pod returns unavailable
+until respawn. Suspension is recorded with backoffMs zero.
 
 ## Managed test evidence
 
@@ -123,8 +144,19 @@ a duplicate launch and beta attempt 2 ran as PID 3166770. Both leaves
 were removed on shutdown. The third idle test slot had 64 MiB, 100
 millicores and 12 tasks. A bounded CPU workload recorded 13 throttled
 periods. A fork at 12 tasks returned EAGAIN and incremented pids.events.
-Memory enforcement was verified by membership and memory.max readback.
-The test did not induce OOM. Unscoped manager and slot invocations failed.
+Unscoped manager and slot invocations failed.
+
+The pressure.py fixture uses a separate disposable scope. A forked
+allocator joins the ceiling Pod after checking its 64 MiB memory.max,
+group OOM setting and membership. The fixture checks memory.swap.max is zero. A single 72 MiB allocation triggered a kernel group OOM twice.
+The test verified SIGKILL, an increased oom_kill count, OOMKilled
+reports, 100 and 200 ms backoffs and two archived -3 generations. A
+subsequent ordinary anchor SIGKILL produced Interrupted and -2. The
+neighbor kept its original journal and handled duplicate assignments.
+A third group OOM followed by EOF during the 800 ms delay exercised
+recovery across a manager restart. The new manager archived generation
+4 as -3 and launched generation 5. The managed two-record limit kept
+only exit-4 and exit-5.
 
 The recovery test used a 60 ms period, 1000 ms helper timeout and 4000 ms
 startup deadline for alpha. It killed the live anchor with SIGKILL, sent
@@ -148,7 +180,8 @@ Both recoveries preserved the marker inode and beta's PID and journal.
   when it carries a newer revision. The anchor owns pipes and waitpid.
   Each launch gets a new generation. The checkpoint records this number,
   the assignment and input cursor, PID, stdout and status. Pending and live
-  attempts use -1, interrupted attempts use -2 and the S2 exit is 37.
+  attempts use -1, interrupted attempts use -2, OOMKilled attempts use
+  -3 and the S2 exit is 37.
   A pending launch has PID 0.
 * D3 re-execs the same binary for each worker. Resume requests include
   UID/attempt@generation. The anchor passes a pidfd for its unreaped child.
@@ -157,6 +190,16 @@ Both recoveries preserved the marker inode and beta's PID and journal.
   A namespace helper creates the fixture marker u1 only when missing on
   first attachment. It verifies the marker through /data on each probe,
   including for the synthetic replacement UID u2 with attempt 1.
+
+## Bounded logs
+
+Each generation rotates its captured stdout into an exit record. The
+default per-Pod retention budget is 32 records and 65536 serialized bytes,
+whichever is reached first. The current checkpoint and journal remain
+available outside that budget. See [Archive retention](RETENTION.md)
+for overrides, collection ordering, tests and excluded files. This covers
+the S2 three-record workload. Continuous stdout streaming and within-file
+rotation for arbitrary workloads remain outside this fixture.
 
 ## Recovery and probes
 
@@ -184,7 +227,7 @@ retirement. The readiness stream is local to this fixture.
 
 ## Observed on Linux amd64
 
-Blood 0.0.28 passed lane check and 4/4 uncached tests. The offline build
+Blood 0.0.30 passed lane check and 4/4 uncached tests. The offline build
 warned about Clang 23.1.3 loop vectorization. Root check and uncached
 root test exited 0. The embedded manifest was
 `sha256:2513ce76e19eb4721563a8e2d6704af05a4e5e2868e9417f50833dce99818fce`.
@@ -229,7 +272,7 @@ Budgets and probe policies are fixed until manager restart. Wire the assignment 
 lease and readiness publication at integration. Recovery assumes the same
 ordered fixture and a trusted private directory. The test simulated PID
 reuse and exercised actual process deaths. Kernel PID wraparound, power
-loss, legacy format migration, log rotation, arbitrary images or exec
+loss, legacy format migration, arbitrary images or exec
 commands, network isolation, G0 and arm64 execution remain
 unverified or outside this lane. The S2 packer and assembly support amd64
 and arm64. The namespace helper writes the marker.

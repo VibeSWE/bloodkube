@@ -3,7 +3,7 @@ set -eu
 cd "$(dirname "$0")"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-cp multi.py recovery.py package.blood main.blood manager.blood native.c manager.c ../../investigations/s2/pack.py ../../investigations/s2/probe.S "$tmp/"
+cp retention.py pressure.py multi.py recovery.py package.blood main.blood manager.blood native.c manager.c ../../investigations/s2/pack.py ../../investigations/s2/probe.S "$tmp/"
 sed 's/^namespace bloodkube$/namespace bkd/' ../../s3_v0.blood > "$tmp/contracts.blood"
 cp ../../investigations/s3/inputs/attempt.json "$tmp/input.json"
 cp ../../investigations/s3/golden/attempt.json "$tmp/golden.json"
@@ -43,4 +43,5 @@ print("v0 golden matched, 3 exits, marker retained, sandbox collected")
 PY
 cd ..
 python3 recovery.py
+python3 retention.py
 python3 multi.py

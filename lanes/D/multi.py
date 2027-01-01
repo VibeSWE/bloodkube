@@ -5,8 +5,10 @@ from pathlib import Path
 import signal
 import subprocess
 import uuid
+import time
+from pressure import trigger_oom
 
-signal.alarm(45)
+signal.alarm(90)
 cwd = Path("multi")
 cwd.mkdir()
 budgets = [
@@ -17,11 +19,12 @@ budgets = [
 (cwd / "pods.json").write_text(json.dumps(budgets))
 
 
-def start(capture=False):
+def start(capture=False, history=32):
     name = "bkd-" + uuid.uuid4().hex
     return subprocess.Popen(["systemd-run", "--user", "--scope", "--quiet",
                              "--unit=" + name, "-p", "Delegate=yes",
                              "../worker", "manage"], cwd=cwd, stdin=subprocess.PIPE,
+                            env=dict(os.environ, BKD_HISTORY_MAX_COUNT=str(history)),
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE if capture else None, text=True)
 
 
@@ -171,6 +174,7 @@ try:
     expect(f'pid={before["pid"]} samples=2')
     expect(f'adopted={before["pid"]} ready=1')
     os.kill(parent(before["pid"]), signal.SIGKILL)
+    expect("reason=Interrupted")
     expect("pod-alpha anchor=")
     expect("samples=2")
     expect("ready=1")
@@ -188,6 +192,7 @@ try:
     assert state("alpha") == recovered
     projection.unlink()
     expect(f'pid={recovered["pid"]} liveness failures=6')
+    expect("reason=Interrupted")
     expect("pod-alpha anchor=")
     expect("samples=2")
     expect("ready=1")
@@ -201,3 +206,56 @@ try:
 finally:
     shutdown()
 print("idle anchor recovery, readiness recovery and liveness restart passed")
+
+# A real cgroup group kill must be attributed to the right generation.
+manager = start(capture=True, history=2)
+try:
+    event("beta", 4, "ok")
+    sibling = state("beta")
+    event("ceiling", 1, "ok")
+    leaf = membership(state("ceiling")["pid"])
+    assert leaf.parent == membership(sibling["pid"]).parent
+    expect(f'pid={state("ceiling")["pid"]} stdout=B')
+    for delay in (100, 200):
+        before = state("ceiling")
+        started = time.monotonic()
+        trigger_oom(leaf)
+        expect(f"reason=OOMKilled backoff_ms={delay}")
+        event("beta", 4, "duplicate")
+        expect("pod-ceiling anchor=")
+        assert time.monotonic() - started >= delay / 1000
+        report = json.loads((cwd / "pod-ceiling/failure.json").read_text())
+        assert report["reason"] == "OOMKilled" and report["oomKills"] > 0
+        assert report["backoffMs"] == delay
+        expect("stdout=B")
+        event("ceiling", 1, "duplicate")
+        after = state("ceiling")
+        assert after["generation"] == before["generation"] + 1
+        archived = json.loads((cwd / "pod-ceiling" / f'exit-{before["generation"]}').read_text())
+        assert archived == dict(before, status=-3)
+        assert state("beta") == sibling
+    os.kill(parent(after["pid"]), signal.SIGKILL)
+    expect("reason=Interrupted")
+    expect("pod-ceiling anchor=")
+    expect("stdout=B")
+    event("ceiling", 1, "duplicate")
+    assert json.loads((cwd / "pod-ceiling/exit-3").read_text())["status"] == -2
+    report = json.loads((cwd / "pod-ceiling/failure.json").read_text())
+    assert report["reason"] == "Interrupted" and report["oomKills"] == 0
+    # EOF while the manager is backing off. A new manager must still
+    # archive the exact unfinished generation as OOMKilled.
+    trigger_oom(leaf)
+    expect("reason=OOMKilled backoff_ms=800")
+finally:
+    shutdown()
+assert (cwd / "pod-ceiling/oom-checkpoint").samefile(cwd / "pod-ceiling/checkpoint")
+manager = start(capture=True, history=2)
+try:
+    expect("stdout=B")
+    event("ceiling", 1, "duplicate")
+    assert json.loads((cwd / "pod-ceiling/exit-4").read_text())["status"] == -3
+    assert state("ceiling")["generation"] == 5
+finally:
+    shutdown()
+assert sorted(p.name for p in (cwd / "pod-ceiling").glob("exit-*")) == ["exit-4", "exit-5"]
+print("kernel OOM, exponential backoff, ordinary SIGKILL and mid-backoff manager restart passed")
