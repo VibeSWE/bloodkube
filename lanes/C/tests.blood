@@ -249,3 +249,37 @@ test "C4 synthetic claim move wakes pending Pod despite unchanged binding count"
     assert c.cluster.bindings.get("u2")? == "a" && c.cluster.bindings.get("u3")? == "b"
     assert c.cluster.bindings.len() == 2
 }
+
+test "C5 synthetic API relist after each durable child operation" {
+    // Only API objects survive each cut. Carry the store revision forward
+    // exactly once per durable write, independently of speculative work.
+    let state = ListedSlot { revision: 1, rs: "", owner: "", pod: "", pod_owner: "", node: "", claim: "data" }
+    for cut in 0..5 {
+        let c = listed_plan(deployment("app","d",1,1,false),[node("n",true,1,"data")],state)
+        assert c.rows[0].owner == "d" && c.rows[0].pods.len() == 1
+        assert c.cluster.bindings.len() == 1
+        if cut == 0 {
+            state.rs = "u2"
+            state.owner = c.rows[0].owner.clone()
+            state.revision += 1
+        } else {
+            let p = c.rows[0].pods[0]
+            assert p.owner == "u2" && p.uid == "u3"
+            assert c.cluster.bindings.get("u3")? == "n"
+            if cut == 1 {
+                state.pod = p.uid.clone()
+                state.pod_owner = p.owner.clone()
+                state.revision += 1
+            } else if cut == 2 {
+                assert c.cluster.creates == state.revision && c.cluster.binds == 1
+                state.node = c.cluster.bindings.get("u3")?
+                state.revision += 1
+            } else {
+                assert c.cluster.creates == state.revision && c.cluster.binds == 0
+            }
+        }
+    }
+    state.pod_owner = "retired"
+    let next = listed_plan(deployment("app","d",1,1,false),[node("n",true,1,"data")],state)
+    assert !next.cluster.bindings.contains("u3") && next.cluster.bindings.get("u5")? == "n"
+}

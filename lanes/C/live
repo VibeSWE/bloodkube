@@ -1,0 +1,27 @@
+#!/bin/bash
+# Exercise this checkout's controller against a fixed local provider revision.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+base=35ec5e3ed402a029ea92a5932fbdfc0645938214
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+git archive "$base" | tar -x -C "$work"
+# Resolve same-namespace helper collisions in the disposable combined package.
+for name in control projection; do
+    sed -E 's/\b(watch|result|recover)\(/control_\1(/g' "lanes/C/$name.blood" > "$work/lanes/C/$name.blood"
+done
+# Keep the provider's commit loop and use C5 for the API list conversion.
+source_file="$work/integration/c/reconcile.blood.in"
+grep -q '^fn child(' "$source_file"
+cat lanes/C/adapter.blood.in > "$work/adapter"
+sed -n '/^fn child(/,$p' "$source_file" >> "$work/adapter"
+mv "$work/adapter" "$source_file"
+mode=${1:-normal}
+case "$mode" in
+    normal) ;;
+    crash) (cd "$work" && python3 -B - < "$OLDPWD/lanes/C/crash.py") ;;
+    *) exit 2 ;;
+esac
+cd "$work"
+export BLOOD_JOBS=4
+integration/run c

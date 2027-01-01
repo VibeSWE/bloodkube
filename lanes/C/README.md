@@ -1,4 +1,4 @@
-# C1–C4 control loops
+# C1–C5 control loops
 
 Run from the repository root on a local Blood installation.
 
@@ -16,13 +16,9 @@ is required.
 
 ## Evidence
 
-Linux x86_64, Blood 0.0.28 (#8f5d68d6). Both checks returned `ok: check`.
-Isolated lane and root test summaries, respectively:
-
-```text
-ok listed=0 picked=11 executed=11 passed=11 failed=0 skipped=0 refused=0
-ok listed=0 picked=21 executed=21 passed=21 failed=0 skipped=0 refused=0
-```
+Linux x86_64, Blood 0.0.30 (#744b3256). The isolated checks and both
+root commands exited 0. There are 12 lane cases and 22 root cases including
+the lane. Both test commands disable the verdict cache.
 
 - C1 synthetic watch fixtures exercise indexed FIFO coalescing, two owners,
   stale and duplicate revisions and full resync.
@@ -51,7 +47,11 @@ ok listed=0 picked=21 executed=21 passed=21 failed=0 skipped=0 refused=0
   pending recovery without a feasible node and reuse of released capacity
   by a waiting Pod within the same drain.
 
-Run just these four cases with `BLOOD_NO_VERDICT_CACHE=1 blood test -k C4`.
+- C5 synthetic relists replay the durable ReplicaSet, pending Pod and bound
+  Pod in sequence. Two subsequent plans retain the same UID and issue zero
+  binds. A mismatched owner causes replacement.
+
+Run just the four C4 cases with `BLOOD_NO_VERDICT_CACHE=1 blood test -k C4`.
 
 ## Integration
 
@@ -79,14 +79,60 @@ bindings managed by this controller. C4 adds cursor and Pod claim fields to
 the internal snapshot. Rebuild from an authoritative list for older snapshots.
 The frozen S3 v0 wire fixtures are unchanged.
 
+## C5 live integration
+
+The additional provider tests use a local Git object. They require the pinned
+commit below, Linux user, PID, mount and network namespaces, procfs, Python 3,
+a C toolchain with static libc, OpenSSL development files, iproute2, kubectl
+and Blood. Run unprivileged. The scripts stage and remove private copies.
+
+```sh
+git cat-file -e 35ec5e3ed402a029ea92a5932fbdfc0645938214^{commit}
+lanes/C/live
+lanes/C/live crash
+```
+
+Both commands exited 0 on Linux x86_64 with kubectl v1.37.1. The normal
+run took 66.68 seconds and the crash run took 112.89 seconds including builds.
+
+The runner takes the combined providers from that commit, substitutes this
+checkout's controller and projection, and uses adapter.blood.in for the API
+list conversion. Three helper names are prefixed in staging to avoid collisions.
+The combined executable reads authoritative objects from the API store at one
+revision and commits one version-checked child mutation per pass. It relists
+after writes and restart. The pending retry checks local storage availability.
+The client watches EndpointSlice changes over loopback mTLS in a disposable
+network namespace. The controller has no separate long-lived watch connection.
+
+The ordinary run checks a blocked claim, binding after repair, a real sandbox,
+worker readiness, DNS/TCP and endpoint publication, API restart, worker death,
+Service withdrawal, Pod replacement with the original marker, stale deletion,
+cascading cleanup and scale to zero. The crash variant instruments only the
+staged WAL provider. It arms two one-shot SIGKILLs after the pending Pod is
+observed. Each fires after a successful write and fsync, before in-memory apply.
+The client requires different API PIDs after binding and readiness, consumption
+of both markers, unchanged Pod UID and exactly two Pod revision increments.
+It then runs the remaining lifecycle assertions.
+
+## Architecture verification
+
+```sh
+lanes/C/arm64
+# Run on physical or virtual Linux arm64 hardware for native acceptance
+lanes/C/native-arm64
+```
+
+On x86_64, arm64 converts the 12 lane test bodies into one Blood entry point,
+cross-compiles and links statically with Zig 0.14.0 (override ZIG with its
+absolute path), checks the ELF architecture and executes with qemu-aarch64-static.
+That run exited 0 with QEMU 11.1.2. On aarch64 the same command runs the
+ordinary lane tests. The native-arm64 gate also requires both live runs and
+root verification. This host is x86_64, so native arm64 remains outstanding.
+
 ## Boundaries
 
-Real host filesystem reads and Blood JSON codecs exercise the frozen contract.
-Nodes, readiness and API deliveries are fixtures. This single-writer model
-assumes trusted listed state, monotone local revisions and identical equal
-revisions. One explicit Service per Deployment, one local claim, unit Pod
-capacity and one ReplicaSet per owner cover the lane. No selector joins,
-rolling updates, durable API transactions, live watches, worker mounts or
-network programming were tested. Integration must supply authoritative UIDs,
-revision translation, persistence, retries and periodic resync. The code adds
-no runtime process or native dependency. Linux arm64 remains unverified.
+The standalone tests use synthetic nodes and frozen v0 inputs. The live
+profile supports one node, one packaged workload, one fixed claim and one
+Service. Multi-node scheduling, rolling updates, host reboot, loss of the
+supervisor and native arm64 execution are outside the evidence here. The
+cross-build covers controller logic and fixture decoding only.

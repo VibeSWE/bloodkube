@@ -145,3 +145,36 @@ fn drain(mut c: Controller) {
         for i in 0..c.rows.len() { place(mut c.rows[i],mut c.cluster) }
     }
 }
+
+// A complete single-slot API list at one store revision. Empty identities
+// represent absent objects. Rebuild from durable IDs after a watch gap or
+// restart, including a Pod created before the binding was committed.
+struct ListedSlot {
+    revision: u64, rs: str, owner: str, pod: str, pod_owner: str,
+    node: str, claim: str
+}
+
+fn listed_plan(move desired: Deployment, move nodes: Vec<Node>, listed: ListedSlot) -> Controller {
+    let c = controller()
+    c.cluster.creates = listed.revision
+    c.cluster.nodes = move nodes
+    let _ = watch(mut c, move desired)
+    if !listed.rs.is_empty() {
+        c.rows[0].owner = listed.owner.clone()
+        c.rows[0].rs = listed.rs.clone()
+    }
+    if !listed.pod.is_empty() {
+        c.rows[0].pods.push(Pod {
+            uid: listed.pod.clone(), owner: listed.pod_owner.clone(), slot: 0,
+            claim: listed.claim.clone(), removed: listed.rs.is_empty()
+        })
+        if !listed.node.is_empty() {
+            c.cluster.bindings.insert(listed.pod.clone(),listed.node.clone())
+            if !listed.claim.is_empty() {
+                c.cluster.pins.insert(listed.claim.clone(),listed.node.clone())
+            }
+        }
+    }
+    drain(mut c)
+    c
+}
