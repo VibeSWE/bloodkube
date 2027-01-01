@@ -1,6 +1,6 @@
 # S2 Linux OCI lifetime fixture v0
 
-**Linux arm64 and amd64 passed in diskless KVM guests.** The arm64 host run
+**Linux arm64 and amd64 passed both diskless and persistent-disk KVM tests.** The arm64 host run
 covered the same interruption and recovery without a delegated leaf.
 The combined S1/S2 executable also passed on both native targets.
 No simulator, service manager, external runtime, Blean or DST participated.
@@ -236,6 +236,59 @@ or libcrypto. The diskless guest checks identity persistence across
 invocations and rejects beta before any snapshot exists. These runs did
 not exercise TLS handshakes, host service restart or power loss. G0
 signoff and provider selection remain separate.
+
+### Mutual TLS, supervised restart and virtual power loss
+
+Follow the combined input recipe above with the native Blood 0.0.28
+toolchain first on PATH. Replace its final invocation with:
+
+```sh
+export PATH="$HOME/.blood/toolchains/v0.0.28:$PATH"
+blood --version
+"$tmp/vm.sh" --resilience
+```
+
+This mode also requires mkfs.ext4, an OpenSSL CLI supporting -not_before,
+a static BusyBox with runsv, sv and ip, and guest ext4 and virtio block
+drivers. The tested arm64 kernel needs its matching virtio_mmio.ko
+(override VIRTIO_MMIO when the guest and host kernel versions differ).
+Each run generates disposable certificates and a private 64 MiB raw
+ext4 disk in scratch. The VM has no NIC. Only guest loopback is enabled.
+Guest init prepares the mounts, then runs the tests as UID 1000.
+
+| Check | arm64 | amd64 |
+| --- | --- | --- |
+| Blood 0.0.28 revision | cfa97bf2 | de7e0ab5 |
+| Combined tests | 2/2 | 2/2 |
+| Mutual handshake and application acknowledgement | TLS 1.3 | TLS 1.3 |
+| Wrong name / missing client certificate | 66 / 70 | 66 / 70 |
+| BusyBox runsv restart after sv kill | PID 99 → 125 | PID 96 → 123 |
+| Fresh identity after QEMU SIGKILL | gamma | gamma |
+| Wrong identity after cold boot | 65 | 65 |
+| Post-recovery OCI probe | PID 108, exit 37 | PID 107, exit 37 |
+
+The pinned binaries matched both combined ELF hashes above. The local
+default had changed to 0.0.29, so the final arm64 result uses an explicit
+0.0.28 PATH. The first arm64 guest reported certificate error 9 because
+its clock started in 1970. Guest init now seeds a missing clock from the
+build timestamp. Certificate validation stays enabled. The disposable C
+peer requires a verified client certificate and confirms both rejected
+handshakes, including absence of the client certificate for the last
+connection. The peer is a test tool outside the combined executable.
+
+The supervisor observes two ready lines, a changed live executable PID,
+the old process gone and exact alpha identity bytes. It then stops the
+service. In a separate fresh directory the same binary writes gamma.
+On the first ready gamma line the harness kills its own QEMU process,
+requires SIGKILL status and boots the same disk with cache=none. Before
+any service rewrite it compares both identities byte for byte and checks
+for leftover files in the fresh directory. It verifies a rejected beta
+request preserves gamma, starts gamma again and runs the S1/S2 regression.
+
+This covers BusyBox supervision and an abrupt guest loss after readiness.
+Host power stayed on. Physical device cache loss, cuts during the write,
+systemd policy and recovery of a running workload across reboot remain
+untested.
 
 ### S1 handoff
 

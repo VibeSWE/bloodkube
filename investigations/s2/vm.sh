@@ -9,7 +9,8 @@ mkdir "$tmp"
 trap 'rm -rf "$scratch"' EXIT
 cp main.blood native.c probe.S pack.py "$tmp/"
 case ${1:-} in
-    --combined)
+    --combined|--resilience)
+        if [[ $1 == --resilience ]]; then cp -R resilience "$tmp/"; fi
         provider=$(realpath "${OPENSSL_BUILD:?native OpenSSL build directory}")
         cp investigations/s1/{host.blood,package.blood,bridge.c,probe.py} "$tmp/"
         patch --batch -F0 -d "$tmp" -p1 < g0/combine.patch
@@ -32,7 +33,7 @@ python3 pack.py
 blood load .
 blood check
 blood test
-if [[ ${1:-} == --combined ]]; then
+if [[ -e host.blood ]]; then
     blood build sone.main --offline --opt 2 -o guest/s2
     grep -q -- '-O2 .*-fno-vectorize -fno-slp-vectorize' flags
     sha256sum vendor/lib/*.a guest/s2
@@ -96,6 +97,7 @@ mount -t proc proc /proc
 mount -t sysfs sysfs /sys
 mount -t cgroup2 none /sys/fs/cgroup
 uname -a
+if [ -e /resilience ]; then sh /resilience; fi
 cd /sys/fs/cgroup
 echo +pids > cgroup.subtree_control
 mkdir test
@@ -117,11 +119,15 @@ test "$(cat "$S2_TEST_LEAF/pids.current")" = 0
 rmdir /sys/fs/cgroup/test/anchor "$S2_TEST_LEAF" /sys/fs/cgroup/test
 echo S2_VM_PASS
 INIT
+if [[ ${1:-} == --resilience ]]; then source resilience/prepare.sh; fi
 chmod 755 guest/init
 (cd guest && find . -print0 | cpio -o -0 -H newc --owner=0:0 --quiet) > initrd
-timeout 45 env LD_LIBRARY_PATH="${QEMU_LIB:-}" "$QEMU" \
-    -M "$machine" -cpu host -smp 2 -m 512 \
-    -nodefaults -nographic -serial stdio -monitor none -nic none -no-reboot \
-    -kernel "$KERNEL" -append "console=$console quiet panic=1 rdinit=/init" \
-    -initrd initrd | tee serial
-grep -qx S2_VM_PASS < <(tr -d '\r' < serial)
+vm=("$QEMU" -M "$machine" -cpu host -smp 2 -m 512
+    -nodefaults -nographic -serial stdio -monitor none -nic none -no-reboot
+    -kernel "$KERNEL" -initrd initrd -append "console=$console quiet panic=1 rdinit=/init")
+if [[ ${1:-} == --resilience ]]; then
+    timeout 90 python3 resilience/cut.py "${vm[@]}"
+else
+    timeout 45 env LD_LIBRARY_PATH="${QEMU_LIB:-}" "${vm[@]}" | tee serial
+    grep -qx S2_VM_PASS < <(tr -d '\r' < serial)
+fi
