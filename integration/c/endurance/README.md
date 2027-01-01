@@ -48,7 +48,7 @@ its disposable keys. Run acceptance once per architecture.
 | Stale UIDs | UIDs are revisions, so one watermark fences all retired Pods. Every Pod and EndpointSlice read, watch event and byte served through the ClusterIP is checked. Deletes with the old UID must fail |
 | Acknowledged writes | A separate writer updates 16 unmanaged Pods. After each API or supervisor restart, every acknowledged object must match the API. Each acknowledged revision is also looked up in the WAL by an independent reader. Only the single unanswered write may go either way |
 | Plateau | RSS, anonymous memory, FDs and threads of each role with traffic paused. Growth compares the last and first quarter after warm-up, over the run and within each long-lived process |
-| Orphans | Exactly six processes when serving and three when scaled to zero. Also checks addresses, routes, rules, mounts, files, one archive per attempt and the retained marker |
+| Orphans | Exactly six processes when serving and three when scaled to zero. Also checks addresses, routes, rules, mounts, files, the newest 32 attempts and the retained marker |
 
 Limits and schedules are in [gate.py](gate.py). Smoke latency limits are loose
 because it runs on shared hosts. Acceptance requires steady p99 under 250 ms,
@@ -107,4 +107,4 @@ service manager to restart it, so any such exit fails the run.
 - The profile has one node, one replica, one Service and the embedded probe. No cgroup limits apply.
 - The test issuer signs for the whole run, so certificate renewal is not exercised.
 - Worker exits outside an injected fault are seen only if the supervisor gives up.
-- Attempt archives grow by design. Disk use is recorded but has no limit.
+- The embedded probe reaches the 32-record retention limit before the 64 KiB byte limit. Total disk use is recorded.

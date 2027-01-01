@@ -80,6 +80,19 @@ class Files(unittest.TestCase):
         self.node.clean_files()
         self.node.count.assert_called_with("clean_slots")
 
+    def test_retention_window(self):
+        work = self.node.work
+        for i in range(2, 34):
+            (work/f"exit-{i}").touch()
+        (work/"journal").write_text(json.dumps(dict(generation=33)))
+        with self.assertRaisesRegex(AssertionError, "unexpected .*exit-1"):
+            self.node.clean_files()
+        (work/"exit-1").unlink()
+        self.node.clean_files()
+        (work/"exit-5").rename(work/"exit-1")
+        with self.assertRaisesRegex(AssertionError, "missing .*exit-5"):
+            self.node.clean_files()
+
     def test_changed_marker_fails_with_both_values(self):
         for value in ("u7", ""):
             (self.node.work/"claim/marker").write_text(value)

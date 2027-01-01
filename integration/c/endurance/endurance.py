@@ -507,8 +507,11 @@ class Node:
         self.slot_names = self.slot_names or names
         assert names == self.slot_names, (names, self.slot_names)
         journal = json.loads((self.work/"journal").read_text())
-        # One archive per launched generation, so no attempt disappears unrecorded.
-        assert len(archives) == journal["generation"], (len(archives), journal["generation"])
+        # Lane D retains the newest 32 attempts. These small embedded-probe
+        # journals reach the count limit before the 64 KiB byte limit.
+        last = journal["generation"]
+        expected = {f"exit-{i}" for i in range(max(1, last - 31), last + 1)}
+        assert archives == expected, f"missing {expected - archives}, unexpected {archives - expected}"
         now = mount_table(Path("/proc/self/mountinfo").read_text())
         lost = check_mounts(self.mounts, now, self.root)
         if lost:
