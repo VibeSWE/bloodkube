@@ -2,17 +2,30 @@ Linux 6.17.8-orbstack-00308-g8f9c941121b1 aarch64 PATH HOME cache modules absent
 before 14 after 14
 ready alpha pid 15 inode 8
 ready alpha pid 16 inode 10
-SIGKILL/restart replaced inode, mismatch x2 unchanged (65), OCI stub (78)
+SIGKILL/restart replaced inode, mismatch x2 unchanged (65)
+BLOCKED budget: S2_TEST_LEAF unset
+anchor=20 probe=21 sha256:9f8b48433262e751cf4059a6eb652700d4bbca6ff9b4eae83e42ac68fcc92374
+probe=21 stdout=A
+worker=22 request=pod/2 reply=pod/2|21|A|running
+worker=22 reaped SIGKILL
+probe=21 stdout=B
+worker=23 request=pod/1 reply=stale
+worker=24 request=pod/2 reply=pod/2|21|AB|running
+probe=21 stdout=C
+reaped probe=21 status=37
+worker=25 request=pod/2 reply=pod/2|21|ABC|37
+OCI recovery, exit and cleanup passed
 trusted TLSv1.3
 rejected wrong-name SSLV3_ALERT_BAD_CERTIFICATE client exit 66
 rejected tls TLSV1_ALERT_UNKNOWN_CA client exit 67
-execve("/host", ["/host", "exec"], 0xffff802aac40 /* 5 vars */) = 0
+pid 14
+execve("/host", ["/host", "exec"], 0xffff90c8f3c0 /* 5 vars */) = 0
 faccessat(AT_FDCWD, "/etc/ld.so.preload", R_OK) = -1 ENOENT (No such file or directory)
 openat(AT_FDCWD, "/etc/ld.so.cache", O_RDONLY|O_CLOEXEC) = 3
 close(3)                                = 0
 openat(AT_FDCWD, "/lib/aarch64-linux-gnu/libc.so.6", O_RDONLY|O_CLOEXEC) = 3
 close(3)                                = 0
-execve("/proc/self/exe", ["/proc/self/exe", "child"], 0xfffff07134f0 /* 5 vars */) = 0
+execve("/proc/self/exe", ["/proc/self/exe", "child"], 0xfffffdf57610 /* 5 vars */) = 0
 faccessat(AT_FDCWD, "/etc/ld.so.preload", R_OK) = -1 ENOENT (No such file or directory)
 openat(AT_FDCWD, "/etc/ld.so.cache", O_RDONLY|O_CLOEXEC) = 3
 close(3)                                = 0
@@ -20,22 +33,24 @@ openat(AT_FDCWD, "/lib/aarch64-linux-gnu/libc.so.6", O_RDONLY|O_CLOEXEC) = 3
 close(3)                                = 0
 exit_group(0)                           = ?
 +++ exited with 0 +++
-execve("/host", ["/host", "start", "alpha"], 0xffff802aabb0 /* 5 vars */) = 0
+pid 15
+execve("/host", ["/host", "start", "alpha"], 0xffff90c8f270 /* 5 vars */) = 0
 faccessat(AT_FDCWD, "/etc/ld.so.preload", R_OK) = -1 ENOENT (No such file or directory)
 openat(AT_FDCWD, "/etc/ld.so.cache", O_RDONLY|O_CLOEXEC) = 3
 close(3)                                = 0
 openat(AT_FDCWD, "/lib/aarch64-linux-gnu/libc.so.6", O_RDONLY|O_CLOEXEC) = 3
 close(3)                                = 0
-newfstatat(AT_FDCWD, "identity", 0xffffe81a2cb0, AT_SYMLINK_NOFOLLOW) = -1 ENOENT (No such file or directory)
-openat(AT_FDCWD, ".identity.blood-tmp-15-16921599103755150084", O_WRONLY|O_CREAT|O_EXCL|O_CLOEXEC, 0644) = 3
+newfstatat(AT_FDCWD, "identity", 0xffffc39f7190, AT_SYMLINK_NOFOLLOW) = -1 ENOENT (No such file or directory)
+openat(AT_FDCWD, ".identity.blood-tmp-15-7338478543854227252", O_WRONLY|O_CREAT|O_EXCL|O_CLOEXEC, 0644) = 3
 fsync(3)                                = 0
 close(3)                                = 0
-renameat(AT_FDCWD, ".identity.blood-tmp-15-16921599103755150084", AT_FDCWD, "identity") = 0
+renameat(AT_FDCWD, ".identity.blood-tmp-15-7338478543854227252", AT_FDCWD, "identity") = 0
 openat(AT_FDCWD, ".", O_RDONLY|O_CLOEXEC|O_DIRECTORY) = 3
 fsync(3)                                = 0
 close(3)                                = 0
 +++ killed by SIGKILL +++
-execve("/host", ["/host", "start", "alpha"], 0xffff802aabb0 /* 5 vars */) = 0
+pid 16
+execve("/host", ["/host", "start", "alpha"], 0xffff90c8f270 /* 5 vars */) = 0
 faccessat(AT_FDCWD, "/etc/ld.so.preload", R_OK) = -1 ENOENT (No such file or directory)
 openat(AT_FDCWD, "/etc/ld.so.cache", O_RDONLY|O_CLOEXEC) = 3
 close(3)                                = 0
@@ -44,15 +59,16 @@ close(3)                                = 0
 newfstatat(AT_FDCWD, "identity", {st_mode=S_IFREG|0600, st_size=5, ...}, AT_SYMLINK_NOFOLLOW) = 0
 openat(AT_FDCWD, "identity", O_RDONLY|O_CLOEXEC) = 3
 close(3)                                = 0
-openat(AT_FDCWD, ".identity.blood-tmp-16-2205850185623634193", O_WRONLY|O_CREAT|O_EXCL|O_CLOEXEC, 0644) = 3
+openat(AT_FDCWD, ".identity.blood-tmp-16-860968123900479005", O_WRONLY|O_CREAT|O_EXCL|O_CLOEXEC, 0644) = 3
 fsync(3)                                = 0
 close(3)                                = 0
-renameat(AT_FDCWD, ".identity.blood-tmp-16-2205850185623634193", AT_FDCWD, "identity") = 0
+renameat(AT_FDCWD, ".identity.blood-tmp-16-860968123900479005", AT_FDCWD, "identity") = 0
 openat(AT_FDCWD, ".", O_RDONLY|O_CLOEXEC|O_DIRECTORY) = 3
 fsync(3)                                = 0
 close(3)                                = 0
 +++ killed by SIGKILL +++
-execve("/host", ["/host", "start", "beta"], 0xffff802aad30 /* 5 vars */) = 0
+pid 17
+execve("/host", ["/host", "start", "beta"], 0xffff90c8f390 /* 5 vars */) = 0
 faccessat(AT_FDCWD, "/etc/ld.so.preload", R_OK) = -1 ENOENT (No such file or directory)
 openat(AT_FDCWD, "/etc/ld.so.cache", O_RDONLY|O_CLOEXEC) = 3
 close(3)                                = 0
@@ -63,7 +79,8 @@ openat(AT_FDCWD, "identity", O_RDONLY|O_CLOEXEC) = 3
 close(3)                                = 0
 exit_group(65)                          = ?
 +++ exited with 65 +++
-execve("/host", ["/host", "start", "beta"], 0xffff802aacd0 /* 5 vars */) = 0
+pid 18
+execve("/host", ["/host", "start", "beta"], 0xffff90c8f420 /* 5 vars */) = 0
 faccessat(AT_FDCWD, "/etc/ld.so.preload", R_OK) = -1 ENOENT (No such file or directory)
 openat(AT_FDCWD, "/etc/ld.so.cache", O_RDONLY|O_CLOEXEC) = 3
 close(3)                                = 0
@@ -74,7 +91,8 @@ openat(AT_FDCWD, "identity", O_RDONLY|O_CLOEXEC) = 3
 close(3)                                = 0
 exit_group(65)                          = ?
 +++ exited with 65 +++
-execve("/host", ["/host", "oci", "alpha"], 0xffff802aad90 /* 5 vars */) = 0
+pid 19
+execve("/host", ["/host", "oci", "beta"], 0xffff90c8f4b0 /* 5 vars */) = 0
 faccessat(AT_FDCWD, "/etc/ld.so.preload", R_OK) = -1 ENOENT (No such file or directory)
 openat(AT_FDCWD, "/etc/ld.so.cache", O_RDONLY|O_CLOEXEC) = 3
 close(3)                                = 0
@@ -83,16 +101,148 @@ close(3)                                = 0
 newfstatat(AT_FDCWD, "identity", {st_mode=S_IFREG|0600, st_size=5, ...}, AT_SYMLINK_NOFOLLOW) = 0
 openat(AT_FDCWD, "identity", O_RDONLY|O_CLOEXEC) = 3
 close(3)                                = 0
-openat(AT_FDCWD, ".identity.blood-tmp-19-8549636655172064058", O_WRONLY|O_CREAT|O_EXCL|O_CLOEXEC, 0644) = 3
+exit_group(65)                          = ?
++++ exited with 65 +++
+pid 20
+execve("/host", ["/host", "oci", "alpha"], 0xffff90c8f420 /* 5 vars */) = 0
+faccessat(AT_FDCWD, "/etc/ld.so.preload", R_OK) = -1 ENOENT (No such file or directory)
+openat(AT_FDCWD, "/etc/ld.so.cache", O_RDONLY|O_CLOEXEC) = 3
+close(3)                                = 0
+openat(AT_FDCWD, "/lib/aarch64-linux-gnu/libc.so.6", O_RDONLY|O_CLOEXEC) = 3
+close(3)                                = 0
+newfstatat(AT_FDCWD, "identity", {st_mode=S_IFREG|0600, st_size=5, ...}, AT_SYMLINK_NOFOLLOW) = 0
+openat(AT_FDCWD, "identity", O_RDONLY|O_CLOEXEC) = 3
+close(3)                                = 0
+openat(AT_FDCWD, ".identity.blood-tmp-20-2756744400603018540", O_WRONLY|O_CREAT|O_EXCL|O_CLOEXEC, 0644) = 3
 fsync(3)                                = 0
 close(3)                                = 0
-renameat(AT_FDCWD, ".identity.blood-tmp-19-8549636655172064058", AT_FDCWD, "identity") = 0
+renameat(AT_FDCWD, ".identity.blood-tmp-20-2756744400603018540", AT_FDCWD, "identity") = 0
 openat(AT_FDCWD, ".", O_RDONLY|O_CLOEXEC|O_DIRECTORY) = 3
 fsync(3)                                = 0
 close(3)                                = 0
-exit_group(78)                          = ?
-+++ exited with 78 +++
-execve("/host", ["/host", "tls"], 0xffff802b23f0 /* 6 vars */) = 0
+mkdirat(AT_FDCWD, "root", 0700)         = 0
+openat(AT_FDCWD, "root/probe", O_WRONLY|O_CREAT|O_EXCL, 0700) = 3
+close(3)                                = 0
+clone(child_stack=0xaaaac63acb30, flags=CLONE_NEWNS|CLONE_NEWUSER|CLONE_NEWPID|SIGCHLD) = 21
+close(3)                                = 0
+close(6)                                = 0
+openat(AT_FDCWD, "/proc/21", O_RDONLY|O_CLOEXEC|O_DIRECTORY) = 3
+openat(3, "setgroups", O_WRONLY|O_CLOEXEC) = 6
+close(6)                                = 0
+openat(3, "uid_map", O_WRONLY|O_CLOEXEC) = 6
+close(6)                                = 0
+openat(3, "gid_map", O_WRONLY|O_CLOEXEC) = 6
+close(6)                                = 0
+close(3)                                = 0
+wait4(21, 0xffffc6d1c098, WNOHANG, NULL) = 0
+newfstatat(AT_FDCWD, "snapshot", 0xffffc6d1be30, AT_SYMLINK_NOFOLLOW) = -1 ENOENT (No such file or directory)
+openat(AT_FDCWD, ".snapshot.blood-tmp-20-17441751186960334101", O_WRONLY|O_CREAT|O_EXCL|O_CLOEXEC, 0600) = 3
+fsync(3)                                = 0
+close(3)                                = 0
+renameat(AT_FDCWD, ".snapshot.blood-tmp-20-17441751186960334101", AT_FDCWD, "snapshot") = 0
+openat(AT_FDCWD, ".", O_RDONLY|O_CLOEXEC|O_DIRECTORY) = 3
+fsync(3)                                = 0
+close(3)                                = 0
+clone(child_stack=NULL, flags=CLONE_CHILD_CLEARTID|CLONE_CHILD_SETTID|SIGCHLD, child_tidptr=0xffff84e290f0) = 22
+close(6)                                = 0
+kill(22, SIGKILL)                       = 0
+wait4(22, [{WIFSIGNALED(s) && WTERMSIG(s) == SIGKILL}], 0, NULL) = 22
+--- SIGCHLD {si_signo=SIGCHLD, si_code=CLD_KILLED, si_pid=22, si_uid=65534, si_status=SIGKILL, si_utime=0, si_stime=0} ---
+close(3)                                = 0
+wait4(21, 0xffffc6d1c098, WNOHANG, NULL) = 0
+newfstatat(AT_FDCWD, "snapshot", {st_mode=S_IFREG|0600, st_size=18, ...}, AT_SYMLINK_NOFOLLOW) = 0
+openat(AT_FDCWD, ".snapshot.blood-tmp-20-15350939058712701130", O_WRONLY|O_CREAT|O_EXCL|O_CLOEXEC, 0600) = 3
+fsync(3)                                = 0
+close(3)                                = 0
+renameat(AT_FDCWD, ".snapshot.blood-tmp-20-15350939058712701130", AT_FDCWD, "snapshot") = 0
+openat(AT_FDCWD, ".", O_RDONLY|O_CLOEXEC|O_DIRECTORY) = 3
+fsync(3)                                = 0
+close(3)                                = 0
+clone(child_stack=NULL, flags=CLONE_CHILD_CLEARTID|CLONE_CHILD_SETTID|SIGCHLD, child_tidptr=0xffff84e290f0) = 23
+close(6)                                = 0
+wait4(23, [{WIFEXITED(s) && WEXITSTATUS(s) == 0}], 0, NULL) = 23
+--- SIGCHLD {si_signo=SIGCHLD, si_code=CLD_EXITED, si_pid=23, si_uid=65534, si_status=0, si_utime=0, si_stime=0} ---
+close(3)                                = 0
+clone(child_stack=NULL, flags=CLONE_CHILD_CLEARTID|CLONE_CHILD_SETTID|SIGCHLD, child_tidptr=0xffff84e290f0) = 24
+close(6)                                = 0
+wait4(24, [{WIFEXITED(s) && WEXITSTATUS(s) == 0}], 0, NULL) = 24
+--- SIGCHLD {si_signo=SIGCHLD, si_code=CLD_EXITED, si_pid=24, si_uid=65534, si_status=0, si_utime=0, si_stime=0} ---
+close(3)                                = 0
+wait4(21, [{WIFEXITED(s) && WEXITSTATUS(s) == 37}], 0, NULL) = 21
+--- SIGCHLD {si_signo=SIGCHLD, si_code=CLD_EXITED, si_pid=21, si_uid=65534, si_status=37, si_utime=0, si_stime=0} ---
+close(4)                                = 0
+close(5)                                = 0
+unlinkat(AT_FDCWD, "root/probe", 0)     = 0
+unlinkat(AT_FDCWD, "root", AT_REMOVEDIR) = 0
+newfstatat(AT_FDCWD, "snapshot", {st_mode=S_IFREG|0600, st_size=19, ...}, AT_SYMLINK_NOFOLLOW) = 0
+openat(AT_FDCWD, ".snapshot.blood-tmp-20-14653282471252232526", O_WRONLY|O_CREAT|O_EXCL|O_CLOEXEC, 0600) = 3
+fsync(3)                                = 0
+close(3)                                = 0
+renameat(AT_FDCWD, ".snapshot.blood-tmp-20-14653282471252232526", AT_FDCWD, "snapshot") = 0
+openat(AT_FDCWD, ".", O_RDONLY|O_CLOEXEC|O_DIRECTORY) = 3
+fsync(3)                                = 0
+close(3)                                = 0
+clone(child_stack=NULL, flags=CLONE_CHILD_CLEARTID|CLONE_CHILD_SETTID|SIGCHLD, child_tidptr=0xffff84e290f0) = 25
+close(4)                                = 0
+wait4(25, [{WIFEXITED(s) && WEXITSTATUS(s) == 0}], 0, NULL) = 25
+--- SIGCHLD {si_signo=SIGCHLD, si_code=CLD_EXITED, si_pid=25, si_uid=65534, si_status=0, si_utime=0, si_stime=0} ---
+close(3)                                = 0
+exit_group(0)                           = ?
++++ exited with 0 +++
+pid 25
+execve("/proc/self/exe", ["sone", "oci-worker", "pod/2", "read"], 0xffffc6d1c918 /* 5 vars */) = 0
+faccessat(AT_FDCWD, "/etc/ld.so.preload", R_OK) = -1 ENOENT (No such file or directory)
+openat(AT_FDCWD, "/etc/ld.so.cache", O_RDONLY|O_CLOEXEC) = 3
+close(3)                                = 0
+openat(AT_FDCWD, "/lib/aarch64-linux-gnu/libc.so.6", O_RDONLY|O_CLOEXEC) = 3
+close(3)                                = 0
+openat(AT_FDCWD, "snapshot", O_RDONLY|O_CLOEXEC) = 3
+close(3)                                = 0
+exit_group(0)                           = ?
++++ exited with 0 +++
+pid 24
+execve("/proc/self/exe", ["sone", "oci-worker", "pod/2", "read"], 0xffffc6d1c918 /* 5 vars */) = 0
+faccessat(AT_FDCWD, "/etc/ld.so.preload", R_OK) = -1 ENOENT (No such file or directory)
+openat(AT_FDCWD, "/etc/ld.so.cache", O_RDONLY|O_CLOEXEC) = 3
+close(3)                                = 0
+openat(AT_FDCWD, "/lib/aarch64-linux-gnu/libc.so.6", O_RDONLY|O_CLOEXEC) = 3
+close(3)                                = 0
+openat(AT_FDCWD, "snapshot", O_RDONLY|O_CLOEXEC) = 3
+close(3)                                = 0
+exit_group(0)                           = ?
++++ exited with 0 +++
+pid 23
+execve("/proc/self/exe", ["sone", "oci-worker", "pod/1", "read"], 0xffffc6d1c918 /* 5 vars */) = 0
+faccessat(AT_FDCWD, "/etc/ld.so.preload", R_OK) = -1 ENOENT (No such file or directory)
+openat(AT_FDCWD, "/etc/ld.so.cache", O_RDONLY|O_CLOEXEC) = 3
+close(3)                                = 0
+openat(AT_FDCWD, "/lib/aarch64-linux-gnu/libc.so.6", O_RDONLY|O_CLOEXEC) = 3
+close(3)                                = 0
+openat(AT_FDCWD, "snapshot", O_RDONLY|O_CLOEXEC) = 3
+close(3)                                = 0
+exit_group(0)                           = ?
++++ exited with 0 +++
+pid 22
+execve("/proc/self/exe", ["sone", "oci-worker", "pod/2", "park"], 0xffffc6d1c918 /* 5 vars */) = 0
+faccessat(AT_FDCWD, "/etc/ld.so.preload", R_OK) = -1 ENOENT (No such file or directory)
+openat(AT_FDCWD, "/etc/ld.so.cache", O_RDONLY|O_CLOEXEC) = 3
+close(3)                                = 0
+openat(AT_FDCWD, "/lib/aarch64-linux-gnu/libc.so.6", O_RDONLY|O_CLOEXEC) = 3
+close(3)                                = 0
+openat(AT_FDCWD, "snapshot", O_RDONLY|O_CLOEXEC) = 3
+close(3)                                = 0
++++ killed by SIGKILL +++
+pid 21
+close(4)                                = 0
+close(5)                                = 0
+mount(NULL, "/", NULL, MS_REC|MS_PRIVATE, NULL) = 0
+chroot("root")                          = 0
+chdir("/")                              = 0
+execve("/probe", ["/probe"], 0xaaaac63acb08 /* 0 vars */) = 0
+exit(37)                                = ?
++++ exited with 37 +++
+pid 28
+execve("/host", ["/host", "tls"], 0xffff90ca6e30 /* 6 vars */) = 0
 faccessat(AT_FDCWD, "/etc/ld.so.preload", R_OK) = -1 ENOENT (No such file or directory)
 openat(AT_FDCWD, "/etc/ld.so.cache", O_RDONLY|O_CLOEXEC) = 3
 close(3)                                = 0
@@ -101,13 +251,14 @@ close(3)                                = 0
 socket(AF_INET, SOCK_STREAM, IPPROTO_IP) = 3
 openat(AT_FDCWD, "trust.pem", O_RDONLY) = 4
 close(4)                                = 0
-connect(3, {sa_family=AF_INET, sin_port=htons(49155), sin_addr=inet_addr("127.0.0.1")}, 16) = 0
+connect(3, {sa_family=AF_INET, sin_port=htons(41527), sin_addr=inet_addr("127.0.0.1")}, 16) = 0
 openat(AT_FDCWD, "/etc/localtime", O_RDONLY|O_CLOEXEC) = 4
 close(4)                                = 0
 close(3)                                = 0
 exit_group(0)                           = ?
 +++ exited with 0 +++
-execve("/host", ["/host", "wrong-name"], 0xffff802b29b0 /* 6 vars */) = 0
+pid 29
+execve("/host", ["/host", "wrong-name"], 0xffff90ca70b0 /* 6 vars */) = 0
 faccessat(AT_FDCWD, "/etc/ld.so.preload", R_OK) = -1 ENOENT (No such file or directory)
 openat(AT_FDCWD, "/etc/ld.so.cache", O_RDONLY|O_CLOEXEC) = 3
 close(3)                                = 0
@@ -116,13 +267,14 @@ close(3)                                = 0
 socket(AF_INET, SOCK_STREAM, IPPROTO_IP) = 3
 openat(AT_FDCWD, "trust.pem", O_RDONLY) = 4
 close(4)                                = 0
-connect(3, {sa_family=AF_INET, sin_port=htons(46139), sin_addr=inet_addr("127.0.0.1")}, 16) = 0
+connect(3, {sa_family=AF_INET, sin_port=htons(50555), sin_addr=inet_addr("127.0.0.1")}, 16) = 0
 openat(AT_FDCWD, "/etc/localtime", O_RDONLY|O_CLOEXEC) = 4
 close(4)                                = 0
 close(3)                                = 0
 exit_group(66)                          = ?
 +++ exited with 66 +++
-execve("/host", ["/host", "tls"], 0xffff802b2970 /* 6 vars */) = 0
+pid 30
+execve("/host", ["/host", "tls"], 0xffff90ca6fb0 /* 6 vars */) = 0
 faccessat(AT_FDCWD, "/etc/ld.so.preload", R_OK) = -1 ENOENT (No such file or directory)
 openat(AT_FDCWD, "/etc/ld.so.cache", O_RDONLY|O_CLOEXEC) = 3
 close(3)                                = 0
@@ -131,7 +283,7 @@ close(3)                                = 0
 socket(AF_INET, SOCK_STREAM, IPPROTO_IP) = 3
 openat(AT_FDCWD, "trust.pem", O_RDONLY) = 4
 close(4)                                = 0
-connect(3, {sa_family=AF_INET, sin_port=htons(53405), sin_addr=inet_addr("127.0.0.1")}, 16) = 0
+connect(3, {sa_family=AF_INET, sin_port=htons(48445), sin_addr=inet_addr("127.0.0.1")}, 16) = 0
 close(3)                                = 0
 exit_group(67)                          = ?
 +++ exited with 67 +++

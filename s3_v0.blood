@@ -41,6 +41,6 @@ pub fn s3_valid_result(r: S3ResultV0) -> bool {
         || r.code == "allow" || r.code == "denied") && r.retry == "none"
 }
 
-pub fn s3_allowed(a: S3AuthV0) -> bool {
+priv fn s3_allowed(a: S3AuthV0) -> bool {
     a.verb == "get" && !a.assigned.is_empty() && a.principal == "system:node:${a.assigned}"
 }

@@ -398,8 +398,8 @@ test "C6 synthetic C5 snapshot initializes empty accounting and floors" {
 
 test "C4 requires a relist for pre-cursor snapshots" {
     let legacy = "{\"rows\":[],\"cluster\":{\"nodes\":[],\"pins\":{},\"bindings\":{},\"creates\":0,\"binds\":0}}"
-    let _ = control_restore(legacy) catch { _ => return }
-    assert false
+    let restored = try control_restore(legacy)
+    assert restored.is_err()
 }
 
 // Compare the volatile indexes with a full scan of an idle controller.

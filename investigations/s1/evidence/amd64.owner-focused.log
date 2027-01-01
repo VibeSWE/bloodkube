@@ -1,0 +1,29 @@
+btrfs
+679c1b097c9b068469668ad8b1d3d1827c899dad208691697a882ea7934daf2e  .blood/work/amd64-host
+7.2.8-9-omarchy amd64 ELF sha256 679c1b097c9b068469668ad8b1d3d1827c899dad208691697a882ea7934daf2e
+control: second fork denied with EAGAIN, pids.events max=1
+limits: cpu.max=20000 100000 memory.max=33554432 memory.swap.max=0
+CPU control: {'usage_usec': 121141, 'nr_throttled': 6, 'throttled_usec': 404298}
+memory control: SIGKILL {'max': 37, 'oom': 1, 'oom_kill': 1}
+lo               UNKNOWN        00:00:00:00:00:00 <LOOPBACK,UP,LOWER_UP>
+owner direct trial 1: owner=3981988 probe=3981989 attach=SIGKILL denied=10 resume=ABC/37 launches=1 leaf=empty
+owner direct trial 2: owner=3982040 probe=3982041 attach=SIGKILL denied=10 resume=ABC/37 launches=1 leaf=empty
+ownerprobe twice: direct denied=10 resume=ABC/37 observed=ok duplicate=u1/1 launches=1 leaf=empty
+owner guarded trial 1: owner=3982189 probe=3982190 attach=SIGKILL denied=10 resume=ABC/37 launches=1 leaf=empty
+owner guarded trial 2: owner=3982233 probe=3982234 attach=SIGKILL denied=10 resume=ABC/37 launches=1 leaf=empty
+ownerprobe twice: guarded denied=10 resume=ABC/37 observed=ok duplicate=u1/1 launches=1 leaf=empty
+SIGKILL owner=3982302 standby=3982301 live probe=3982303 starttime=550087400 unchanged
+owner takeover trial 1: owner=3982301 probe=3982303 attach=SIGKILL denied=10 resume=ABC/37 launches=1 leaf=empty
+SIGKILL owner=3982326 standby=3982325 live probe=3982327 starttime=550087439 unchanged
+owner takeover trial 2: owner=3982325 probe=3982327 attach=SIGKILL denied=10 resume=ABC/37 launches=1 leaf=empty
+ownerprobe twice: takeover denied=10 resume=ABC/37 observed=ok duplicate=u1/1 launches=1 leaf=empty
+SIGKILL guard=3982349 live owner=3982350 probe=3982351 unchanged
+owner guard-loss trial 1: owner=3982350 probe=3982351 attach=SIGKILL denied=10 resume=ABC/37 launches=1 leaf=empty
+SIGKILL guard=3982373 live owner=3982374 probe=3982375 unchanged
+owner guard-loss trial 2: owner=3982374 probe=3982375 attach=SIGKILL denied=10 resume=ABC/37 launches=1 leaf=empty
+ownerprobe twice: guard-loss denied=10 resume=ABC/37 observed=ok duplicate=u1/1 launches=1 leaf=empty
+launch-loss trial 1: SIGKILL owner=3982398 before first gate byte, guard=3982397 exit=75 reaped probe=3982399 lock=free leaf=empty
+launch-loss trial 2: SIGKILL owner=3982406 before first gate byte, guard=3982405 exit=75 reaped probe=3982407 lock=free leaf=empty
+ownerprobe twice: launch-loss guard=75 reaped=1 refused=3 launches=1 lock=free leaf=empty
+probe: CPU usage 4538 us, no additional memory events
+cleanup: probe leaf empty, pids.current=0, removed

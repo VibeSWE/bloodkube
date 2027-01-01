@@ -2,7 +2,19 @@ Linux 6.17.8-orbstack-00308-g8f9c941121b1 aarch64 PATH HOME cache modules absent
 before 7 after 7
 ready alpha pid 8 inode 4
 ready alpha pid 9 inode 5
-SIGKILL/restart replaced inode, mismatch x2 unchanged (65), OCI stub (78)
+SIGKILL/restart replaced inode, mismatch x2 unchanged (65)
+BLOCKED budget: S2_TEST_LEAF unset
+anchor=13 probe=14 sha256:9f8b48433262e751cf4059a6eb652700d4bbca6ff9b4eae83e42ac68fcc92374
+probe=14 stdout=A
+worker=15 request=pod/2 reply=pod/2|14|A|running
+worker=15 reaped SIGKILL
+probe=14 stdout=B
+worker=16 request=pod/1 reply=stale
+worker=17 request=pod/2 reply=pod/2|14|AB|running
+probe=14 stdout=C
+reaped probe=14 status=37
+worker=18 request=pod/2 reply=pod/2|14|ABC|37
+OCI recovery, exit and cleanup passed
 trusted TLSv1.3
 rejected wrong-name SSLV3_ALERT_BAD_CERTIFICATE client exit 66
 rejected tls TLSV1_ALERT_UNKNOWN_CA client exit 67

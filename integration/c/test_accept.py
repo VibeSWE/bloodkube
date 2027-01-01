@@ -9,7 +9,7 @@ from accept import HERE, read_report, scale, verify_scale, verify_live
 
 class Qualification(unittest.TestCase):
     def setUp(self):
-        self.path = HERE / "evidence/review/amd64.scale.json"
+        self.path = HERE / "evidence/merge/amd64.scale.json"
         self.doc = read_report(self.path)
 
     def test_full(self):

@@ -1,0 +1,61 @@
+btrfs
+7.2.8-9-omarchy amd64 ELF sha256 67e8617dc9e5827d63da092a392efc5187c8dac161367a5d3afad8cb7e14cda1
+control: second fork denied with EAGAIN, pids.events max=1
+limits: cpu.max=20000 100000 memory.max=33554432 memory.swap.max=0
+CPU control: {'usage_usec': 120970, 'nr_throttled': 6, 'throttled_usec': 422175}
+memory control: SIGKILL {'max': 35, 'oom': 1, 'oom_kill': 1}
+lo               UNKNOWN        00:00:00:00:00:00 <LOOPBACK,UP,LOWER_UP>
+Linux 7.2.8-9-omarchy x86_64 PATH HOME cache modules absent
+before 1567366 after 1567366
+ready alpha pid 1567367 inode 11017603
+ready alpha pid 1567417 inode 11017624
+SIGKILL/restart replaced inode, mismatch x2 unchanged (65)
+budget verified: pid=1567487 pids.current=1 pids.max=1
+anchor=1567486 probe=1567487 sha256:7c631a589ed27d442b9282498b98bf00026ff555d06941459d8f6806d710bad2
+probe=1567487 stdout=A
+worker=1567495 request=pod/2 reply=pod/2|1567487|A|running
+worker=1567495 reaped SIGKILL
+probe=1567487 stdout=B
+worker=1567497 request=pod/1 reply=stale
+worker=1567498 request=pod/2 reply=pod/2|1567487|AB|running
+probe=1567487 stdout=C
+reaped probe=1567487 status=37
+worker=1567504 request=pod/2 reply=pod/2|1567487|ABC|37
+OCI recovery, exit and cleanup passed
+trusted TLSv1.3
+rejected wrong-name SSLV3_ALERT_BAD_CERTIFICATE client exit 66
+rejected tls TLSV1_ALERT_UNKNOWN_CA client exit 67
+probe: CPU usage 637 us, no additional memory events
+cleanup: probe leaf empty, pids.current=0, removed
+
+Repeat run
+btrfs
+PID-only regression passed
+7.2.8-9-omarchy amd64 ELF sha256 67e8617dc9e5827d63da092a392efc5187c8dac161367a5d3afad8cb7e14cda1
+control: second fork denied with EAGAIN, pids.events max=1
+limits: cpu.max=20000 100000 memory.max=33554432 memory.swap.max=0
+CPU control: {'usage_usec': 120553, 'nr_throttled': 6, 'throttled_usec': 430021}
+memory control: SIGKILL {'max': 37, 'oom': 1, 'oom_kill': 1}
+lo               UNKNOWN        00:00:00:00:00:00 <LOOPBACK,UP,LOWER_UP>
+Linux 7.2.8-9-omarchy x86_64 PATH HOME cache modules absent
+before 1567814 after 1567814
+ready alpha pid 1567815 inode 11017761
+ready alpha pid 1567958 inode 11017803
+SIGKILL/restart replaced inode, mismatch x2 unchanged (65)
+budget verified: pid=1567996 pids.current=1 pids.max=1
+anchor=1567995 probe=1567996 sha256:7c631a589ed27d442b9282498b98bf00026ff555d06941459d8f6806d710bad2
+probe=1567996 stdout=A
+worker=1568004 request=pod/2 reply=pod/2|1567996|A|running
+worker=1568004 reaped SIGKILL
+probe=1567996 stdout=B
+worker=1568011 request=pod/1 reply=stale
+worker=1568012 request=pod/2 reply=pod/2|1567996|AB|running
+probe=1567996 stdout=C
+reaped probe=1567996 status=37
+worker=1568015 request=pod/2 reply=pod/2|1567996|ABC|37
+OCI recovery, exit and cleanup passed
+trusted TLSv1.3
+rejected wrong-name SSLV3_ALERT_BAD_CERTIFICATE client exit 66
+rejected tls TLSV1_ALERT_UNKNOWN_CA client exit 67
+probe: CPU usage 1076 us, no additional memory events
+cleanup: probe leaf empty, pids.current=0, removed

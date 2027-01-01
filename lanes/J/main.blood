@@ -1,0 +1,323 @@
+namespace enroll
+
+extern service Native {
+    fn init() -> i32 = "j_init"
+    fn lock(take: i32) -> i32 = "j_lock"
+    fn now() -> u64 = "j_now"
+    fn save(name: [u8], data: [u8]) -> i32 = "j_save"
+    fn digest(data: [u8], mut buf: [u8]) -> i32 = "j_digest"
+    fn pin(mut buf: [u8]) -> i32 = "j_pin"
+    fn keys(issuer: i32, mut buf: [u8]) -> i32 = "j_keys"
+    fn verify(msg: [u8], keys: [u8]) -> i32 = "j_verify"
+    fn issue(serving: i32, key: [u8], mut buf: [u8]) -> i32 = "j_issue"
+    fn check(serving: i32, cert: [u8]) -> i32 = "j_check"
+    fn listen(link: i32, port: i32) -> i32 = "j_listen"
+    fn receive(link: i32, mut buf: [u8]) -> i32 = "j_receive"
+    fn peer(mut buf: [u8]) -> i32 = "j_peer"
+    fn send(line: [u8]) -> i32 = "j_send"
+    fn reply(line: [u8]) -> i32 = "fh_reply"
+    fn call(link: i32, port: i32, cert: [u8], msg: [u8], mut buf: [u8]) -> i32 = "j_call"
+}
+
+fn number(s: str) -> u64 {
+    try { std.num.parse_u64(s)? } catch {
+        std.Malformed { .. } => 0,
+        std.Overflow { .. } => 0
+    }
+}
+
+fn read(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    if std.sys.Fs.exists(path)? { return std.sys.Fs.read_text(path)? }
+    ""
+}
+
+fn value(buf: Vec<u8>, n: i32) -> str fails { std.Malformed } {
+    if n <= 0 { return "" }
+    std.text.from_utf8(buf.slice(0,n.to_u64()))?
+}
+
+fn digest(msg: str) -> str needs { Native } fails { std.Malformed } {
+    let buf = Vec.filled<u8>(64,0)
+    let n = Native.digest(msg,mut buf)
+    value(buf,n)?
+}
+
+fn pin() -> str needs { Native } fails { std.Malformed } {
+    let buf = Vec.filled<u8>(64,0)
+    let n = Native.pin(mut buf)
+    value(buf,n)?
+}
+
+fn keys(issuer: i32) -> str needs { Native } fails { std.Malformed } {
+    let buf = Vec.filled<u8>(136,0)
+    let n = Native.keys(issuer,mut buf)
+    value(buf,n)?
+}
+
+fn public_key(s: str) -> bool {
+    if s.len() != 44 || !s.ends_with("=") { return false }
+    for i in 0..43 {
+        let b = s.byte(i)
+        if !(b >= 65 && b <= 90 || b >= 97 && b <= 122 || b >= 48 && b <= 57 || b == 43 || b == 47) { return false }
+    }
+    "AEIMQUYcgkosw048".contains(s[42..43])
+}
+
+fn valid(p: Vec<str>, invitation: str, ca: str) -> bool {
+    p.len() == 9 && p[0] == "join" && invitation.len() == 64 && p[1] == invitation
+        && ca.len() == 64 && p[2] == ca && p[3] == "red" && p[4] == "n2" && p[5] == "worker"
+        && public_key(p[6]) && public_key(p[7]) && public_key(p[8])
+        && p[6] != p[7] && p[7] != p[8] && p[6] != p[8]
+}
+
+// After issuance the grant still identifies the approved keys. Its deadline
+// limits bootstrap only. Subsequent access requires a current mTLS leaf.
+fn bound(record: str, id: str) -> bool {
+    let a = record.split(" ")
+    a.len() == 2 && id.len() == 64 && a[0] == id && number(a[1]) > 0
+}
+
+fn approved(record: str, id: str, now: u64) -> bool {
+    let a = record.split(" ")
+    a.len() == 2 && a[0] == id && now < number(a[1])
+}
+
+// Store both leaves and the previous client certificate in one publication.
+// Only that predecessor may recover a lost renewal response.
+fn issue(p: Vec<str>, generation: u64, previous: str) -> str needs { Native } fails { std.Malformed } {
+    let buf = Vec.filled<u8>(4096,0)
+    let n = Native.issue(0,p[6],mut buf)
+    let client = value(buf,n)?
+    let m = Native.issue(1,p[7],mut buf)
+    let serving = value(buf,m)?
+    let bundle = "$generation $client $serving"
+    if client.is_empty() || serving.is_empty() || Native.save("issued","$bundle $previous") == 0 { return "denied" }
+    bundle
+}
+
+fn handle(msg: str) -> str needs { Native, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let pending = read("pending")?
+    let active = read("issued")?.split(" ")
+    if !read("revoked")?.is_empty() { return "denied" }
+    if msg.starts_with("join ") {
+        let p = msg.split(" ")
+        if !valid(p,read("invite")?,pin()?) || p[8] == read("combined")? || Native.verify(msg,"${p[6]} ${p[7]} ${p[8]}") == 0 { return "denied" }
+        let id = digest(msg)?
+        if id.is_empty() { return "denied" }
+        if pending.is_empty() {
+            if Native.save("pending",msg) == 0 { return "denied" }
+        } else if pending != msg { return "denied" }
+        let grant = read("approval")?
+        if grant.is_empty() { return "pending $id" }
+        if !approved(grant,id,Native.now()) { return "denied" }
+        if active.len() == 4 { return "${active[0]} ${active[1]} ${active[2]}" }
+        return issue(p,1,"-")?
+    }
+    if active.len() != 4 || !valid(pending.split(" "),read("invite")?,pin()?)
+        || !bound(read("approval")?,digest(pending)?) { return "denied" }
+    let buf = Vec.filled<u8>(4096,0)
+    let n = Native.peer(mut buf)
+    let peer = value(buf,n)?
+    if peer.is_empty() { return "denied" }
+    if msg == "renew n2" && peer == active[3] { return "${active[0]} ${active[1]} ${active[2]}" }
+    if peer != active[1] { return "denied" }
+    let generation = number(active[0])
+    if msg == "renew n2" { return issue(pending.split(" "),generation+1,peer)? }
+    if msg == "leave n2" && Native.save("revoked","${generation+1}") == 1 { return "left" }
+    let pod = read("assignment")?
+    let fields = pod.split(" ")
+    if fields.len() == 3 && fhost.allowed("system:node:n2","get",fields[0],fields[1],fields[2]) {
+        if msg == "get ${fields[2]}" { return "ok $pod" }
+        if msg == "logs ${fields[2]}" {
+            let log = read("log")?
+            if log.len() > 60000 || Native.send("ok\n") == 0 { return "denied" }
+            for line in log.lines() {
+                if Native.send("$line\n") == 0 { return "denied" }
+            }
+            return "end"
+        }
+    }
+    "denied"
+}
+
+fn serve(link: i32, port: i32) -> u8 needs { Native, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    if Native.listen(link,port) == 0 { return 70 }
+    std.sys.Stdio.write_out("ready\n")?
+    let buf = Vec.filled<u8>(1024,0)
+    loop {
+        let n = Native.receive(link,mut buf)
+        if n < 0 { return 70 }
+        if n > 0 {
+            if Native.lock(1) == 0 { return 75 }
+            let response = handle(value(buf,n)?)?
+            if Native.lock(0) == 0 { return 75 }
+            let _sent = Native.reply(response)
+        }
+    }
+}
+
+fn record(node: str, role: str, address: str, key: str, generation: u64, state: str) -> str {
+    "{\"v\":1,\"cluster\":\"red\",\"node\":\"$node\",\"role\":\"$role\",\"generation\":$generation,\"address\":\"$address\",\"wgPublicKey\":\"$key\",\"state\":\"$state\"}\n"
+}
+
+fn operator(a: Vec<str>) -> u8 needs { Native, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let ca = pin()?
+    if ca.is_empty() { return 70 }
+    let invite = read("invite")?
+    let pending = read("pending")?
+    let active = read("issued")?.split(" ")
+    let revoked = read("revoked")?
+    if a.len() == 2 && a[0] == "invite" && a[1] == "worker" && revoked.is_empty() {
+        if !std.sys.Fs.exists("ca.key")? || std.sys.Fs.exists("request")? { return 65 }
+        if invite.is_empty() {
+            let wg = keys(1)?
+            if !public_key(wg) || Native.save("combined",wg) == 0 { return 70 }
+            invite = digest("")?
+            if invite.is_empty() || Native.save("invite",invite) == 0 { return 70 }
+        }
+        std.sys.Stdio.write_out("$invite $ca\n")?
+        return 0
+    }
+    if invite.is_empty() { return 65 }
+    if a.len() == 1 && a[0] == "peers" {
+        let wg = read("combined")?
+        if !public_key(wg) || !std.sys.Fs.exists("wg.key")? || keys(1)? != wg { return 70 }
+        std.sys.Stdio.write_out(record("n1","combined","192.0.2.1",wg,1,"active"))?
+        if active.len() == 4 {
+            let p = pending.split(" ")
+            if !valid(p,invite,ca) || !bound(read("approval")?,digest(pending)?) { return 65 }
+            let gen = if revoked.is_empty() { number(active[0]) } else { number(revoked) }
+            let state = if revoked.is_empty() { "active" } else { "revoked" }
+            std.sys.Stdio.write_out(record("n2","worker","192.0.2.2",p[8],gen,state))?
+        }
+        return 0
+    }
+    if pending.is_empty() || !valid(pending.split(" "),invite,ca) { return 65 }
+    let id = digest(pending)?
+    if id.is_empty() { return 70 }
+    if a.len() == 1 && a[0] == "pending" {
+        std.sys.Stdio.write_out("$id $pending\n")?
+        return 0
+    }
+    if a.len() == 2 && a[0] == "revoke" && a[1] == id && active.len() == 4 {
+        if revoked.is_empty() && Native.save("revoked","${number(active[0])+1}") == 0 { return 70 }
+        return 0
+    }
+    if a.len() == 3 && a[0] == "approve" && a[1] == id && revoked.is_empty() {
+        let ttl = number(a[2])
+        if ttl == 0 || ttl > 3600 { return 64 }
+        let grant = read("approval")?
+        if !grant.is_empty() {
+            if approved(grant,id,Native.now()) { return 0 }
+            return 65
+        }
+        if Native.save("approval","$id ${Native.now()+ttl}") == 0 { return 70 }
+        return 0
+    }
+    65
+}
+
+fn fresh(saved: str, incoming: str) -> bool {
+    let next = incoming.split(" ")
+    if next.len() != 3 || number(next[0]) == 0 { return false }
+    if saved.is_empty() || saved == incoming { return true }
+    let old = saved.split(" ")
+    old.len() == 3 && number(next[0]) > number(old[0])
+}
+
+fn worker(a: Vec<str>, link: i32, port: i32) -> u8 needs { Native, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let msg = ""
+    let cert = ""
+    let current = read("credentials")?
+    let saved = current.split(" ")
+    if a[0] == "join" && a.len() == 8 {
+        if a[4].len() != 64 || a[4] != pin()? { return 65 }
+        if std.sys.Fs.exists("ca.key")? { return 65 }
+        let request = read("request")?
+        if !request.is_empty() && (!std.sys.Fs.exists("worker.key")? ||
+            !std.sys.Fs.exists("serving.key")? || !std.sys.Fs.exists("wg.key")?) { return 65 }
+        let local = keys(0)?
+        msg = "join ${a[3]} ${a[4]} ${a[5]} ${a[6]} ${a[7]} $local"
+        if !valid(msg.split(" "),a[3],a[4]) { return 65 }
+        if request.is_empty() {
+            if Native.save("request",msg) == 0 { return 70 }
+        } else if request != msg { return 65 }
+    } else if a.len() == 4 && saved.len() == 3 {
+        let request = read("request")?.split(" ")
+        if request.len() != 9 || !valid(request,request[1],pin()?) { return 65 }
+        msg = "${a[0]} ${a[3]}"
+        cert = saved[1].clone()
+    } else { return 64 }
+    let buf = Vec.filled<u8>(65536,0)
+    let n = Native.call(link,port,cert,msg,mut buf)
+    if n <= 0 { return 70 }
+    let response = value(buf,n)?
+    if a[0] == "join" && response == "pending ${digest(msg)?}" {
+        std.sys.Stdio.write_out("$response\n")?
+        return 0
+    }
+    if a[0] == "join" || a[0] == "renew" {
+        let b = response.split(" ")
+        if !fresh(current,response) || Native.check(0,b[1]) == 0 || Native.check(1,b[2]) == 0 { return 65 }
+        if Native.save("credentials",response) == 0 { return 70 }
+        std.sys.Stdio.write_out("worker n2 generation ${b[0]}\n")?
+        return 0
+    }
+    if response == "left" || response.starts_with("ok ") || response.starts_with("ok\n") && response.ends_with("\nend") {
+        std.sys.Stdio.write_out("$response\n")?
+        return 0
+    }
+    65
+}
+
+fn run(a: Vec<str>) -> u8 needs { Native, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    if Native.init() == 0 { return 70 }
+    if a.len() >= 3 && (a[1] == "--loopback" || a[1] == "--test-link") {
+        let link: i32 = if a[1] == "--test-link" { 1 } else { 0 }
+        let port = number(a[2])
+        if port == 0 || port > 65535 { return 64 }
+        if a[0] == "serve" && a.len() == 3 { return serve(link,port.to_i32())? }
+        if Native.lock(1) == 0 { return 75 }
+        return worker(a,link,port.to_i32())?
+    }
+    if Native.lock(1) == 0 { return 75 }
+    operator(a)?
+}
+
+pub fn main() fails { std.sys.IoError, std.Malformed } {
+    provide { std.sys.Host, std.os.Libc, Native } {
+        let code = run(std.os.args())?
+        if code != 0 { std.sys.Stdio.eprintln("enrollment failed ($code)") }
+        std.os.exit(code)
+    }
+}
+
+test "approval cannot move or outlive its deadline" {
+    assert approved("a 10","a",9)
+    assert !approved("a 10","b",9)
+    assert !approved("a 10","a",10)
+    assert !approved("a garbage","a",1)
+}
+
+test "worker profile and distinct keys" {
+    let id = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    let x = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+    let y = "BAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+    let z = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+    let msg = "join $id $id red n2 worker $x $y $z"
+    assert valid(msg.split(" "),id,id)
+    assert !valid(msg.replace("worker","server").split(" "),id,id)
+    assert !valid(msg.replace("red","blue").split(" "),id,id)
+    assert !valid(msg.replace("n2","n1").split(" "),id,id)
+    assert !valid(msg.replace(y,x).split(" "),id,id)
+    assert !valid(msg.split(" "),id,"wrong")
+}
+
+
+test "recovery accepts only exact replay or forward generation" {
+    assert fresh("1 a b","1 a b")
+    assert fresh("1 a b","2 c d")
+    assert !fresh("2 c d","1 a b")
+    assert !fresh("1 a b","1 a d")
+    assert !fresh("","0 a b")
+}

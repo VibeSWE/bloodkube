@@ -1,0 +1,65 @@
+namespace sone
+
+const S4_WAL: str = "s4.wal"
+
+fn replay_cut(token: str) -> u64 needs { std.os.Libc } fails { std.Malformed } {
+    let r = std.tape.decode_token(token) ?? fail std.Malformed { at: 0 }
+    if r.suite != "s4" || r.draws.len() != 2 || r.draws[0] >= 3 || r.draws[1] >= 1000 ||
+        std.tape.replay_token("s4", r.seed, r.draws) != token { std.os.exit(65) }
+    r.draws[0]
+}
+
+// The client supervisor owns delivery and the crash. Only the writer sees the cut.
+fn replay_v0(phase: str, token: str)
+    needs { std.sys.Fs, std.sys.Stdio, std.os.Libc }
+    fails { std.sys.IoError, std.Malformed } {
+    let cut = replay_cut(token)?
+    if phase == "write" {
+        if std.sys.Fs.exists(S4_WAL)? { std.os.exit(65) }
+        std.sys.Fs.write_durable(S4_WAL, "A\n", .Stable)?
+        std.sys.Stdio.write_out("sync-A,ack-A\n")?
+        let fragment = cut == 2
+        append_b(fragment)?
+        std.sys.Stdio.write_out(if fragment { "sync-fragment\n" } else { "sync-B,ack-B\n" })?
+        let input = std.sys.Stdio.read_all_bytes(64)?
+        std.os.exit(75)
+    }
+    if phase != "pending" && phase != "answered" { std.os.exit(64) }
+    let wal = std.sys.Fs.read_text(S4_WAL)?
+    let torn = wal == "A\nB"
+    if wal != "A\nB\n" && (!torn || phase == "answered") { std.os.exit(65) }
+    let events: Vec<str> = ["recover-A"]
+    let retry = "none"
+    if torn {
+        let fd = std.sys.Fs.open(S4_WAL, .ReadWriteNoFollow)?
+        defer std.sys.Fs.close_quiet(move fd)
+        std.sys.Fs.truncate(fd, 2)?
+        std.sys.Fs.sync(fd, .Stable)?
+        events.push("trim-B")
+    } else { events.push("recover-B") }
+    if phase == "pending" {
+        events.push("retry-B")
+        if torn {
+            append_b(false)?
+            events.push("sync-B")
+            retry = "append"
+        } else {
+            events.push("dedup-B")
+            retry = "dedup"
+        }
+        events.push("ack-B")
+    }
+    let final_wal = std.sys.Fs.read_text(S4_WAL)?
+    if final_wal != "A\nB\n" { std.os.exit(65) }
+    let result = S3ReplayV0 { token: token.clone(), recovered_mask: if torn { 1 } else { 3 },
+        observations: move events, total: final_wal.lines().len(), final_wal: move final_wal,
+        retry: move retry }
+    std.sys.Stdio.write_out(std.json.encode(result))?
+}
+
+fn append_b(fragment: bool) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open(S4_WAL, .Append)?
+    defer std.sys.Fs.close_quiet(move fd)
+    std.sys.Fs.write_all(fd, if fragment { "B" } else { "B\n" })?
+    std.sys.Fs.sync(fd, .Stable)?
+}

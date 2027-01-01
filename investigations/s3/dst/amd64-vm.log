@@ -1,0 +1,30 @@
+blood 0.0.28 (#43475fb3, store vintage #b6a0044a)
+Homebrew clang version 23.1.7
+OrbStack 6.17.8-orbstack-00308-g8f9c941121b1 aarch64 overlay2
+x86_64-unknown-linux-gnu sha256:69deb0bfb1a22637af0af917ab48b0c09a702b520fd186cb283edc18cc0c60ed
+libc6-dev:amd64	2.35-0ubuntu3.11
+ok: built bloodkube.main -> <scratch>/amd64/worker
+<scratch>/amd64/worker: ELF 64-bit LSB pie executable, x86-64, version 1 (SYSV), dynamically linked, interpreter /lib64/ld-linux-x86-64.so.2, for GNU/Linux 3.2.0, not stripped
+e9d4ef1163f4dd23f5d6d3da388c1f643fe56eb3328539ad07aabdabcb539775  worker
+a7f0e81d4b67b77f063cc91a64a14d9e40cc0bfeb25bd6145a756303b5973eb9  init
+6e28ee37e8e1ee5ddb4292d58a668b8cd5bb5f928390b07021d842a91fff9f2b  libc.so.6
+9739c1dc9bff2b11533a38d4218a1a926638a4d8262ef1c9d75c17290ac257e9  ld-linux-x86-64.so.2
+host Linux x86_64 7.2.5-3-omarchy uid 1000
+CPU 13th Gen Intel(R) Core(TM) i9-13900HK
+host filesystem btrfs
+QEMU emulator version 11.1.2
+Copyright (c) 2003-2026 Fabrice Bellard and the QEMU Project developers
+vmlinuz 729245e880036266d0bb8dd1993229dfc4a4ce7e3a5ae25384f9f5e046911df0
+worker e9d4ef1163f4dd23f5d6d3da388c1f643fe56eb3328539ad07aabdabcb539775
+initramfs bf73f753932a9037e67c1c93ac7a409f277864fbbe657e719023abf0a81fabf7
+bt1_2_s4_0_1_700 run=1 barrier=aAb! boots=66106731-d700-4a0a-a3f8-1bc77854b3e8,f5e0e6d8-9597-4fc6-bc70-3167f9b05440,dbbc2105-8bcc-4c29-84dc-29e6d0d0b3bd
+bt1_2_s4_0_1_700 run=2 barrier=aAb! boots=59c8c6c0-1f90-4875-ae2e-f635beef2bad,cc5d5826-e414-4f51-8330-79187109a8c8,8d1fc3c1-77cb-460c-8804-e5b106b9eb9c
+mask=3 retry=dedup bytes=207/207/207 events=10
+bt1_2_s4_1_2_519 run=1 barrier=aAt! boots=2e983545-88c1-4337-834d-05dba6acaab0,d0e024ea-0595-43ef-8570-77fb2841d066,162f30b3-c339-40fc-8cad-2ba10834eb5e
+bt1_2_s4_1_2_519 run=2 barrier=aAt! boots=b880d1d3-e392-4853-bd26-1942e3dc64b8,045e0a86-eaf8-454d-bd5f-4bb5a1efd3dc,299d5b96-505e-492c-a2b0-31329c8e88e8
+mask=1 retry=append bytes=206/128/207 events=9
+bt1_2_s4_3_0_561 run=1 barrier=aAbB! boots=a1f8b15e-b3f1-4a23-9560-193dfd8bd10a,52941cb2-a385-4db7-a445-c864d3e911f2,820a3840-dd2f-45b9-9c74-243029a98878
+bt1_2_s4_3_0_561 run=2 barrier=aAbB! boots=77152cec-c891-4ee8-b67d-e1d94609562e,13573a43-d29c-4fd3-bcd4-e79df025bbf1,bdadcd92-9cd6-4a77-862a-980618300c0f
+mask=3 retry=none bytes=207/207/207 events=7
+PASS: 6 independent ext4 disks, 18 distinct cold boots and forced stops, all traces matched
+QMP query-kvm present=true enabled=true on every boot

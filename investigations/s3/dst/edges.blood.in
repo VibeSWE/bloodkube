@@ -1,0 +1,390 @@
+namespace bloodkube.edge
+
+// Cut the power on both sides of every mutating disk edge the real S3 journal
+// makes, then recover, retry and compare bytes. Nothing here changes v0.
+const SUITE: str = "s3-edge"
+const POWERS: u64 = 16
+const PLANTS: u64 = 7
+const SCENARIOS: u64 = 4
+
+struct Breach { why: str }
+
+@derive(std.Json)
+struct Evidence {
+    token: str, draws: Vec<u64>, plan: Vec<str>, cut: str,
+    acked: u64, committed: u64, outcome: str, reply: str,
+    before: str, recovered: str, final: str, error: str
+}
+
+// Names each edge as the disk counts it, so that coverage is observed and not
+// inferred from the source of the journal.
+struct Log { paths: Map<i32, str>, seen: Vec<str>, cut: str }
+
+shareable service Edges {
+    fn seen() -> Vec<str>;
+    fn cut() -> str;
+}
+
+fn place(log: Log, fd: i32) -> str { log.paths.get_cloned(fd) ?? "?" }
+
+fn label(log: Log, op: std.sim.SimOp) -> str {
+    match op {
+        .Open { path, .. } => "open $path",
+        .WriteFd { fd, .. } => "write ${place(log, fd)}",
+        .Sync { fd } => "sync ${place(log, fd)}",
+        .Truncate { fd, .. } => "truncate ${place(log, fd)}",
+        .Rename { from, to } => "rename $from $to",
+        .Remove { path } => "remove $path",
+        _ => "other"
+    }
+}
+
+fn state() -> (u64, bool) needs { std.sim.Disk } fails { std.sys.IoError } {
+    match std.sim.Disk.run(.CutState)? { .Cut { edges, hit } => (edges, hit), _ => (0, false) }
+}
+
+layer Observe: std.sim.Disk, Edges needs { std.sim.Disk } {
+    let log: std.sync.Shared<std.sync.Mutex<Log>> = std.sync.Shared.new_mutex<Log>(Log { paths: Map.new<i32, str>(), seen: [], cut: "" })
+    fn run(op: std.sim.SimOp) -> std.sim.SimOut fails { std.sys.IoError } {
+        let (edges, hit) = state()?
+        let out: Result<std.sim.SimOut, std.sys.IoError> = try std.sim.Disk.run(op)
+        let (edges_now, hit_now) = state()?
+        std.sync.Shared.with_mutex<Log, ()>(log, |mut l: Log| {
+            if op is .Cut { .. } { l.seen = []; l.cut = "" }
+            else if hit_now && !hit { l.cut = label(l, op) }
+            else if edges_now > edges { l.seen.push(label(l, op)) }
+            if op is .Open { path, .. } {
+                if out is .Ok(.Fd { raw }) { let _ = l.paths.insert(raw, path.clone()) }
+            }
+        })
+        out?
+    }
+    fn crash(seed: u64) { std.sim.Disk.crash(seed) }
+    fn crash_from(mut t: std.Tape) { std.sim.Disk.crash_from(mut t) }
+    fn faults(f: std.sim.SimFsFaults) { std.sim.Disk.faults(f) }
+    fn faults_from(mut t: std.Tape, max_eio_op: u64, max_space: u64) { std.sim.Disk.faults_from(mut t, max_eio_op, max_space) }
+    fn seen() -> Vec<str> { std.sync.Shared.with_mutex<Log, Vec<str>>(log, { l => l.seen.clone() }) }
+    fn cut() -> str { std.sync.Shared.with_mutex<Log, str>(log, { l => l.cut.clone() }) }
+}
+
+// Setup only. Stably stores the first bytes of a record, as a torn append leaves them.
+layer Fragment(len: u64): bloodkube.S3Append needs { std.sys.Fs } {
+    fn append(fd: std.os.Fd, record: str) fails { std.sys.IoError } {
+        let bytes = std.bytes.of_str(record)
+        std.sys.Fs.write_all(fd, bytes[0..len])?
+        std.sys.Fs.sync(fd, .Stable)?
+    }
+}
+
+// Planted bugs 1 to 6. They show that the checks can fail. Number 2 is upstream's LazySync.
+layer NoSync: bloodkube.S3Append needs { std.sys.Fs } {
+    fn append(fd: std.os.Fd, record: str) fails { std.sys.IoError } { std.sys.Fs.write_all(fd, record)? }
+}
+layer NoTrim: std.sys.Fs needs { std.sys.Fs } {
+    fn truncate(_fd: std.os.Fd, _len: u64) fails { std.sys.IoError } {}
+    ..
+}
+// Recovery alone opens for reading and writing, and syncs before any other open.
+// It skips the sync of the file, or that of the directory which holds its name.
+layer NoRecoverySync(name: bool): std.sys.Fs needs { std.sys.Fs } {
+    let repairing: std.sync.Shared<std.sync.Mutex<bool>> = std.sync.Shared.new_mutex<bool>(false)
+    fn open(path: str, how: std.sys.OpenHow) -> std.os.Fd fails { std.sys.IoError } {
+        std.sync.Shared.with_mutex<bool, ()>(repairing, |mut r: bool| { r = how == std.sys.OpenHow.ReadWrite })
+        std.sys.Fs.open(path, how)?
+    }
+    fn sync(fd: std.os.Fd, how: std.os.SyncMode) fails { std.sys.IoError } {
+        if name || !std.sync.Shared.with_mutex<bool, bool>(repairing, { r => r }) { std.sys.Fs.sync(fd, how)? }
+    }
+    fn sync_dir_os(dir: std.path.OsPath) fails { std.sys.IoError } {
+        if !name || !std.sync.Shared.with_mutex<bool, bool>(repairing, { r => r }) { std.sys.Fs.sync_dir_os(dir)? }
+    }
+    ..
+}
+layer Twice: bloodkube.S3Append needs { std.sys.Fs } {
+    fn append(fd: std.os.Fd, record: str) fails { std.sys.IoError } {
+        bloodkube.s3_stable_append(fd, record)?
+        bloodkube.s3_stable_append(fd, record)?
+    }
+}
+
+fn request(op: str, id: str, revision: u64, value: str) -> bloodkube.S3StoreV0 {
+    bloodkube.S3StoreV0 { op: op.clone(), request: id.clone(), key: "counter", revision, value: value.clone() }
+}
+
+fn requests(scenario: u64) -> Vec<bloodkube.S3StoreV0> {
+    let all: Vec<bloodkube.S3StoreV0> = [request("put", "A", 0, "1"), request("put", "B", 1, "2π")]
+    if scenario == 0 {
+        all.push(request("compact", "K", 1, ""))
+        all.push(request("put", "C", 2, "3"))
+    }
+    all
+}
+
+fn journal() -> bloodkube.S3Journal { bloodkube.S3Journal { path: "/wal", generation: "s3-edge", key: "counter" } }
+
+fn transact(plant: u64, q: bloodkube.S3StoreV0) -> bloodkube.S3ResultV0 needs { std.sys.Fs }
+    fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    let j = journal()
+    if plant == 1 { return provide { NoSync } { bloodkube.s3_commit(j, q)? } }
+    if plant == 4 { return provide { Twice } { bloodkube.s3_commit(j, q)? } }
+    bloodkube.s3_transact(j, q)?
+}
+
+// Step 0 creates the journal and step n sends request n - 1. An image is the
+// exact journal after that many steps.
+fn image(qs: Vec<bloodkube.S3StoreV0>, steps: u64) -> str {
+    if steps == 0 { return "" }
+    let out = bloodkube.s3_header(journal())
+    for i in 0..steps - 1 { out.push(bloodkube.s3_record(qs[i])) }
+    out
+}
+
+fn bytes_now() -> Vec<u8> needs { std.sys.Fs } fails { std.sys.IoError } {
+    if std.sys.Fs.exists("/wal")? { std.sys.Fs.read("/wal")? } else { [] }
+}
+
+fn encoded(bytes: Vec<u8>) -> str { std.enc.base64_str(std.slice.to_vec(bytes.view_of()), .UrlNoPad) }
+
+fn must(ok: bool, why: str) fails { Breach } { if !ok { fail Breach { why: why.clone() } } }
+
+// The tear model stays on across every power loss.
+fn arm(at: u64, before: bool) needs { std.sim.Disk } fails { std.sys.IoError } {
+    std.sim.Disk.faults(std.sim.SimFsFaults { eio_at: 0, space: 0, subsector_tear: true })
+    let _ = std.sim.Disk.run(.Cut { at, before })?
+}
+
+fn setup(scenario: u64) -> u64 needs { std.sim.Disk, std.sys.Fs }
+    fails { std.sys.IoError, std.Malformed, std.json.Bad, Breach } {
+    dst.disk.reset()?
+    if scenario == 0 { return 0 }
+    let qs = requests(scenario)
+    let record = std.bytes.of_str(bloodkube.s3_record(qs[1]))
+    // One byte, a cut inside the two bytes of π, or all but the final LF.
+    let inside = record.index_of(207u8) ?? 0
+    must(inside > 0, "fixture lost its multibyte value")?
+    let len = if scenario == 1 { 1u64 } else if scenario == 2 { inside + 1 } else { record.len() - 1 }
+    bloodkube.s3_create(journal())?
+    must(bloodkube.s3_transact(journal(), qs[0])?.code == "ok", "setup rejected A")?
+    provide { Fragment(len) } { let _ = bloodkube.s3_commit(journal(), qs[1])? }
+    2
+}
+
+// Sends steps in order and answers how many were acknowledged.
+fn drive(plant: u64, qs: Vec<bloodkube.S3StoreV0>, from: u64) -> u64 needs { std.sim.Disk, std.sys.Fs }
+    fails { std.sys.IoError, std.Malformed, std.json.Bad, Breach } {
+    let acked = from
+    while acked <= qs.len() {
+        let code = try {
+            if acked == 0 { bloodkube.s3_create(journal())?; "ok" } else { transact(plant, qs[acked-1])?.code }
+        } catch {
+            std.sys.IoError { path, kind } => {
+                let (_, hit) = state()?
+                must(hit, "I/O error without a cut")?
+                return acked
+            }
+            _ => ?
+        }
+        must(code == "ok", "step $acked answered $code")?
+        acked += 1
+    }
+    acked
+}
+
+// List and watch have to agree with the model after this many steps.
+fn served(qs: Vec<bloodkube.S3StoreV0>, steps: u64) needs { std.sys.Fs }
+    fails { std.sys.IoError, std.Malformed, std.json.Bad, Breach } {
+    let values: Vec<str> = []
+    let floor: u64 = 0
+    for i in 0..steps - 1 {
+        if qs[i].op == "put" { values.push(qs[i].value.clone()) } else { floor = qs[i].revision }
+    }
+    let j = journal()
+    let list = bloodkube.s3_api_list(j)?
+    must(bloodkube.s3_position(j, list.metadata.resourceVersion)? == values.len(), "list revision")?
+    must(list.items.len() == (if values.len() > 0 { 1u64 } else { 0u64 }), "list items")?
+    if values.len() > 0 { must(list.items[0].value == values[values.len()-1], "list value")? }
+    if floor > 0 {
+        must(bloodkube.s3_api_watch(j, bloodkube.s3_meta(j, 0).resourceVersion)?.code == 410, "compacted watch")?
+    }
+    let batch = bloodkube.s3_api_watch(j, bloodkube.s3_meta(j, floor).resourceVersion)?
+    must(batch.code == 200 && batch.events.len() == values.len() - floor, "watch length")?
+    for i in 0..batch.events.len() {
+        must(batch.events[i].item.value == values[floor+i], "watch value")?
+        must(bloodkube.s3_position(j, batch.events[i].metadata.resourceVersion)? == floor + i + 1, "watch revision")?
+    }
+}
+
+fn exercise(mut e: Evidence, plant: u64, scenario: u64, at: u64, side: u64, stop: u64, power: u64)
+    needs { std.sim.Disk, Edges, std.sys.Fs }
+    fails { std.sys.IoError, std.Malformed, std.json.Bad, Breach } {
+    let qs = requests(scenario)
+    let all = qs.len() + 1
+    let first = setup(scenario)?
+    arm(if at == 0 { 1 << 40 } else { at }, side == 0)?
+    e.acked = drive(plant, qs, first)?
+    let (_, hit) = state()?
+    e.cut = Edges.cut()
+    must(hit == (at > 0), "the armed cut did not fire")?
+    must(hit == (e.acked < all), "cut and acknowledgement disagree")?
+    // A stopped process leaves unsynced bytes for the next one to read. A power
+    // loss follows only after recovery has served them.
+    if stop == 0 { dst.disk.power_loss(power)? }
+    arm(0, false)?
+
+    let before = bytes_now()?
+    e.before = encoded(before)
+    if before.len() == 0 {
+        // Only a journal whose creation was never acknowledged may be missing.
+        must(e.acked == 0 && !std.sys.Fs.exists("/wal")?, "acknowledged journal is missing or empty")?
+        e.outcome = "missing"
+    } else {
+        let found = lines(before)
+        must(found > 0, "torn header")?
+        must(found >= e.acked, "acknowledged write lost")?
+        must(found <= e.acked + 1 && found <= all, "phantom write")?
+        served(qs, found)?
+        let recovered = bytes_now()?
+        e.recovered = encoded(recovered)
+        e.committed = found
+        must(recovered == std.bytes.of_str(image(qs, e.committed)), "recovered bytes")?
+        must(before.len() >= recovered.len() && before[0..recovered.len()] == recovered.view_of(), "recovery changed a committed prefix")?
+        e.outcome = if before.len() > recovered.len() { "torn" } else if e.committed > e.acked { "new" } else { "old" }
+        // What was served has to outlive the next power loss.
+        dst.disk.power_loss(power)?
+        arm(0, false)?
+        must(bytes_now()? == recovered, "served state was not stable")?
+    }
+
+    // The caller repeats the one unanswered step and then goes on.
+    let want = image(qs, all)
+    let next = e.acked
+    if next < all {
+        if next == 0 {
+            if e.committed == 0 { bloodkube.s3_create(journal())?; e.reply = "created" } else { e.reply = "exists" }
+        } else {
+            let q = qs[next-1].clone()
+            let again = e.committed > next
+            let reply = transact(plant, q)?
+            e.reply = reply.code.clone()
+            let revision = if q.op == "put" { "${q.revision + 1}" } else { "" }
+            must(reply.code == (if again && q.op == "put" { "duplicate" } else { "ok" }), "retry code")?
+            must(reply.value == revision && (!again || q.op != "put" || reply.effect.is_empty()), "retry reply")?
+            // v0 keeps receipts for puts alone. Repeating a stored compaction adds an equal record.
+            if again && q.op != "put" {
+                e.reply = "repeated"
+                want = image(qs, e.committed)
+                want.push(bloodkube.s3_record(q))
+                for i in next..qs.len() { want.push(bloodkube.s3_record(qs[i])) }
+            }
+        }
+        must(drive(plant, qs, next + 1)? == all, "steps after the retry")?
+    }
+    let final = bytes_now()?
+    e.final = encoded(final)
+    must(final == std.bytes.of_str(want), "final bytes")?
+    dst.disk.power_loss(power)?
+    must(bytes_now()? == final, "acknowledged write lost after the retry")?
+    served(qs, all)?
+    for q in qs {
+        if q.op != "put" { continue }
+        let reply = transact(plant, q)?
+        must(reply.code == "duplicate" && reply.value == "${q.revision + 1}", "late retry")?
+    }
+    must(bytes_now()? == final, "late retry changed the journal")?
+}
+
+// The header and each record end in one LF, and JSON escapes any other.
+fn lines(bytes: Vec<u8>) -> u64 { bytes.count({ b => b == 10 }) }
+
+fn plan(plant: u64, scenario: u64) -> Vec<str> needs { std.sim.Disk, Edges, std.sys.Fs }
+    fails { std.sys.IoError, std.Malformed, std.json.Bad, Breach } {
+    let first = setup(scenario)?
+    dst.disk.count_edges()?
+    let _ = drive(plant, requests(scenario), first)?
+    let seen = Edges.seen()
+    must(dst.disk.edges()? == seen.len(), "an edge has no label")?
+    seen
+}
+
+fn traced(draws: Vec<u64>, mut e: Evidence) -> bool needs { std.sim.Disk, Edges, std.sys.Fs } {
+    let tape = std.Tape.replaying_strict(draws)
+    let (plant, scenario) = (tape.pick(PLANTS), tape.pick(SCENARIOS))
+    try {
+        e.plan = plan(plant, scenario)?
+        let (at, side) = (tape.pick(e.plan.len() + 1), tape.pick(2))
+        let (stop, power) = (tape.pick(2), tape.pick(POWERS))
+        // A completed run has one side only.
+        if std.tape.check_exact(tape) is .Some(_) || (at == 0 && side != 0) { return false }
+        exercise(mut e, plant, scenario, at, side, stop, power)?
+    } catch {
+        Breach { why } => { e.error = why.clone() }
+        std.sys.IoError { path, .. } => { e.error = "unexpected I/O error at $path" }
+        std.Malformed { at } => { e.error = "journal rejected at byte $at" }
+        std.json.Bad { .. } => { e.error = "journal holds bad JSON" }
+    }
+    true
+}
+
+fn planted(draws: Vec<u64>, mut e: Evidence) -> bool needs { std.sim.Disk, Edges, std.sys.Fs } {
+    if draws[0] == 2 { return provide { dst.disk.LazySync } { traced(draws, mut e) } }
+    if draws[0] == 3 { return provide { NoTrim } { traced(draws, mut e) } }
+    if draws[0] >= 5 { return provide { NoRecoverySync(draws[0] == 6) } { traced(draws, mut e) } }
+    traced(draws, mut e)
+}
+
+// One case on its own disk. None for draws that name no case.
+pub fn run(draws: Vec<u64>) -> Option<Evidence> {
+    if draws.len() != 6 || draws[0] >= PLANTS || draws[1] >= SCENARIOS { return .None }
+    let e = Evidence {
+        token: std.tape.replay_token(SUITE, 0, draws), draws: draws.clone(), plan: [], cut: "",
+        acked: 0, committed: 0, outcome: "", reply: "", before: "", recovered: "", final: "", error: ""
+    }
+    let known = provide { dst.disk.FromNow, Observe, std.sys.SimFs } { planted(draws, mut e) }
+    if known { .Some(e) } else { .None }
+}
+
+// Every case of one scenario: a completed run, then both sides of each edge.
+// Each ends in a power loss or a stopped process, with every power draw.
+pub fn sweep(plant: u64, scenario: u64) -> Vec<Evidence> {
+    let out: Vec<Evidence> = []
+    let edges: u64 = 0
+    let at: u64 = 0
+    while at <= edges {
+        for side in 0..(if at == 0 { 1u64 } else { 2u64 }) {
+            for end in 0..2 * POWERS {
+                let draws: Vec<u64> = [plant, scenario, at, side, end / POWERS, end % POWERS]
+                let .Some(e) = run(draws) else { continue }
+                let again = run(draws)
+                if !(again is .Some(b) && std.json.encode(b) == std.json.encode(e)) { e.error = "a second run differs" }
+                edges = e.plan.len()
+                out.push(e)
+            }
+        }
+        at += 1
+    }
+    out
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env } fails { std.sys.IoError } {
+    if std.sys.Env.var("S3_EDGE_REPLAY") is .Some(token) {
+        let r = std.tape.decode_token(token) ?? return 2
+        if r.suite != SUITE || r.seed != 0 { return 2 }
+        let .Some(e) = run(r.draws) else { return 2 }
+        std.sys.Stdio.write_out("${std.json.encode(e)}\n")?
+        return if e.error.is_empty() { 0 } else { 1 }
+    }
+    // One shard, named by its plant and scenario, so that shards can run side by side.
+    let shard = std.sys.Env.var("S3_EDGE_SHARD") ?? ""
+    for plant in 0..PLANTS {
+        for scenario in 0..SCENARIOS {
+            if shard != "$plant $scenario" { continue }
+            let bad = false
+            for e in sweep(plant, scenario) {
+                if !e.error.is_empty() { bad = true }
+                std.sys.Stdio.write_out("${std.json.encode(e)}\n")?
+            }
+            return if bad { 1 } else { 0 }
+        }
+    }
+    2
+}

@@ -35,7 +35,7 @@ struct Controller {
     places: Map<str,u64>, waiting: Map<u64,Vec<u64>>
 }
 
-fn controller() -> Controller {
+priv fn controller() -> Controller {
     let cluster = Cluster {
         cursors: Map.new<str,Resource>(), nodes: [],
         pins: Map.new<str,str>(), bindings: Map.new<str,str>(), creates: 0, binds: 0
@@ -44,16 +44,16 @@ fn controller() -> Controller {
         places: Map.new<str,u64>(), waiting: Map.new<u64,Vec<u64>>() }
 }
 
-fn enqueue(mut c: Controller, i: u64) {
+priv fn enqueue(mut c: Controller, i: u64) {
     if c.pending.insert(i) { c.fifo.push(i) }
 }
 
-fn resync(mut c: Controller) {
+priv fn resync(mut c: Controller) {
     for i in 0..c.rows.len() { enqueue(mut c, i) }
 }
 
 // Retain tombstones so delayed updates cannot resurrect finalized owners.
-fn control_watch(mut c: Controller, move d: Deployment) -> bool {
+priv fn control_watch(mut c: Controller, move d: Deployment) -> bool {
     if c.cluster.deployment_floor > 0 && d.revision <= c.cluster.deployment_floor { return false }
     let i = c.index.get(d.key) ?? c.rows.len()
     if i == c.rows.len() {
@@ -70,14 +70,14 @@ fn control_watch(mut c: Controller, move d: Deployment) -> bool {
 }
 
 // Use the same accounting for new binds, API adoption and snapshot recovery.
-fn account_binding(mut cluster: Cluster, uid: str, node: str) {
+priv fn account_binding(mut cluster: Cluster, uid: str, node: str) {
     if cluster.bindings.contains(uid) { return }
     let count = cluster.usage.get(node) ?? 0
     cluster.usage.insert(node.clone(),count + 1)
     cluster.bindings.insert(uid.clone(),node.clone())
 }
 
-fn release_binding(mut cluster: Cluster, uid: str) {
+priv fn release_binding(mut cluster: Cluster, uid: str) {
     let .Some(node) = cluster.bindings.remove(uid) else { return }
     let count = cluster.usage.get(node) ?? 0
     if count <= 1 {
@@ -89,7 +89,7 @@ fn release_binding(mut cluster: Cluster, uid: str) {
 
 // Choose lexicographically among feasible nodes regardless of list order.
 // Return whether the Pod is bound.
-fn schedule(mut cluster: Cluster, pod: Pod, claim: str) -> bool {
+priv fn schedule(mut cluster: Cluster, pod: Pod, claim: str) -> bool {
     if cluster.bindings.contains(pod.uid) { return true }
     let best = ""
     let pinned = cluster.pins.get(claim) ?? ""
@@ -108,12 +108,12 @@ fn schedule(mut cluster: Cluster, pod: Pod, claim: str) -> bool {
     true
 }
 
-fn retained(w: Work, p: Pod) -> bool {
+priv fn retained(w: Work, p: Pod) -> bool {
     !p.removed && p.owner == w.rs && p.claim == w.desired.volume
         && w.owner == w.desired.uid && !w.desired.deleting && p.slot < w.desired.replicas
 }
 
-fn reconcile(mut w: Work, mut cluster: Cluster, mut places: Map<str,u64>) -> bool {
+priv fn reconcile(mut w: Work, mut cluster: Cluster, mut places: Map<str,u64>) -> bool {
     let released = false
     if w.slice.service != w.desired.service { w.slice = empty_slice(w.desired.service) }
     let occupied = Set.new<u64>()
@@ -156,7 +156,7 @@ fn reconcile(mut w: Work, mut cluster: Cluster, mut places: Map<str,u64>) -> boo
 
 // Return the positions still unbound. Every Pod of a reconciled row has the
 // same claim, so one failure decides the remaining unbound Pods.
-fn place(mut w: Work, mut cluster: Cluster) -> Vec<u64> {
+priv fn place(mut w: Work, mut cluster: Cluster) -> Vec<u64> {
     let unbound = Vec.new<u64>()
     let at: u64 = 0
     for p in w.pods {
@@ -169,7 +169,7 @@ fn place(mut w: Work, mut cluster: Cluster) -> Vec<u64> {
     unbound
 }
 
-fn drain(mut c: Controller) {
+priv fn drain(mut c: Controller) {
     let released = false
     for i in c.fifo {
         let _ = c.pending.remove(i)
@@ -188,7 +188,7 @@ fn drain(mut c: Controller) {
 
 // Visit unbound Pods in row order, then Pod order. Binding only consumes
 // capacity, so a claim that fails once cannot succeed later in this pass.
-fn retry_waiting(mut c: Controller) {
+priv fn retry_waiting(mut c: Controller) {
     let rows = c.waiting.keys()
     rows.sort()
     let blocked = Set.new<str>()
@@ -218,7 +218,7 @@ struct ListedSlot {
     node: str, claim: str
 }
 
-fn listed_plan(move desired: Deployment, move nodes: Vec<Node>, listed: ListedSlot) -> Controller {
+priv fn listed_plan(move desired: Deployment, move nodes: Vec<Node>, listed: ListedSlot) -> Controller {
     let c = controller()
     c.cluster.creates = listed.revision
     c.cluster.nodes = move nodes

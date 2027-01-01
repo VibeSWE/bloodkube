@@ -1,8 +1,9 @@
 Darwin 25.6.0 arm64 PATH HOME cache modules absent
-before 4029 after 4029
-ready alpha pid 4030 inode 86728695
-ready alpha pid 4031 inode 86728696
-SIGKILL/restart replaced inode, mismatch x2 unchanged (65), OCI stub (78)
+before 20532 after 20532
+ready alpha pid 20533 inode 86747952
+ready alpha pid 20534 inode 86747953
+SIGKILL/restart replaced inode, mismatch x2 unchanged (65)
+OCI skipped (--host-only)
 trusted TLSv1.2
 rejected wrong-name SSLV3_ALERT_BAD_CERTIFICATE client exit 66
 rejected tls TLSV1_ALERT_UNKNOWN_CA client exit 67

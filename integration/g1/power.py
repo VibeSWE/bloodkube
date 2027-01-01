@@ -100,7 +100,7 @@ def check_power_log(power, lines):
 C7_SOURCE = "bab911c4c6f7b121eec44305a6a86a19293a0f39039237dec84452ffce162111"
 C9_SOURCE = "ccfa18e8da20fd8adc030ade9cef1665b1c4460a6eb21ea8e19682b40636241a"
 
-CURRENT_SOURCE = "69eb3ba92e436bf9c631b1df2c3d422dc31dc234303e6ac762a2bcc4ce92b9b5"
+CURRENT_SOURCE = "efc21fd9844cbd42818e499500884c3bab69a0b23de691d2c9aa1e041d9e79fb"
 
 
 def check_candidate(power, guest, native, source=C7_SOURCE):
