@@ -1,6 +1,6 @@
 namespace verification
 
-@derive(std.Json)
+@derive(Copy, std.Json)
 struct Draw { seed: u64, cut: u64, power: u64 }
 @derive(std.Json)
 struct Replay {
