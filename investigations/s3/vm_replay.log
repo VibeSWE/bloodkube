@@ -1,0 +1,21 @@
+kernel sha256 9aab8ad024a74f18d0eb74bdda1a2de789af12615c72f492e17b00f271373e41
+blood 0.0.28 (#43475fb3, store vintage #b6a0044a)
+Homebrew clang version 23.1.7
+OrbStack 6.17.8-orbstack-00308-g8f9c941121b1 aarch64 overlay2
+aarch64-unknown-linux-gnu sha256:65630931ba8c125ada0ab8cdfc8ee3f62f9636b139b2445c09e0c8f3840a8731
+libc6-dev:arm64	2.41-12+deb13u4
+ok: built bloodkube.main -> <scratch>/arm64/worker
+<scratch>/arm64/worker: ELF 64-bit LSB pie executable, ARM aarch64, version 1 (SYSV), dynamically linked, interpreter /lib/ld-linux-aarch64.so.1, for GNU/Linux 3.7.0, not stripped
+  0x0000000000000001 (NEEDED)       Shared library: [libc.so.6]
+<scratch>/vz: replacing existing signature
+worker sha256 55acdef9c46febf628e205b2b0af218d5e42bfbbeb3f4978d9dc0418242a4c1a
+bt1_2_s4_0_1_700 run=1 barrier=aAb! boots=d0007188-bc2a-4284-a5bc-83b8b2e4e27e,2537ba05-6d41-4eee-8154-5731b72756e4,5a8ef403-83b6-4437-9586-3bef6df5d5a3
+bt1_2_s4_0_1_700 run=2 barrier=aAb! boots=d3a7eb69-ea2b-4500-8ac5-249f17c19d01,0ec5a3d0-d822-49bd-9491-4eb58b3a9191,2d399cd2-36fd-40ae-9831-def9691c92e9
+mask=3 retry=dedup bytes=207/207/207 events=10
+bt1_2_s4_1_2_519 run=1 barrier=aAt! boots=c1695af4-2b76-49be-96b9-87bbaa9b65c0,c0c27829-09ce-4dd1-93bf-ee84decb8169,e66b10aa-fc74-46d1-9704-62dbee50509a
+bt1_2_s4_1_2_519 run=2 barrier=aAt! boots=0ab2fe68-7388-44b7-b933-bd0e042636a4,df836cb9-b6dc-428e-8a50-ce2dcd757f00,1230027c-b239-467c-a23e-323490fef004
+mask=1 retry=append bytes=206/128/207 events=9
+bt1_2_s4_3_0_561 run=1 barrier=aAbB! boots=3ffb2f42-fb0a-4f6d-86f4-729c0d73ca60,98bf8000-4cb2-47e6-a854-5c5181bd8b99,71bc9366-712e-4d5e-93c9-f10916279ad6
+bt1_2_s4_3_0_561 run=2 barrier=aAbB! boots=e3f56553-0eed-492f-b066-1dfb5c01ceeb,ebb891b6-357c-4724-9a97-26d01a0a101c,b269113e-b70d-411c-a06a-43f7778ea0ab
+mask=3 retry=none bytes=207/207/207 events=7
+PASS: 6 independent ext4 disks, 18 distinct cold boots and forced stops, all traces matched

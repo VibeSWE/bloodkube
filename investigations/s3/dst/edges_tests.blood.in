@@ -1,0 +1,40 @@
+namespace bloodkube.edge
+
+// The first failing token is the reproducer.
+fn clean(scenario: u64) -> Option<str> {
+    let cases = sweep(0, scenario)
+    for e in cases {
+        if !e.error.is_empty() { return .Some("${e.error}, S3_EDGE_REPLAY=${e.token}") }
+    }
+    if cases.len() != 2 * POWERS * (1 + 2 * cases[0].plan.len()) || cases[0].plan.is_empty() {
+        return .Some("cases are missing")
+    }
+    .None
+}
+
+// A planted bug has to be caught, and its token has to repeat the same failure.
+fn caught(plant: u64, scenario: u64) -> bool fails { std.Malformed, std.Overflow } {
+    for e in sweep(plant, scenario) {
+        if e.error.is_empty() { continue }
+        let again = run(std.tape.decode_token(e.token)?.draws)
+        return again is .Some(b) && std.json.encode(b) == std.json.encode(e)
+    }
+    false
+}
+
+test "edges of create, put and compact survive a cut" { assert clean(0) == .None }
+test "edges of repair after one byte survive a cut" { assert clean(1) == .None }
+test "edges of repair inside a character survive a cut" { assert clean(2) == .None }
+test "edges of repair before the newline survive a cut" { assert clean(3) == .None }
+test "an append without its sync is caught" { assert caught(1, 1)? }
+test "the upstream lying sync is caught" { assert caught(2, 1)? }
+test "recovery that leaves the torn tail is caught" { assert caught(3, 1)? }
+test "a record appended twice is caught" { assert caught(4, 1)? }
+test "recovery that skips the file sync is caught" { assert caught(5, 1)? }
+test "recovery that skips the directory sync is caught" { assert caught(6, 0)? }
+
+test "draws that name no case are refused" {
+    for draws in [[7u64, 0, 0, 0, 0, 0], [0, 4, 0, 0, 0, 0], [0, 1, 99, 0, 0, 0], [0, 1, 0, 1, 0, 0], [0, 1, 1, 0, 0, 16]] {
+        assert run(std.slice.to_vec(draws)) is .None
+    }
+}

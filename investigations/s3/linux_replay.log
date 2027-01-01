@@ -1,0 +1,29 @@
+blood 0.0.28 (#43475fb3, store vintage #b6a0044a)
+Homebrew clang version 23.1.7
+OrbStack 6.17.8-orbstack-00308-g8f9c941121b1 aarch64 overlay2
+aarch64-unknown-linux-gnu sha256:65630931ba8c125ada0ab8cdfc8ee3f62f9636b139b2445c09e0c8f3840a8731
+libc6-dev:arm64	2.41-12+deb13u4
+ok: built bloodkube.main -> <scratch>/arm64/worker
+<scratch>/arm64/worker: ELF 64-bit LSB pie executable, ARM aarch64, version 1 (SYSV), dynamically linked, interpreter /lib/ld-linux-aarch64.so.1, for GNU/Linux 3.7.0, not stripped
+Linux 6.17.8-orbstack-00308-g8f9c941121b1 aarch64
+uid=65534(nobody) gid=65534(nogroup) groups=65534(nogroup)
+Python 3.13.5
+journal filesystem overlayfs
+55acdef9c46febf628e205b2b0af218d5e42bfbbeb3f4978d9dc0418242a4c1a  worker
+worker: OK
+bt1_2_s4_0_1_700 x2 mask=3 retry=dedup bytes=207/207/207 observations=10
+bt1_2_s4_1_2_519 x2 mask=1 retry=append bytes=206/128/207 observations=9
+bt1_2_s4_3_0_561 x2 mask=3 retry=none bytes=207/207/207 observations=7
+x86_64-unknown-linux-gnu sha256:69deb0bfb1a22637af0af917ab48b0c09a702b520fd186cb283edc18cc0c60ed
+libc6-dev:amd64	2.35-0ubuntu3.11
+ok: built bloodkube.main -> <scratch>/amd64/worker
+<scratch>/amd64/worker: ELF 64-bit LSB pie executable, x86-64, version 1 (SYSV), dynamically linked, interpreter /lib64/ld-linux-x86-64.so.2, for GNU/Linux 3.2.0, not stripped
+Linux 6.17.8-orbstack-00308-g8f9c941121b1 x86_64
+uid=65534(nobody) gid=65534(nogroup) groups=65534(nogroup)
+Python 3.10.12
+journal filesystem overlayfs
+97e1be239baa6b45e0c5649f6a46e03c8d57683dfc4f488942cd4272e36a66b3  worker
+worker: OK
+bt1_2_s4_0_1_700 x2 mask=3 retry=dedup bytes=207/207/207 observations=10
+bt1_2_s4_1_2_519 x2 mask=1 retry=append bytes=206/128/207 observations=9
+bt1_2_s4_3_0_561 x2 mask=3 retry=none bytes=207/207/207 observations=7

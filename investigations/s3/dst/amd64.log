@@ -1,0 +1,27 @@
+Linux 7.2.5-3-omarchy x86_64
+blood 0.0.28 (#de7e0ab5, store vintage #b6a0044a)
+blood-dst 18df8e682d66eecf986fc8a2c6e5481697f0b80d, upstream traces byte-identical
+ok: check
+ok: built s4.main -> <scratch>/model
+ok: built bloodkube.main -> <scratch>/journal
+ok: built bloodkube.edge.main -> <scratch>/edges
+0 1 700 3 sync-A,ack-A,sync-B,drop-B,crash,recover-A,recover-B,retry-B,dedup-B,ack-B bt1_2_s4_0_1_700
+1 2 519 1 sync-A,ack-A,sync-fragment,crash,recover-A,trim-B,retry-B,sync-B,ack-B bt1_2_s4_1_2_519
+3 0 561 3 sync-A,ack-A,sync-B,ack-B,crash,recover-A,recover-B bt1_2_s4_3_0_561
+bt1_2_s4_0_1_700 mask=3 retry=dedup bytes=207/207/207 strict=2 fresh=2
+bt1_2_s4_1_2_519 mask=1 retry=append bytes=206/128/207 strict=2 fresh=2
+bt1_2_s4_3_0_561 mask=3 retry=none bytes=207/207/207 strict=2 fresh=2
+PASS: upstream lab, journal and frozen traces agree. Six invalid tokens rejected.
+scenario 0: edges=30 cases=1952 old=1216 torn=72 new=356 missing=308
+scenario 1: edges=7 cases=480 old=278 torn=132 new=70 missing=0
+scenario 2: edges=7 cases=480 old=278 torn=132 new=70 missing=0
+scenario 3: edges=7 cases=480 old=278 torn=132 new=70 missing=0
+planted 1: caught=2286 first=bt1_7_s3-edge_0_1_z5 acknowledged write lost
+planted 2: caught=1951 first=bt1_7_s3-edge_0_2_z5 acknowledged write lost
+planted 3: caught=1320 first=bt1_7_s3-edge_0_3_0_11_1_z2 recovered bytes
+planted 4: caught=1472 first=bt1_7_s3-edge_0_4_z5 journal rejected at byte 130
+planted 5: caught=754 first=bt1_7_s3-edge_0_5_0_10_1_z2 served state was not stable
+planted 6: caught=20 first=bt1_7_s3-edge_0_6_0_5_1_1_0 served state was not stable
+PASS: 3392 cases (3264 cuts, 128 controls), 224 fresh replays identical, 7 invalid tokens rejected. sha256=5c35e98c126ce64bbff94f352bed2684e1ccbe07be15ce3333a2451a24dc7cfd
+ok listed=0 picked=5 executed=5 passed=5 failed=0 skipped=0 refused=0
+ok listed=0 picked=12 executed=12 passed=12 failed=0 skipped=0 refused=0

@@ -1,0 +1,160 @@
+namespace bloodkube
+
+fn s3_test_journal(path: str) -> S3Journal {
+    S3Journal { path: path.clone(), key: "ns/p", generation: "test-1" }
+}
+
+test "s3 store durable handoff" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let j = s3_test_journal(std.sys.Env.var("S3_NEW_WAL") ?? dir.join("store.wal")?)
+        s3_create(j)?
+        let rows = std.json.decode<Vec<S3StoreV0>>(s3_read("inputs/store")?)?
+        let expected = s3_results("store", 7)?
+        let actual = S3PackV0 { version: FIXTURE_VERSION, results: [] }
+        let token = ""
+        for i in 0..rows.len() {
+            let q = rows[i].clone()
+            if q.op == "watch" {
+                q.revision = s3_position(j, token)?
+                let expired = s3_api_watch(j, token)?
+                assert expired.code == 410 && expired.reason == "Expired"
+                assert expired.retry == "relist" && expired.events.is_empty()
+            }
+            let reply = s3_transact(j, q)?
+            s3_expect(reply, expected[i].code, expected[i].value, expected[i].effect)
+            assert reply.retry == expected[i].retry
+            actual.results.push(move reply)
+            if q.op == "list" {
+                let snapshot = s3_api_list(j)?
+                assert snapshot.items.len() == 1 && snapshot.items[0].value == "one"
+                let wire = std.json.encode(snapshot)
+                assert wire.contains(r#""metadata":{"resourceVersion":"s3v0."#)
+                let received = std.json.decode<S3List>(wire)?
+                token = received.metadata.resourceVersion
+            }
+        }
+        let fresh = s3_api_list(j)?
+        assert fresh.items[0].value == "two"
+        assert s3_position(j, fresh.metadata.resourceVersion)? == 2
+        let resumed = s3_api_watch(j, fresh.metadata.resourceVersion)?
+        assert resumed.code == 200 && resumed.events.is_empty()
+        if std.sys.Env.var("S3_NEW_WAL") is .Some(path) {
+            std.sys.write_text("$path.cursor", token)?
+        }
+        if std.sys.Env.var("S3_DURABLE_OUTPUT") is .Some(path) {
+            std.sys.write_text(path, std.json.encode(actual))?
+        }
+    }
+}
+
+test "s3 store durable retry after lost reply" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let rows = std.json.decode<Vec<S3StoreV0>>(s3_read("inputs/store")?)?
+        let j = s3_test_journal(std.sys.Env.var("S3_RESTART_WAL") ?? dir.join("retry.wal")?)
+        if std.sys.Env.var("S3_RESTART_WAL").is_none() {
+            s3_create(j)?
+            let _ = s3_transact(j, rows[0])?
+            let _ = s3_transact(j, rows[4])?
+            let _ = s3_transact(j, rows[5])?
+        }
+        // The previous successful response was never delivered to the caller.
+        let before = std.sys.Fs.read_text(j.path)?
+        s3_expect(s3_transact(j, rows[4])?, "duplicate", "2", "")
+        s3_expect(s3_transact(j, rows[0])?, "duplicate", "1", "")
+        assert std.sys.Fs.read_text(j.path)? == before
+        let token = if std.sys.Env.var("S3_RESTART_WAL") is .Some(path) {
+            std.sys.Fs.read_text("$path.cursor")?
+        } else {
+            s3_meta(j, 1).resourceVersion
+        }
+        assert s3_position(j, token)? == 1
+        let expired = s3_api_watch(j, token)?
+        assert expired.code == 410 && expired.retry == "relist"
+        let snapshot = s3_api_list(j)?
+        assert snapshot.items[0].value == "two"
+        let again: Option<()> = try s3_create(j)
+        assert again.is_none()
+        let changed = rows[4].clone()
+        changed.value = "unexpected"
+        let collision: Option<S3ResultV0> = try s3_transact(j, changed)
+        assert collision.is_none() && std.sys.Fs.read_text(j.path)? == before
+    }
+}
+
+test "s3 store durable torn tail and corrupt record" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let j = s3_test_journal(dir.join("torn.wal")?)
+        let rows = std.json.decode<Vec<S3StoreV0>>(s3_read("inputs/store")?)?
+        s3_create(j)?
+        let _ = s3_transact(j, rows[0])?
+        let prefix = std.sys.Fs.read_text(j.path)?
+        let record = s3_record(rows[4])
+        let partial = "$prefix${record[0..record.len()-1]}"
+        std.sys.Fs.write_durable(j.path, partial, .Stable)?
+        let recovered = s3_api_list(j)?
+        assert recovered.items[0].value == "one"
+        assert std.sys.Fs.read_text(j.path)? == prefix
+        s3_expect(s3_transact(j, rows[4])?, "ok", "2", "put ns/p=two@2")
+        let complete = "$prefix$record"
+        assert std.sys.Fs.read_text(j.path)? == complete
+        // Recovery must split on bytes before attempting UTF-8 decoding.
+        let torn = std.bytes.of_str(complete)
+        torn.push(207)
+        std.sys.Fs.write_durable(j.path, torn, .Stable)?
+        let intact = s3_api_list(j)?
+        assert intact.items[0].value == "two" && std.sys.Fs.read_text(j.path)? == complete
+        let broken = complete.replace("two", "bad")
+        std.sys.Fs.write_durable(j.path, broken, .Stable)?
+        let rejected: Option<S3List> = try s3_api_list(j)
+        assert rejected.is_none() && std.sys.Fs.read_text(j.path)? == broken
+    }
+}
+
+test "s3 store durable cursor scope and catch up" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let j = s3_test_journal(dir.join("cursor.wal")?)
+        let rows = std.json.decode<Vec<S3StoreV0>>(s3_read("inputs/store")?)?
+        s3_create(j)?
+        let empty = s3_api_list(j)?
+        assert empty.items.is_empty()
+        let _ = s3_transact(j, rows[0])?
+        let _ = s3_transact(j, rows[4])?
+        let batch = s3_api_watch(j, empty.metadata.resourceVersion)?
+        assert batch.events.len() == 2 && batch.events[0].item.value == "one"
+        let token = batch.events[0].metadata.resourceVersion.clone()
+        let next = s3_api_watch(j, token)?
+        assert next.events.len() == 1 && next.events[0].item.value == "two"
+        let _ = s3_transact(j, rows[5])?
+        let expired = s3_api_watch(j, token)?
+        assert expired.code == 410 && expired.events.is_empty()
+        let put = S3StoreV0 { op: "put", request: "g", key: "ns/p", revision: 2, value: "a@b\nπ" }
+        let _ = s3_transact(j, put)?
+        let fresh = s3_api_list(j)?
+        assert fresh.items[0].value == put.value
+        assert s3_position(j, fresh.metadata.resourceVersion)? == 3
+        let at_floor = s3_api_watch(j, batch.events[1].metadata.resourceVersion)?
+        assert at_floor.events.len() == 1 && at_floor.events[0].item.value == put.value
+        let other = j.clone()
+        other.key = "ns/q"
+        let foreign: Option<u64> = try s3_position(other, token)
+        assert foreign.is_none()
+        other.key = j.key.clone()
+        other.generation = "test-2"
+        let old: Option<u64> = try s3_position(other, token)
+        assert old.is_none()
+        let wrong_store: Option<S3List> = try s3_api_list(other)
+        assert wrong_store.is_none()
+        let invalid: Option<u64> = try s3_position(j, "1")
+        assert invalid.is_none()
+        let future: Option<S3WatchBatch> = try s3_api_watch(j, s3_meta(j, 4).resourceVersion)
+        assert future.is_none()
+    }
+}
