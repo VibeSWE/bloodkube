@@ -81,8 +81,12 @@ def addresses():
     return ready_addresses(stock(root, port, 'get', '--raw', slices))
 
 
+def start_group():
+    return sp.Popen([exe, 'start', '--controllers'], cwd=root, env=env, stdin=sp.PIPE, stdout=sp.PIPE, bufsize=0)
+
+
 def exercise():
-    global port
+    global group, port
     server, port = ready(group, 'server')
     ready(group, 'worker')
     assert revision() == 0
@@ -99,9 +103,21 @@ def exercise():
     pending = one(PODS)
     assert pending['status']['phase'] == 'Pending' and not pending['spec']['nodeName']
     assert not (work/'journal').exists() and not api('GET', slices)['items']
+    cuts = os.environ.get("BK_TEST_CUTS") == "1"
+    if cuts:
+        for marker in ("cut-bind", "cut-ready"):
+            (root/"api"/marker).touch(exist_ok=False)
     claim.unlink()
+    if cuts:
+        after_bind, port = ready(group, "server")
+        assert after_bind != server and not (root/"api/cut-bind").exists()
     # No API traffic until the worker starts. The pending queue must retry.
     worker, _ = ready(group, 'worker')
+    if cuts:
+        after_ready, port = ready(group, "server")
+        assert len({server, after_bind, after_ready}) == 3 and not (root/"api/cut-ready").exists()
+        server = after_ready
+        print("PASS API SIGKILL after binding and readiness WAL syncs", after_bind, after_ready)
     p = one(PODS)
     assert uid(pending) == uid(p)
     assert p['metadata']['resourceVersion'] == str(int(pending['metadata']['resourceVersion']) + 2)
@@ -184,6 +200,38 @@ def exercise():
     ready(group, 'worker')
     assert owner(one(replicas)) == uid(replacement) != uid(app)
     assert identity()[3] == initial[3]
+    # Lose the supervisor while a replacement is serving. As PID 1 of the
+    # disposable namespace, reap every adopted child before reopening state.
+    before = identity()
+    durable = [one(path) for path in (deployments, replicas, PODS, slices)]
+    wal = (root/'api/store.wal').read_bytes()
+    for attempt in range(3):
+        group.kill()
+        assert group.wait(timeout=6) == -signal.SIGKILL
+        group.stdin.close()
+        group.stdout.close()
+        try:
+            while True:
+                os.waitpid(-1, 0)
+        except ChildProcessError:
+            pass
+        assert socket.if_nameindex() == [(1, 'lo')]
+        group = start_group()
+        _, port = ready(group, 'server')
+        ready(group, 'worker')  # initial worker
+        ready(group, 'worker')  # routed worker after relist
+        restored = identity()
+        assert restored[0] == before[0] and restored[1] != before[1]
+        assert restored[3] == before[3] and (work/'claim/marker').read_text() == initial[0]
+        assert [one(path) for path in (deployments, replicas, PODS, slices)] == durable
+        assert (root/'api/store.wal').read_bytes() == wal
+        assert uid(local()) == restored[0] and addresses() == ['10.0.0.1']
+        # An old UID must never displace the replacement after a restart.
+        api('DELETE', pod, {'preconditions': {'uid': uid(p)}}, code=409)
+        assert one(PODS) == durable[2] and (root/'api/store.wal').read_bytes() == wal
+        before = restored
+        print('PASS supervisor loss', attempt + 1, 'stale UID rejected')
+    print('PASS cold supervisor recovery preserved WAL, Pod, endpoint and claim')
     obj = one(deployments)
     obj['spec']['replicas'] = 0
     api('PUT', deployments+'/demo', obj)
@@ -206,7 +254,7 @@ with tempfile.TemporaryDirectory() as directory:
         else:
             _, cluster, node, *_ = (root/'identity').read_text().split()
             observe("install", dict(cluster=cluster, node=node))
-    group = sp.Popen([exe, 'start', '--controllers'], cwd=root, env=env, stdin=sp.PIPE, stdout=sp.PIPE, bufsize=0)
+    group = start_group()
     try:
         exercise()
     finally:

@@ -1,0 +1,77 @@
+install combined linux/amd64 red
+state   /tmp/tmp7nrx3wns/.local/state/bloodkube
+storage a5cddf1212276d344bc2877338040f28:tmpfs:0e6fbf44f03c753e
+release /tmp/tmp7nrx3wns/.local/lib/bloodkube/3d540637f921bb92
+unit    /tmp/tmp7nrx3wns/.config/systemd/user/bloodkube.service (written)
+credentials are missing or invalid, enroll this node into /tmp/tmp7nrx3wns/.local/state/bloodkube before starting
+next
+  systemctl --user daemon-reload
+  systemctl --user enable bloodkube.service
+  systemctl --user restart bloodkube.service
+  loginctl enable-linger        # once, so the node starts at boot without a login
+  /usr/bin/python3 -I -B /tmp/tmp7nrx3wns/.local/lib/bloodkube/3d540637f921bb92/bkops.py boot-check --unit bloodkube
+duplicate red
+state   /tmp/tmp7nrx3wns/.local/state/bloodkube
+storage a5cddf1212276d344bc2877338040f28:tmpfs:0e6fbf44f03c753e
+release /tmp/tmp7nrx3wns/.local/lib/bloodkube/3d540637f921bb92
+unit    /tmp/tmp7nrx3wns/.config/systemd/user/bloodkube.service (unchanged)
+credentials are missing or invalid, enroll this node into /tmp/tmp7nrx3wns/.local/state/bloodkube before starting
+next
+  systemctl --user daemon-reload
+  systemctl --user enable bloodkube.service
+  systemctl --user restart bloodkube.service
+  loginctl enable-linger        # once, so the node starts at boot without a login
+  /usr/bin/python3 -I -B /tmp/tmp7nrx3wns/.local/lib/bloodkube/3d540637f921bb92/bkops.py boot-check --unit bloodkube
+issuer created for red: /tmp/tmp7nrx3wns/issuer
+issuer sha256 6cb81d95a7168ad754e9b92b4f5a4ba10bca1fad8b15c083404454277dcbb57e
+enroll complete: red server worker
+pid=177949 stdout=A
+worker=177950 adopted=177949 ready=1
+pid=177949 samples=3
+pid=177949 stdout=B
+pid=177949 stdout=C
+pid=177949 exit=37
+sandbox preflight pid=177949 namespaces=user,pid,mnt,net samples=3 marker=verified logs=ABC exit=37 cleaned
+v0 red n1 combined linux/amd64 0.0.28
+server running
+worker running
+identity and credentials ok
+renew complete: red server worker
+pid=178035 stdout=A
+worker=178036 adopted=178035 ready=1
+pid=178035 samples=3
+pid=178035 stdout=B
+pid=178035 stdout=C
+pid=178035 exit=37
+sandbox preflight pid=178035 namespaces=user,pid,mnt,net samples=3 marker=verified logs=ABC exit=37 cleaned
+v0 red n1 combined linux/amd64 0.0.28
+server running
+worker running
+identity and credentials ok
+backup v0 red n1 combined linux/amd64 0.0.28
+5 files sha256:0f9d6bf0a6f2216cf05686b5cb1b64f37b3064836a5cfdb4351d71564b271fe9
+/tmp/tmp7nrx3wns/node.tar
+omitted credential ca.pem
+omitted credential credentials
+omitted credential server.key
+omitted credential server.pem
+omitted credential worker.key
+omitted credential worker.pem
+warning: credentials are missing, expired or invalid, enroll the node before starting
+valid v0 red n1 combined linux/amd64 0.0.28
+warning: credentials are missing, expired or invalid, enroll the node before starting
+restored v0 red n1 combined linux/amd64 0.0.28
+/tmp/tmp7nrx3wns/restored
+enroll complete: red server worker
+pid=178156 stdout=A
+worker=178159 adopted=178156 ready=1
+pid=178156 samples=3
+pid=178156 stdout=B
+pid=178156 stdout=C
+pid=178156 exit=37
+sandbox preflight pid=178156 namespaces=user,pid,mnt,net samples=3 marker=verified logs=ABC exit=37 cleaned
+v0 red n1 combined linux/amd64 0.0.28
+server running
+worker running
+identity and credentials ok
+PASS installed unit commands, enrollment, renewal, restart, stopped backup and restored startup

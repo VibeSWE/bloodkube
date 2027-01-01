@@ -1,5 +1,14 @@
 # I1 · API-driven reconciliation
 
+See [C10 and C11](C10-C11.md) for the current native and endurance gates.
+
+See [C9](C9.md) for failed-writeback recovery, operational tests and native acceptance. [C8](C8.md) describes the original power-cut matrix.
+The [C7 handoff](../../lanes/C/README.md#c7-shared-integration) covers the current
+shared controller, supervisor-loss checks and the [amd64 workload reboot](evidence/c7/amd64.json).
+Native arm64 qualification for this candidate is pending.
+
+## Historical I1 evidence
+
 C at `5a9cb2f` joins the A/B/D/E/F baseline at `d9b82d9` and includes the D/E lease and readiness fixes from `1796951`. One BloodKube executable serves the API, schedules the workload, supervises its processes and programs the node network. See the [ARM64 run](evidence/arm64.log) and [AMD64 run](evidence/amd64.log) for the binary hashes and observed identities.
 
 ## Reproduce
@@ -40,7 +49,7 @@ The server replies to the initiating write after its own commit. Subsequent stat
 
 ## Review findings and regression coverage
 
-- A replacement moving between two nodes can free a pinned slot while the global binding count stays constant. C now checks new bindings as well as the change in total. A two-node test wakes a waiting owner in the same batch.
+- A replacement moving between two nodes can free a pinned slot while the global binding count stays constant. C tracks slot release during reconciliation. A two-node test wakes a waiting owner in the same batch.
 - Readiness can arrive between a queued removal and the next drain. C rejects observations for a removed Pod, a scaled-away slot or a superseded Deployment UID.
 - The original fixture allocated UIDs from an in-memory counter. The integration derives the next identity from A and verifies the revision at commit. D and the embedded probe now accept multi-digit UIDs. The retained volume marker stays associated with the original writer.
 - The original F startup path expected a pre-existing assignment. The controller path starts idle. It handles an empty sandbox slot, then waits for actual readiness before publishing the API slice. Tests assert that neither assignment file exists.

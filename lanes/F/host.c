@@ -21,10 +21,12 @@ int fh_lock(int exclusive) {
 #include <poll.h>
 #include <signal.h>
 #include <sched.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <sys/prctl.h>
 #include <sys/wait.h>
+#include <time.h>
 
 #include <sys/socket.h>
 
@@ -41,6 +43,65 @@ static char bound[32], binding_revision[24], config[49];
 
 static int test_link;
 
+// Every wait is bounded, and each limit outlasts the ones beneath it.
+// READY exceeds the probe's own 15 second alarm, so a slow probe (one lost
+// DNS reply costs glibc 5 seconds) ends in a verdict rather than a guess.
+// SYNC covers a worker restart already under way, then a whole command.
+// A command or restart followed by shutdown fits the unit's 45 seconds.
+enum { READY_MS = 18000, SANDBOX_MS = 15000, DRAIN_MS = 15000, REPLY_MS = 20000,
+       QUERY_MS = 5000, COMMAND_MS = 25000, SYNC_MS = 45000 };
+static int64_t command_end;
+
+static int64_t now_ms(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (int64_t)t.tv_sec * 1000 + t.tv_nsec / 1000000;
+}
+
+// Steps of one command share its deadline.
+static int64_t deadline(int ms) {
+    int64_t end = now_ms() + ms;
+    return command_end && command_end < end ? command_end : end;
+}
+
+// Returns the ready events, or zero once the deadline has passed.
+static int await(int fd, int64_t end) {
+    struct pollfd p = {fd, POLLIN, 0};
+    for (;;) {
+        int64_t left = end - now_ms();
+        int rc = poll(&p, 1, left > 0 ? (int)left : 0);
+        if (rc > 0) return p.revents;
+        if (!rc || errno != EINTR) return 0;
+    }
+}
+
+// Replies arrive in order, one per request. A query that timed out is still
+// owed its reply, which must not be taken for the answer to a later request.
+// Each process requests on one socket: the supervisor on control, the server
+// on SERVER_LINK.
+static int owed;
+
+static int discard(int fd, int events) {
+    char byte;
+    if (!owed || !(events & POLLIN)) return 0;
+    ssize_t n = recv(fd, &byte, 1, MSG_DONTWAIT | MSG_TRUNC);
+    // An empty reply is legal. With a hangup it means the peer is gone.
+    if (n < 0 || (!n && (events & POLLHUP))) return 0;
+    --owed;
+    return 1;
+}
+
+static ssize_t request(int fd, const char *msg, size_t n, char *out, size_t cap, int ms) {
+    int64_t end = deadline(ms);
+    if (send(fd, msg, n, MSG_NOSIGNAL) != (ssize_t)n) return -1;
+    for (;;) {
+        int events = await(fd, end);
+        if (!events) { ++owed; return -1; }
+        if (!owed) return recv(fd, out, cap, MSG_TRUNC);
+        if (!discard(fd, events)) return -1;
+    }
+}
+
 int fh_enable(int enable_test_link) {
     test_link = enable_test_link;
     if (mkdir("workload", 0700) && errno != EEXIST) return 0;
@@ -54,21 +115,17 @@ int fh_linked(void) {
     return !getsockopt(SERVER_LINK, SOL_SOCKET, SO_TYPE, &type, &len) && type == SOCK_SEQPACKET;
 }
 
-static int exchange(int fd, const char *bytes, size_t n) {
-    struct pollfd p = {fd, POLLIN, 0};
+static int exchange(int fd, const char *bytes, size_t n, int ms) {
     char answer;
-    return send(fd, bytes, n, MSG_NOSIGNAL) == (ssize_t)n &&
-        poll(&p, 1, 20000) > 0 && recv(fd, &answer, 1, 0) == 1 && answer == 'K';
+    return request(fd, bytes, n, &answer, 1, ms) == 1 && answer == 'K';
 }
 
 int fh_sync(const char *bytes, size_t n) {
-    return n > 0 && n < 4096 && exchange(SERVER_LINK, bytes, n);
+    return n > 0 && n < 4096 && exchange(SERVER_LINK, bytes, n, SYNC_MS);
 }
 
 static int query(int fd, const char *msg, size_t n, char *out, size_t cap) {
-    struct pollfd p = {fd, POLLIN, 0};
-    if (send(fd, msg, n, MSG_NOSIGNAL) != (ssize_t)n || poll(&p, 1, 5000) <= 0) return -1;
-    ssize_t got = recv(fd, out, cap, MSG_TRUNC);
+    ssize_t got = request(fd, msg, n, out, cap, QUERY_MS);
     return got > 0 && (size_t)got <= cap ? (int)got : -1;
 }
 
@@ -77,8 +134,7 @@ int fh_query(const char *msg, size_t n, char *out, size_t cap) {
 }
 
 static int receive_sandbox(void) {
-    struct pollfd p = {control, POLLIN, 0};
-    if (poll(&p, 1, 8000) <= 0) return -1;
+    if (!await(control, deadline(SANDBOX_MS))) return -1;
     char token;
     struct iovec data = {&token, 1};
     union { struct cmsghdr align; char bytes[CMSG_SPACE(sizeof(int))]; } buf;
@@ -98,9 +154,11 @@ static int drain_anchor(void) {
     if (sandbox >= 0) close(sandbox);
     if (control >= 0) close(control);
     control = sandbox = -1;
+    owed = 0;
     if (!anchor) return 1;
     int status;
-    for (int i = 0; i < 500; ++i) {
+    // The anchor syncs its final journal and archive here.
+    for (int64_t end = deadline(DRAIN_MS); now_ms() < end;) {
         pid_t rc = waitpid(anchor, &status, WNOHANG);
         if (rc == anchor || (rc < 0 && errno == ECHILD)) {
             anchor = 0;
@@ -225,9 +283,9 @@ int fh_start(int server) {
     }
     if (pid < 0) { close(p[0]); return -1; }
     children[server] = pid;
-    struct pollfd fd = {p[0], POLLIN, 0};
+    // A child that fails closes the pipe, so only a slow one waits this long.
     char buf[16] = {0};
-    int n = poll(&fd, 1, 5000) > 0 ? read(p[0], buf, sizeof(buf)-1) : -1;
+    int n = await(p[0], deadline(READY_MS)) ? read(p[0], buf, sizeof(buf)-1) : -1;
     close(p[0]);
     if (n < 2 || buf[n-1] != '\n') { fh_stop(server); return -1; }
     char *end;
@@ -269,7 +327,7 @@ static int reconcile_command(char *msg) {
     }
     if (sandbox < 0) return 0;
     if (!strncmp(msg, "service ", 8) || !strncmp(msg, "endpoint ", 9))
-        return exchange(control, msg, strlen(msg));
+        return exchange(control, msg, strlen(msg), REPLY_MS);
     if (strcmp(msg, "direct") && strcmp(msg, "routed")) return 0;
     int via_service = !strcmp(msg, "routed");
     if (children[0] && routed == via_service) return 1;
@@ -289,6 +347,7 @@ int fh_event(void) {
         }
         struct pollfd fds[] = {{0, POLLIN, 0}, {control, POLLIN, 0}, {sandbox, POLLIN, 0}, {bridge, POLLIN, 0}};
         int rc = poll(fds, 4, 100);
+        if (rc > 0 && !fds[2].revents && discard(control, fds[1].revents)) continue;
         if (rc > 0 && (fds[1].revents || fds[2].revents)) return -2;
         if (rc < 0 && errno != EINTR) return -2;
         if (rc > 0 && fds[3].revents) {
@@ -307,7 +366,10 @@ int fh_event(void) {
                 (void)send(bridge, result, got > 0 ? (size_t)got : 0, MSG_NOSIGNAL);
                 continue;
             }
-            if (!reconcile_command(msg)) return -2;
+            command_end = now_ms() + COMMAND_MS;
+            int done = reconcile_command(msg);
+            command_end = 0;
+            if (!done) return -2;
             (void)send(bridge, "K", 1, MSG_NOSIGNAL);
             continue;
         }

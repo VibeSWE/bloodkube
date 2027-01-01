@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 suite=${1:-all}
-case "$suite" in ae|de|f|b|c|managed|g1|q|all) ;; *) echo "usage: $0 [ae|de|f|b|c|managed|g1|q|all] [--report FILE]" >&2; exit 2 ;; esac
+case "$suite" in ae|de|f|b|c|c-crash|operations|linger|managed|g1|q|all) ;; *) echo "usage: $0 [ae|de|f|b|c|c-crash|operations|linger|managed|g1|q|all] [--report FILE]" >&2; exit 2 ;; esac
 if (( $# )); then shift; fi
 if [[ $suite == g1 ]]; then
     if [[ $# != 2 || $1 != --report || -z $2 ]]; then
@@ -26,6 +26,12 @@ cp integration/f/verify.py "$stage/supervise.py"
 cp integration/b/verify.py "$stage/api_test.py"
 cp integration/c/verify.py "$stage/control_test.py"
 cp integration/c/{deployment,service}.json "$stage/"
+if [[ $suite == c-crash ]]; then
+    mv "$stage/io.c" "$stage/provider_io.h"
+    cp integration/c/crash.c "$stage/io.c"
+    export BK_TEST_CUTS=1
+    suite=c
+fi
 repo=$PWD
 cd "$stage"
 gcc -Wall -Wextra -Werror -Ivendor/include -fsyntax-only host.c tls.c http.c native.c manager.c peer.c io.c link.c socket.c
@@ -54,9 +60,24 @@ elif [[ $suite == g1 ]]; then
     # The guest must consume the same candidate that passed all native suites.
     lanes/Q/run.sh --native "$stage/bloodkube" --report "${g1_report%.json}.q.json"
     module=()
-    if [[ -n ${VIRTIO_MMIO_MODULE:-} ]]; then module=(--module "$VIRTIO_MMIO_MODULE"); fi
+    if [[ ${BK_COLD_BOOT:-0} == 1 ]]; then module+=(--cold); fi
+    if [[ -n ${VIRTIO_MMIO_MODULE:-} ]]; then module+=(--module "$VIRTIO_MMIO_MODULE"); fi
     python3 -B integration/g1/boot.py "$stage/bloodkube" --report "$g1_report" \
         --kernel "${KERNEL:-/usr/lib/modules/$(uname -r)/vmlinuz}" "${module[@]}"
+    if [[ ${BK_POWER_CUTS:-0} == 1 ]]; then
+        args=()
+        if [[ -n ${VIRTIO_MMIO_MODULE:-} ]]; then args+=(--module "$VIRTIO_MMIO_MODULE"); fi
+        python3 -B integration/g1/power.py "$stage/bloodkube" --report "${g1_report%.json}.power.json" \
+            --kernel "${KERNEL:-/usr/lib/modules/$(uname -r)/vmlinuz}" "${args[@]}" \
+            >"${g1_report%.json}.power.log" 2>&1 || {
+                tail -n 15 "${g1_report%.json}.power.log" >&2
+                exit 1
+            }
+    fi
+elif [[ $suite == linger ]]; then
+    python3 -B "$repo/integration/c/linger.py" "$stage/bloodkube"
+elif [[ $suite == operations ]]; then
+    python3 -B "$repo/integration/c/operations.py" "$stage/bloodkube"
 elif [[ $suite == managed ]]; then
     python3 -Bu "$repo/lanes/D/multi.py" --integrated
 else

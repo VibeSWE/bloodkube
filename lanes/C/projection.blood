@@ -14,10 +14,10 @@ priv fn control_result(code: str, value: str, effect: str) -> S3ResultV0 {
 // from a delayed observation, even when it arrives with a newer revision.
 priv fn resource(mut c: Controller, deployment_key: str, e: S3ResourceV0) -> S3ResultV0 {
     let r = c.cluster.cursors.get(e.key) ?? Resource { uid: "", revision: 0, phase: "" }
-    if e.revision < r.revision { return control_result("stale",r.uid,"") }
+    if e.revision <= c.cluster.resource_floor || e.revision < r.revision { return control_result("stale",r.uid,"") }
     if e.revision == r.revision { return control_result("duplicate",r.uid,"") }
     let i = c.index.get(deployment_key) ?? c.rows.len()
-    if i == c.rows.len() || !current_pod(c.rows[i],e.uid) { return control_result("stale",r.uid,"") }
+    if i == c.rows.len() || !current_pod(c,i,e.uid) { return control_result("stale",r.uid,"") }
     if e.op == "assign" {
         if e.value.is_empty() || (c.cluster.bindings.get(e.uid) ?? "") != e.value {
             return control_result("stale",r.uid,"")
@@ -28,7 +28,7 @@ priv fn resource(mut c: Controller, deployment_key: str, e: S3ResourceV0) -> S3R
         return control_result("stale",r.uid,"")
     } else if e.op == "delete" {
         if !lost(mut c,deployment_key,e.uid) { return control_result("stale",r.uid,"") }
-        let _ = c.cluster.bindings.remove(e.uid)
+        release_binding(mut c.cluster,e.uid)
         r.uid = ""
         r.phase = ""
     } else {
@@ -40,11 +40,16 @@ priv fn resource(mut c: Controller, deployment_key: str, e: S3ResourceV0) -> S3R
     out
 }
 
-priv fn current_pod(w: Work, uid: str) -> bool {
-    for p in w.pods {
-        if p.uid == uid { return retained(w,p) }
-    }
-    false
+// Position of a UID within one row. Another row's UID does not match.
+priv fn pod_at(c: Controller, i: u64, uid: str) -> Option<u64> {
+    let at = c.places.get(uid) ?? c.rows[i].pods.len()
+    if at < c.rows[i].pods.len() && c.rows[i].pods[at].uid == uid { return .Some(at) }
+    .None
+}
+
+priv fn current_pod(c: Controller, i: u64, uid: str) -> bool {
+    let .Some(at) = pod_at(c,i,uid) else { return false }
+    retained(c.rows[i],c.rows[i].pods[at])
 }
 
 // Readiness is observed independently of the resource stream. Rebuild the
@@ -62,30 +67,27 @@ priv fn empty_slice(service: str) -> EndpointSlice {
 priv fn endpoint(mut c: Controller, key: str, e: S3EndpointV0) -> S3ResultV0 {
     let i = c.index.get(key) ?? c.rows.len()
     if i == c.rows.len() { return control_result("stale","","") }
-    let code = observe(mut c.rows[i],e)
+    let current = current_pod(c,i,e.uid)
+    let code = observe(mut c.rows[i],e,current)
     if code == "ok" { enqueue(mut c,i) }
     let value = c.rows[i].slice.ready.get(e.uid) ?? ""
     let effect = if code == "ok" { "${e.state} ${e.uid}@${e.revision}" } else { "" }
     control_result(code,value,effect)
 }
 
-priv fn observe(mut w: Work, e: S3EndpointV0) -> str {
+priv fn observe(mut w: Work, e: S3EndpointV0, current: bool) -> str {
     if w.slice.service != e.service || w.desired.deleting || w.owner != w.desired.uid { return "stale" }
     let high = w.slice.revisions.get(e.uid) ?? 0
     if e.revision < high { return "stale" }
     if e.revision == high { return "duplicate" }
-    for p in w.pods {
-        if p.uid == e.uid && retained(w,p) {
-            w.slice.revisions.insert(e.uid.clone(), e.revision)
-            if e.state == "ready" && !e.address.is_empty() {
-                w.slice.ready.insert(e.uid.clone(), e.address.clone())
-            } else {
-                let _ = w.slice.ready.remove(e.uid)
-            }
-            return "ok"
-        }
+    if !current { return "stale" }
+    w.slice.revisions.insert(e.uid.clone(), e.revision)
+    if e.state == "ready" && !e.address.is_empty() {
+        w.slice.ready.insert(e.uid.clone(), e.address.clone())
+    } else {
+        let _ = w.slice.ready.remove(e.uid)
     }
-    "stale"
+    "ok"
 }
 
 priv fn withdraw(mut s: EndpointSlice, uid: str) {
@@ -106,33 +108,34 @@ priv fn project(mut s: EndpointSlice, cluster: Cluster, uid: str) {
 priv fn lost(mut c: Controller, key: str, uid: str) -> bool {
     let i = c.index.get(key) ?? c.rows.len()
     if i == c.rows.len() { return false }
-    for p in mut c.rows[i].pods {
-        if p.uid == uid {
-            p.removed = true
-            enqueue(mut c,i)
-            return true
-        }
-    }
-    false
+    let .Some(at) = pod_at(c,i,uid) else { return false }
+    c.rows[i].pods[at].removed = true
+    enqueue(mut c,i)
+    true
 }
 
-// Recover from listed state after losing the volatile queue and index.
+// Recover from listed state after losing the volatile queue and indexes.
 priv fn control_recover(mut c: Controller) {
     c.index = Map.new<str,u64>()
     c.pending = Set.new<u64>()
     c.fifo.clear()
+    c.places = Map.new<str,u64>()
+    c.waiting = Map.new<u64,Vec<u64>>()
     // Rebuild from the complete owned inventory before counting capacity.
-    let live = Map.new<str,str>()
+    let saved = std.mem.take(mut c.cluster.bindings)
+    c.cluster.usage = Map.new<str,u64>()
     for i in 0..c.rows.len() {
         c.index.insert(c.rows[i].desired.key.clone(),i)
         let w = c.rows[i]
-        for p in w.pods {
-            if retained(w,p) && c.cluster.bindings.contains(p.uid) {
-                live.insert(p.uid.clone(),c.cluster.bindings.get(p.uid) ?? "")
+        for at in 0..w.pods.len() {
+            let p = w.pods[at]
+            c.places.insert(p.uid.clone(),at)
+            let node = saved.get(p.uid) ?? ""
+            if retained(w,p) && !node.is_empty() {
+                account_binding(mut c.cluster,p.uid,node)
             }
         }
     }
-    c.cluster.bindings = move live
     resync(mut c)
 }
 
@@ -146,4 +149,40 @@ priv fn control_restore(data: str) -> Controller fails { std.json.Bad } {
     c.cluster = saved.cluster
     control_recover(mut c)
     c
+}
+
+// Call only after the provider certifies complete delivery through both
+// inclusive revisions. Never infer these boundaries from an individual key.
+priv fn collect_tombstones(mut c: Controller, deployments: u64, resources: u64) -> bool {
+    if !c.fifo.is_empty() || deployments < c.cluster.deployment_floor
+        || resources < c.cluster.resource_floor { return false }
+    let keep = Vec.new<Work>()
+    let index = Map.new<str,u64>()
+    let live = Set.new<str>()
+    let waiting = Map.new<u64,Vec<u64>>()
+    let old: u64 = 0
+    for w in move std.mem.take(mut c.rows) {
+        let unbound = c.waiting.take_or_default(old)
+        old += 1
+        if w.finalized && w.desired.deleting && w.desired.revision <= deployments { continue }
+        for p in w.pods { let _ = live.insert(p.uid.clone()) }
+        if !unbound.is_empty() { waiting.insert(keep.len(),move unbound) }
+        index.insert(w.desired.key.clone(),keep.len())
+        keep.push(move w)
+    }
+    c.rows = move keep
+    c.index = move index
+    c.waiting = move waiting
+    let cursors = Map.new<str,Resource>()
+    for key in c.cluster.cursors.keys_view() {
+        if c.cluster.cursors.lookup(key) is .Some(r) {
+            if r.revision > resources || live.contains(r.uid) {
+                cursors.insert(key.clone(),move r)
+            }
+        }
+    }
+    c.cluster.cursors = move cursors
+    c.cluster.deployment_floor = deployments
+    c.cluster.resource_floor = resources
+    true
 }

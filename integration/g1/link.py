@@ -47,7 +47,10 @@ def stock(work):
         else:
             # Force a request instead of kubectl prompting for a username.
             cmd.append("--token=missing-client-cert")
-        opts = dict(env=dict(PATH=os.environ["PATH"], HOME=str(work)), cwd=work, text=True)
+        # Each probe launches a short-lived Go client. Keep it bounded even
+        # when the host exposes many CPUs to this single-vCPU fixture.
+        opts = dict(env=dict(PATH=os.environ["PATH"], HOME=str(work), GOMAXPROCS="2"),
+                    cwd=work, text=True)
         if watch:
             return sp.Popen([*cmd, *args], stdout=sp.PIPE, stderr=sp.PIPE, **opts)
         return sp.run([*cmd, *args], input=body, capture_output=True, timeout=12, **opts)
@@ -80,12 +83,14 @@ def client(work, event):
     return "client mTLS required, stock kubectl discovered pods and read revision 0"
 
 
-def observe(work, cmd, entry):
+def observe(work, cmd, entry, cut=None):
     events = entry["events"] = []
     log = []
     workload = Workload(stock(work))
     with sp.Popen(cmd, cwd=work, stdin=sp.PIPE, stdout=sp.PIPE, stderr=sp.STDOUT,
                   text=True, errors="replace") as vm:
+        if cut is not None:
+            cut.vm = vm
         timer = threading.Timer(60, vm.kill)
         timer.start()
         try:

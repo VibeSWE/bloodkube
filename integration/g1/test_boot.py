@@ -156,7 +156,9 @@ class BootEvidence(unittest.TestCase):
         self.assertEqual(len(run.call_args_list), 3)
         for i, call in enumerate(run.call_args_list):
             cmd = call.args[0]
-            self.assertEqual(set(call.kwargs["env"]), {"HOME", "PATH"})
+            self.assertEqual(set(call.kwargs["env"]), {"HOME", "PATH", "GOMAXPROCS"})
+            self.assertEqual(call.kwargs["env"]["GOMAXPROCS"], "2")
+            self.assertEqual(call.kwargs["env"]["HOME"], str(HERE))
             self.assertIn("--kubeconfig=/dev/null", cmd)
             self.assertIn("--tls-server-name=red.bk.test", cmd)
             self.assertIn(f"--certificate-authority={HERE}/ca.pem", cmd)

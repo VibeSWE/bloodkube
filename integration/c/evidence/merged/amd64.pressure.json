@@ -1,0 +1,8 @@
+{
+  "arch": "amd64",
+  "candidate": null,
+  "exit": 0,
+  "host": "7.2.5-3-omarchy",
+  "log_sha256": "6f868e93f3ba1730c56ea7a10872073cc5ed906ddc1b9b4ab11f40b6be6e14cd",
+  "suite": "pressure"
+}

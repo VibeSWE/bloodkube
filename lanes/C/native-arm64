@@ -1,0 +1,11 @@
+#!/bin/bash
+# Native acceptance gate. Never substitute the cross-build or emulator.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+if [[ $(uname -sm) != 'Linux aarch64' ]]; then
+    echo 'Native acceptance requires an arm64 Linux host' >&2
+    exit 2
+fi
+reports=${1:-$(mktemp -d)}
+echo "Native report directory $reports"
+exec lanes/C/qualify "$reports"

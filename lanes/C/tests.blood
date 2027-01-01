@@ -283,8 +283,300 @@ test "C4 synthetic claim move wakes pending Pod despite unchanged binding count"
     assert c.cluster.bindings.len() == 2
 }
 
+test "C5 synthetic API relist after each durable child operation" {
+    // Only API objects survive each cut. Carry the store revision forward
+    // exactly once per durable write, independently of speculative work.
+    let state = ListedSlot { revision: 1, rs: "", owner: "", pod: "", pod_owner: "", node: "", claim: "data" }
+    for cut in 0..5 {
+        let c = listed_plan(deployment("app","d",1,1,false),[node("n",true,1,"data")],state)
+        assert c.rows[0].owner == "d" && c.rows[0].pods.len() == 1
+        assert c.cluster.bindings.len() == 1
+        if cut == 0 {
+            state.rs = "u2"
+            state.owner = c.rows[0].owner.clone()
+            state.revision += 1
+        } else {
+            let p = c.rows[0].pods[0]
+            assert p.owner == "u2" && p.uid == "u3"
+            assert c.cluster.bindings.get("u3")? == "n"
+            if cut == 1 {
+                state.pod = p.uid.clone()
+                state.pod_owner = p.owner.clone()
+                state.revision += 1
+            } else if cut == 2 {
+                assert c.cluster.creates == state.revision && c.cluster.binds == 1
+                state.node = c.cluster.bindings.get("u3")?
+                state.revision += 1
+            } else {
+                assert c.cluster.creates == state.revision && c.cluster.binds == 0
+            }
+        }
+    }
+    state.pod_owner = "retired"
+    let next = listed_plan(deployment("app","d",1,1,false),[node("n",true,1,"data")],state)
+    assert !next.cluster.bindings.contains("u3") && next.cluster.bindings.get("u5")? == "n"
+}
+
+test "C6 synthetic node counts and sparse slots across restart" {
+    let c = controller()
+    c.cluster.nodes = [node("b",true,64,""),node("a",true,64,"")]
+    let d = deployment("app","d",1,128,false)
+    d.volume = ""
+    assert control_watch(mut c,move d)
+    drain(mut c)
+    assert c.cluster.usage.get("a")? == 64 && c.cluster.usage.get("b")? == 64
+    assert lost(mut c,"app","u3") && lost(mut c,"app","u100")
+    drain(mut c)
+    assert c.cluster.bindings.get("u129")? == "a" && c.cluster.bindings.get("u130")? == "b"
+    let slots = Set.new<u64>()
+    for p in c.rows[0].pods {
+        assert p.slot < 128 && slots.insert(p.slot)
+        if p.slot == 2 { assert p.uid == "u129" }
+        if p.slot == 99 { assert p.uid == "u130" }
+    }
+    assert slots.len() == 128
+    c.cluster.usage.insert("ghost",55)
+    c.cluster.usage.insert("a",0)
+    let next = control_restore(std.json.encode(Snapshot { rows: c.rows, cluster: c.cluster }))?
+    drain(mut next)
+    assert next.cluster.usage.len() == 2 && next.cluster.usage.get("a")? == 64
+    assert next.cluster.creates == 130 && next.cluster.binds == 130
+    let small = deployment("app","d",2,3,false)
+    small.volume = ""
+    assert control_watch(mut next,move small)
+    drain(mut next)
+    assert next.cluster.usage.len() == 1 && next.cluster.usage.get("a")? == 3
+    assert next.cluster.bindings.len() == 3
+}
+
+test "C6 synthetic compaction respects independent floors, restart and key reuse" {
+    let c = controller()
+    c.cluster.nodes = [node("a",true,3,"data")]
+    assert control_watch(mut c,deployment("gone","d",1,1,false))
+    assert control_watch(mut c,deployment("live","e",2,1,false))
+    drain(mut c)
+    let first = S3ResourceV0 { op: "assign", key: "ns/p", uid: "u1", revision: 5, value: "a" }
+    let live = S3ResourceV0 { op: "assign", key: "ns/q", uid: "u2", revision: 6, value: "a" }
+    let del = S3ResourceV0 { op: "delete", key: "ns/p", uid: "u1", revision: 7, value: "" }
+    assert resource(mut c,"gone",first).code == "ok"
+    assert resource(mut c,"live",live).code == "ok"
+    assert resource(mut c,"gone",del).code == "ok"
+    assert c.cluster.usage.get("a")? == 1
+    assert control_watch(mut c,deployment("gone","d",3,0,true))
+    assert !collect_tombstones(mut c,3,7)
+    assert c.cluster.deployment_floor == 0 && c.cluster.resource_floor == 0
+    drain(mut c)
+    assert c.cluster.usage.get("a")? == 1
+    assert collect_tombstones(mut c,2,6)
+    assert c.rows.len() == 2 && c.cluster.cursors.len() == 2
+    assert collect_tombstones(mut c,3,6)
+    assert c.rows.len() == 1 && c.index.get("live")? == 0 && !c.index.contains("gone")
+    assert c.cluster.cursors.len() == 2
+    assert collect_tombstones(mut c,3,7)
+    assert !collect_tombstones(mut c,2,8) && !collect_tombstones(mut c,4,6)
+    assert c.cluster.cursors.len() == 1 && c.cluster.cursors.contains("ns/q")
+    assert c.cluster.pins.get("data")? == "a"
+    let next = control_restore(std.json.encode(Snapshot { rows: c.rows, cluster: c.cluster }))?
+    drain(mut next)
+    assert !control_watch(mut next,deployment("gone","d",1,1,false))
+    assert !control_watch(mut next,deployment("gone","d",3,0,true))
+    assert resource(mut next,"gone",del).code == "stale"
+    assert control_watch(mut next,deployment("gone","new",4,1,false))
+    drain(mut next)
+    assert next.rows[1].pods[0].uid == "u3"
+    let current = S3ResourceV0 { op: "assign", key: "ns/p", uid: "u3", revision: 8, value: "a" }
+    assert resource(mut next,"gone",current).code == "ok"
+    assert resource(mut next,"gone",first).code == "stale"
+    assert next.cluster.usage.get("a")? == 2 && next.cluster.bindings.len() == 2
+}
+
+test "C6 synthetic C5 snapshot initializes empty accounting and floors" {
+    let c = control_restore(r#"{"rows":[],"cluster":{"cursors":{},"nodes":[],"pins":{},"bindings":{},"creates":0,"binds":0}}"#)?
+    assert c.cluster.usage.len() == 0
+    assert c.cluster.deployment_floor == 0 && c.cluster.resource_floor == 0
+}
+
 test "C4 requires a relist for pre-cursor snapshots" {
     let legacy = "{\"rows\":[],\"cluster\":{\"nodes\":[],\"pins\":{},\"bindings\":{},\"creates\":0,\"binds\":0}}"
     let restored = try control_restore(legacy)
     assert restored.is_err()
+}
+
+// Compare the volatile indexes with a full scan of an idle controller.
+fn indexed(c: Controller) {
+    let total: u64 = 0
+    let waiting: u64 = 0
+    for i in 0..c.rows.len() {
+        let unbound = Vec.new<u64>()
+        for at in 0..c.rows[i].pods.len() {
+            let p = c.rows[i].pods[at]
+            assert (c.places.get(p.uid) ?? c.rows[i].pods.len()) == at
+            if !c.cluster.bindings.contains(p.uid) { unbound.push(at) }
+        }
+        total += c.rows[i].pods.len()
+        if !unbound.is_empty() { waiting += 1 }
+        let found = c.waiting.get(i) ?? Vec.new<u64>()
+        assert found.len() == unbound.len()
+        for at in 0..found.len() { assert found[at] == unbound[at] }
+    }
+    assert c.places.len() == total && c.waiting.len() == waiting
+}
+
+fn saved(c: Controller) -> str {
+    std.json.encode(Snapshot { rows: c.rows.clone(), cluster: c.cluster.clone() })
+}
+
+// The C10 drain, kept as the reference for order and effects.
+fn full_drain(mut c: Controller) {
+    let released = false
+    for i in c.fifo {
+        let _ = c.pending.remove(i)
+        if reconcile(mut c.rows[i],mut c.cluster,mut c.places) { released = true }
+        let _ = place(mut c.rows[i],mut c.cluster)
+    }
+    c.fifo.clear()
+    if released {
+        for i in 0..c.rows.len() { let _ = place(mut c.rows[i],mut c.cluster) }
+    }
+}
+
+test "C11 synthetic release leaves settled workloads untouched" {
+    let c = controller()
+    c.cluster.nodes = [node("n",true,4,"data")]
+    assert control_watch(mut c,deployment("a","d",1,2,false))
+    assert control_watch(mut c,deployment("b","e",1,1,false))
+    drain(mut c)
+    for uid in ["u1","u2"] {
+        let ready = S3EndpointV0 { service: "a", uid: uid.clone(), address: "ip", revision: 1, state: "ready" }
+        assert endpoint(mut c,"a",ready).code == "ok"
+    }
+    drain(mut c)
+    // A scan of row a would publish this route again.
+    let _ = c.rows[0].slice.routes.remove("u1")
+    assert lost(mut c,"b","u3")
+    drain(mut c)
+    assert c.cluster.bindings.contains("u4") && !c.cluster.bindings.contains("u3")
+    assert !c.rows[0].slice.routes.contains("u1") && c.rows[0].slice.writes == 2
+    indexed(c)
+    resync(mut c)
+    drain(mut c)
+    assert c.rows[0].slice.routes.contains("u1")
+}
+
+test "C11 synthetic waiting Pods bind in row order past a blocked claim" {
+    let c = controller()
+    c.cluster.nodes = [node("n",true,2,"data")]
+    assert control_watch(mut c,deployment("gone","d0",1,0,false))
+    assert control_watch(mut c,deployment("hold","d1",1,2,false))
+    drain(mut c)
+    let other = deployment("x","d2",1,1,false)
+    other.volume = "other"
+    assert control_watch(mut c,move other)
+    drain(mut c)
+    assert control_watch(mut c,deployment("a","d3",1,2,false))
+    assert control_watch(mut c,deployment("b","d4",1,1,false))
+    // Enter the waiting set out of row order.
+    c.fifo = [4,3]
+    drain(mut c)
+    assert c.waiting.len() == 3
+    indexed(c)
+    assert control_watch(mut c,deployment("gone","d0",2,0,true))
+    drain(mut c)
+    assert collect_tombstones(mut c,2,0)
+    assert c.index.get("a")? == 2 && c.waiting.len() == 3
+    indexed(c)
+    assert lost(mut c,"hold","u1")
+    assert control_watch(mut c,deployment("hold","d1",3,1,false))
+    drain(mut c)
+    // u1 and u2 leave. u7 takes one slot in hold, then row a precedes row b.
+    assert c.cluster.bindings.len() == 2
+    indexed(c)
+    let next = control_restore(saved(c))?
+    drain(mut next)
+    assert saved(next) == saved(c)
+    indexed(next)
+    assert control_watch(mut next,deployment("hold","d1",4,0,true))
+    drain(mut next)
+    for p in next.rows[2].pods { assert next.cluster.bindings.get(p.uid)? == "n" }
+    assert !next.cluster.bindings.contains(next.rows[3].pods[0].uid)
+    assert next.waiting.len() == 2
+    indexed(next)
+}
+
+test "C11 synthetic Pod index survives shifts, foreign rows and restart" {
+    let c = controller()
+    c.cluster.nodes = [node("n",true,300,"data")]
+    assert control_watch(mut c,deployment("a","d",1,200,false))
+    assert control_watch(mut c,deployment("b","e",1,1,false))
+    drain(mut c)
+    assert lost(mut c,"a","u1") && lost(mut c,"a","u100")
+    drain(mut c)
+    indexed(c)
+    assert c.rows[0].pods[0].uid == "u2" && c.rows[0].pods[199].uid == "u203"
+    assert !lost(mut c,"a","u1") && !lost(mut c,"b","u2") && !lost(mut c,"a","u201")
+    let ready = S3EndpointV0 { service: "a", uid: "u200", address: "ip", revision: 1, state: "ready" }
+    let next = control_restore(saved(c))?
+    // The index must answer before the recovery queue drains.
+    assert endpoint(mut next,"a",ready).code == "ok"
+    ready.service = "b"
+    assert endpoint(mut next,"b",ready).code == "stale"
+    drain(mut next)
+    indexed(next)
+    assert next.rows[0].slice.routes.get("u200")? == "ip"
+    assert control_watch(mut next,deployment("a","d",2,0,true))
+    drain(mut next)
+    indexed(next)
+    assert next.places.len() == 1
+}
+
+test "C11 synthetic mixed churn matches a full rescan" {
+    for seed in 1..9 {
+        let a = controller()
+        a.cluster.nodes = [node("c",true,4,"data"),node("a",true,3,"other"),node("b",true,3,"data")]
+        a.cluster.nodes[0].volumes.push("other")
+        let b = control_restore(saved(a))?
+        let x: u64 = seed
+        let pressed: u64 = 0
+        for step in 1..161 {
+            for _ in 0..3 {
+                x = (x * 1103515245 + 12345) % 2147483648
+                let r = x / 65536
+                let row = r % 6
+                let key = "k${row}"
+                let op = (r / 6) % 8
+                let size = (r / 48) % 5
+                if op < 4 {
+                    let uid = "${key}-${step / 40}"
+                    let d = deployment(key,uid,step,size,op == 0)
+                    d.volume = if (r / 240) % 3 == 0 { "" } else if (r / 240) % 3 == 1 { "data" } else { "other" }
+                    let twin = d.clone()
+                    assert control_watch(mut a,move d) == control_watch(mut b,move twin)
+                } else if a.index.lookup(key) is .Some(i) {
+                    if a.rows[i].pods.is_empty() { continue }
+                    let uid = a.rows[i].pods[size % a.rows[i].pods.len()].uid.clone()
+                    if op < 6 {
+                        assert lost(mut a,key,uid) == lost(mut b,key,uid)
+                    } else {
+                        let e = S3EndpointV0 { service: key.clone(), uid: uid, address: "ip${step}", revision: step,
+                            state: if op == 6 { "ready" } else { "down" } }
+                        golden(endpoint(mut a,key,e),endpoint(mut b,key,e))
+                    }
+                }
+            }
+            drain(mut a)
+            full_drain(mut b)
+            assert saved(a) == saved(b)
+            indexed(a)
+            if a.waiting.len() > 0 { pressed += 1 }
+            if step % 20 == 0 {
+                assert collect_tombstones(mut a,step,0) && collect_tombstones(mut b,step,0)
+                indexed(a)
+            }
+            if step % 50 == 0 {
+                a = control_restore(saved(a))?
+                b = control_restore(saved(b))?
+            }
+        }
+        assert pressed > 20
+    }
 }

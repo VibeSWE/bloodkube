@@ -1,0 +1,244 @@
+boot install aa94357d-0378-44eb-88a8-523b26aeb124
+interfaces lo
+blank
+plan
+install v0 red n1 combined linux/amd64 0.0.28
+duplicate v0 red n1 combined linux/amd64 0.0.28
+complete install
+NET 1 connect 203.0.113.1 443
+NET 1 sendto 203.0.113.1 53
+NET end 2
+boot resume 996b6760-858a-4a7d-99a3-d79bc15bad1b
+loopback up
+recovered v0 red n1 combined linux/amd64 0.0.28
+conflicting-node-denied
+interfaces lo
+sandbox preflight pid=83 namespaces=user,pid,mnt,net samples=3 marker=verified logs=ABC exit=37 cleaned
+peer 10.0.0.2 pod=10.0.0.1 service=10.96.0.1 dns=svc.ns.svc.cluster.local uid=u6
+processes 81 82 101
+loopback 127.0.0.1:59707
+unassigned-denied
+embedded resume
+persistent marker=38
+stopped
+complete resume
+NET 1 connect 203.0.113.1 443
+NET 1 sendto 203.0.113.1 53
+NET 97 connect 10.0.0.1 8080
+NET 97 connect 10.96.0.1 8081
+NET 99 connect 10.0.0.1 8080
+NET 97 connect 10.0.0.254 53
+NET 94 sendto 10.0.0.2 51873
+NET 97 connect 10.96.0.1 8081
+NET 100 connect 10.0.0.1 8080
+NET 103 connect 10.0.0.254 53
+NET 94 sendto 10.0.0.1 43921
+NET 103 connect 10.96.0.1 8081
+NET 104 connect 10.0.0.1 8080
+NET 106 connect 127.0.0.1 59707
+NET 107 connect 127.0.0.1 59707
+NET 108 connect 127.0.0.1 59707
+NET 109 connect 127.0.0.1 59707
+NET 110 connect 127.0.0.1 59707
+NET 111 connect 127.0.0.1 59707
+NET 112 connect 127.0.0.1 59707
+NET 113 connect 127.0.0.1 59707
+NET 114 connect 127.0.0.1 59707
+NET 115 connect 127.0.0.1 59707
+NET end 23
+PASS power cut 7 bind
+boot resume 7c2ff262-ce6c-4977-bdba-a08861aec063
+loopback up
+recovered v0 red n1 combined linux/amd64 0.0.28
+conflicting-node-denied
+interfaces lo
+sandbox preflight pid=83 namespaces=user,pid,mnt,net samples=3 marker=verified logs=ABC exit=37 cleaned
+peer 10.0.0.2 pod=10.0.0.1 service=10.96.0.1 dns=svc.ns.svc.cluster.local uid=u6
+processes 81 82 100
+loopback 127.0.0.1:46591
+unassigned-denied
+embedded resume
+persistent marker=38
+stopped
+complete resume
+NET 1 connect 203.0.113.1 443
+NET 1 sendto 203.0.113.1 53
+NET 96 connect 10.0.0.1 8080
+NET 96 connect 10.96.0.1 8081
+NET 98 connect 10.0.0.1 8080
+NET 96 connect 10.0.0.254 53
+NET 93 sendto 10.0.0.2 45770
+NET 96 connect 10.96.0.1 8081
+NET 99 connect 10.0.0.1 8080
+NET 102 connect 10.0.0.254 53
+NET 93 sendto 10.0.0.1 54165
+NET 102 connect 10.96.0.1 8081
+NET 103 connect 10.0.0.1 8080
+NET 105 connect 127.0.0.1 46591
+NET 106 connect 127.0.0.1 46591
+NET 107 connect 127.0.0.1 46591
+NET 108 connect 127.0.0.1 46591
+NET 109 connect 127.0.0.1 46591
+NET 110 connect 127.0.0.1 46591
+NET 111 connect 127.0.0.1 46591
+NET 113 connect 127.0.0.1 46591
+NET 114 connect 127.0.0.1 46591
+NET 115 connect 127.0.0.1 46591
+NET end 23
+PASS power cut 8 ready
+boot resume ade371a0-c7cf-4d6c-9c6b-95a780d518fd
+loopback up
+recovered v0 red n1 combined linux/amd64 0.0.28
+conflicting-node-denied
+interfaces lo
+sandbox preflight pid=83 namespaces=user,pid,mnt,net samples=3 marker=verified logs=ABC exit=37 cleaned
+peer 10.0.0.2 pod=10.0.0.1 service=10.96.0.1 dns=svc.ns.svc.cluster.local uid=u6
+processes 81 82 101
+loopback 127.0.0.1:60465
+unassigned-denied
+embedded resume
+persistent marker=38
+stopped
+complete resume
+NET 1 connect 203.0.113.1 443
+NET 1 sendto 203.0.113.1 53
+NET 97 connect 10.0.0.1 8080
+NET 97 connect 10.96.0.1 8081
+NET 99 connect 10.0.0.1 8080
+NET 97 connect 10.0.0.254 53
+NET 94 sendto 10.0.0.2 35488
+NET 97 connect 10.96.0.1 8081
+NET 100 connect 10.0.0.1 8080
+NET 103 connect 10.0.0.254 53
+NET 94 sendto 10.0.0.1 54194
+NET 103 connect 10.96.0.1 8081
+NET 104 connect 10.0.0.1 8080
+NET 106 connect 127.0.0.1 60465
+NET 107 connect 127.0.0.1 60465
+NET 108 connect 127.0.0.1 60465
+NET 109 connect 127.0.0.1 60465
+NET 110 connect 127.0.0.1 60465
+NET 111 connect 127.0.0.1 60465
+NET 112 connect 127.0.0.1 60465
+NET 113 connect 127.0.0.1 60465
+NET 114 connect 127.0.0.1 60465
+NET 115 connect 127.0.0.1 60465
+NET end 23
+PASS power cut 12 delete
+boot resume a616dbf0-8322-4649-a5ae-bc1d6928b041
+loopback up
+recovered v0 red n1 combined linux/amd64 0.0.28
+conflicting-node-denied
+interfaces lo
+sandbox preflight pid=83 namespaces=user,pid,mnt,net samples=3 marker=verified logs=ABC exit=37 cleaned
+peer 10.0.0.2 pod=10.0.0.1 service=10.96.0.1 dns=svc.ns.svc.cluster.local uid=u14
+processes 81 82 100
+loopback 127.0.0.1:57551
+unassigned-denied
+embedded resume
+persistent marker=38
+stopped
+complete resume
+NET 1 connect 203.0.113.1 443
+NET 1 sendto 203.0.113.1 53
+NET 96 connect 10.0.0.1 8080
+NET 96 connect 10.96.0.1 8081
+NET 98 connect 10.0.0.1 8080
+NET 96 connect 10.0.0.254 53
+NET 93 sendto 10.0.0.2 59201
+NET 96 connect 10.96.0.1 8081
+NET 99 connect 10.0.0.1 8080
+NET 102 connect 10.0.0.254 53
+NET 93 sendto 10.0.0.1 40108
+NET 102 connect 10.96.0.1 8081
+NET 103 connect 10.0.0.1 8080
+NET 105 connect 127.0.0.1 57551
+NET 106 connect 127.0.0.1 57551
+NET 107 connect 127.0.0.1 57551
+NET 108 connect 127.0.0.1 57551
+NET 109 connect 127.0.0.1 57551
+NET 110 connect 127.0.0.1 57551
+NET 111 connect 127.0.0.1 57551
+NET 112 connect 127.0.0.1 57551
+NET 113 connect 127.0.0.1 57551
+NET 114 connect 127.0.0.1 57551
+NET end 23
+PASS power cut 13 withdraw
+boot resume b6053134-c30c-43ee-bdd5-7923305c6578
+loopback up
+recovered v0 red n1 combined linux/amd64 0.0.28
+conflicting-node-denied
+interfaces lo
+sandbox preflight pid=83 namespaces=user,pid,mnt,net samples=3 marker=verified logs=ABC exit=37 cleaned
+peer 10.0.0.2 pod=10.0.0.1 service=10.96.0.1 dns=svc.ns.svc.cluster.local uid=u14
+processes 81 82 100
+loopback 127.0.0.1:55771
+unassigned-denied
+embedded resume
+persistent marker=38
+stopped
+complete resume
+NET 1 connect 203.0.113.1 443
+NET 1 sendto 203.0.113.1 53
+NET 96 connect 10.0.0.1 8080
+NET 96 connect 10.96.0.1 8081
+NET 98 connect 10.0.0.1 8080
+NET 96 connect 10.0.0.254 53
+NET 93 sendto 10.0.0.2 41778
+NET 96 connect 10.96.0.1 8081
+NET 99 connect 10.0.0.1 8080
+NET 102 connect 10.0.0.254 53
+NET 93 sendto 10.0.0.1 41922
+NET 102 connect 10.96.0.1 8081
+NET 103 connect 10.0.0.1 8080
+NET 105 connect 127.0.0.1 55771
+NET 106 connect 127.0.0.1 55771
+NET 107 connect 127.0.0.1 55771
+NET 108 connect 127.0.0.1 55771
+NET 109 connect 127.0.0.1 55771
+NET 110 connect 127.0.0.1 55771
+NET 111 connect 127.0.0.1 55771
+NET 112 connect 127.0.0.1 55771
+NET 113 connect 127.0.0.1 55771
+NET 114 connect 127.0.0.1 55771
+NET end 23
+PASS power cut 14 replace
+boot resume 1a72a600-39fd-4388-90bf-a31e7dfa0edf
+loopback up
+recovered v0 red n1 combined linux/amd64 0.0.28
+conflicting-node-denied
+interfaces lo
+sandbox preflight pid=83 namespaces=user,pid,mnt,net samples=3 marker=verified logs=ABC exit=37 cleaned
+peer 10.0.0.2 pod=10.0.0.1 service=10.96.0.1 dns=svc.ns.svc.cluster.local uid=u14
+processes 81 82 101
+loopback 127.0.0.1:57567
+unassigned-denied
+embedded resume
+persistent marker=38
+stopped
+complete resume
+NET 1 connect 203.0.113.1 443
+NET 1 sendto 203.0.113.1 53
+NET 97 connect 10.0.0.1 8080
+NET 97 connect 10.96.0.1 8081
+NET 99 connect 10.0.0.1 8080
+NET 97 connect 10.0.0.254 53
+NET 94 sendto 10.0.0.2 52406
+NET 97 connect 10.96.0.1 8081
+NET 100 connect 10.0.0.1 8080
+NET 103 connect 10.0.0.254 53
+NET 94 sendto 10.0.0.1 59660
+NET 103 connect 10.96.0.1 8081
+NET 104 connect 10.0.0.1 8080
+NET 106 connect 127.0.0.1 57567
+NET 107 connect 127.0.0.1 57567
+NET 108 connect 127.0.0.1 57567
+NET 109 connect 127.0.0.1 57567
+NET 110 connect 127.0.0.1 57567
+NET 111 connect 127.0.0.1 57567
+NET 112 connect 127.0.0.1 57567
+NET 113 connect 127.0.0.1 57567
+NET 114 connect 127.0.0.1 57567
+NET 115 connect 127.0.0.1 57567
+NET end 23
+PASS power cut 15 rebind

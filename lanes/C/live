@@ -1,0 +1,8 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+case ${1:-normal} in
+    normal) exec integration/run c ;;
+    crash) exec integration/run c-crash ;;
+    *) exit 2 ;;
+esac

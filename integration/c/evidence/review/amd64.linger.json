@@ -1,0 +1,8 @@
+{
+  "arch": "amd64",
+  "candidate": "44588bd9b6d9d58e7aba16d3657b5378fbe95b98a6068fe14b0e6c8166d0f6f3",
+  "exit": 0,
+  "host": "7.2.5-3-omarchy",
+  "log_sha256": "4008ce756ce9bc87b62eae4be42ee0853d96d902ea46d426a8e021e8c0956f04",
+  "suite": "linger"
+}

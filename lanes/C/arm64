@@ -1,0 +1,40 @@
+#!/bin/bash
+# Execute the same test bodies in a standalone arm64 Blood entry point.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+if [[ $(uname -m) == aarch64 ]]; then exec lanes/C/run; fi
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+cp package.blood s3_v0.blood lanes/C/{control,projection}.blood "$work"
+mkdir -p "$work/investigations/s3"
+cp -r investigations/s3/{inputs,golden} "$work/investigations/s3/"
+python3 - "$work/main.blood" <<'PY'
+from pathlib import Path
+import re, sys
+src = Path("lanes/C/tests.blood").read_text()
+src = src.replace('provide { std.sys.Host } {', 'if true {')
+cases = re.findall(r'^test "[^"]+" \{', src, re.M)
+assert cases and len(cases) == src.count('test "')
+errors = 'fails { std.sys.IoError, std.Malformed, std.json.Bad, std.NotFound }'
+for i, case in enumerate(cases):
+    src = src.replace(case, f'fn scenario{i}() needs {{ std.sys.Fs }} {errors} {{', 1)
+calls = ''.join(f'    scenario{i}()?\n' for i in range(len(cases)))
+Path(sys.argv[1]).write_text(src + f'\npub fn main() {errors} {{\n    provide {{ std.sys.Host }} {{\n{calls}    }}\n}}\n')
+print(f'arm64 scenarios={len(cases)}')
+PY
+export ZIG=${ZIG:-"$HOME/.local/share/mise/installs/zig/0.14.0/zig"}
+cd "$work"
+cat > cc <<'CC'
+#!/bin/bash
+args=()
+for arg in "$@"; do
+    case "$arg" in -Wl,--*state|-Wl,-z,nopack-relative-relocs|-march=*|-mcpu=*|--) continue;; esac
+    args+=("${arg/aarch64-unknown-linux-gnu/aarch64-linux-musl}")
+done
+exec "$ZIG" cc -static "${args[@]}"
+CC
+chmod +x cc
+BLOOD_CC="$work/cc" BLOOD_CPU=generic BLOOD_JOBS=4 blood build bloodkube.main --offline --target aarch64-unknown-linux-gnu -o cases
+file cases
+readelf -h cases | grep AArch64
+qemu-aarch64-static ./cases

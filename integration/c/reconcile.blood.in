@@ -1,28 +1,13 @@
 namespace bloodkube
 
-// Each pass relists a bounded ownership graph. A supplies both the snapshot
-// and the next identity. No controller counter survives a server restart.
+// The packaged API profile admits one replica and one fixed local claim.
 fn planned(app: machinery.Object, rs: machinery.Object, pod: machinery.Object, rev: u64, available: bool) -> Controller {
-    let c = controller()
-    c.cluster.creates = rev
-    c.cluster.nodes = [Node { name: "n1", ready: available, capacity: 1, volumes: ["ns/data"] }]
     let d = Deployment { key: "ns/demo", service: "ns/svc", uid: app.uid.clone(), revision: app.rv,
         replicas: app.desired, volume: "ns/data", deleting: app.uid == "" }
-    let _ = control_watch(mut c, move d)
-    if rs.uid != "" {
-        c.rows[0].owner = rs.owner.clone()
-        c.rows[0].rs = rs.uid.clone()
-    }
-    if pod.uid != "" {
-        c.rows[0].pods.push(Pod { uid: pod.uid.clone(), owner: pod.owner.clone(), slot: 0, claim: "ns/data",
-            removed: pod.owner != rs.uid || rs.uid == "" })
-        if pod.node != "" {
-            c.cluster.bindings.insert(pod.uid.clone(), pod.node.clone())
-            c.cluster.pins.insert("ns/data", pod.node.clone())
-        }
-    }
-    drain(mut c)
-    c
+    let inventory: Vec<Node> = [Node { name: "n1", ready: available, capacity: 1, volumes: ["ns/data"] }]
+    let listed = ListedSlot { revision: rev, rs: rs.uid.clone(), owner: rs.owner.clone(),
+        pod: pod.uid.clone(), pod_owner: pod.owner.clone(), node: pod.node.clone(), claim: "ns/data" }
+    listed_plan(move d, move inventory, listed)
 }
 
 fn child(kind: str, name: str, owner: str) -> machinery.Object {

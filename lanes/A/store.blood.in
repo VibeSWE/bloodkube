@@ -99,6 +99,7 @@ fn apply_entry(mut s: State, e: Entry) -> S3ResultV0 {
 fn recover(fd: i32) -> State needs { Disk } fails { Fault } {
     let s = empty_state()
     let base = restore(fd, mut s)?
+    let tail: str = ""
     loop {
         let .Some(body) = read_frame(fd, base, mut s.bytes, false)? else { break }
         let e = std.json.decode<Entry>(body) catch { _ => fail .Corrupt }
@@ -107,7 +108,16 @@ fn recover(fd: i32) -> State needs { Disk } fails { Fault } {
         }
         if reject(s, e.command, true) is .Some(_) { fail .Corrupt }
         let _ = apply_entry(mut s, e)
+        tail = body
     }
+    // Only one proposal can be uncertain. A failed writeback can leave
+    // clean cached bytes that fsync on a new descriptor would skip.
+    // Reframe the validated original JSON verbatim, including whitespace.
+    if s.bytes > 0 {
+        let b = frame(tail)?
+        if Disk.rewrite(fd, base + s.bytes - b.len(), b) != 0 { fail .Io }
+    }
+    if Disk.sync(fd) != 0 { fail .Io }
     // Exclusive lock, fixed membership {self}. Self-vote is implicit in
     // the first entry of this term. No vote can escape before that sync.
     s.leader_term = s.term + 1
@@ -126,7 +136,7 @@ fn propose(dir: i32, fd: i32, mut s: State, q: S3StoreV0) -> S3ResultV0 needs { 
     }
     if Disk.write(fd, b) != 0 || Disk.sync(fd) != 0 { fail .Io }
     // Local stable match is quorum. A complete uncertain tail becomes
-    // committed on recovery after read_frame's final sync.
+    // committed on recovery after recover's final sync.
     s.bytes = s.bytes + b.len()
     s.poisoned = false
     apply_entry(mut s, e)

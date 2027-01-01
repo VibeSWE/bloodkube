@@ -1,0 +1,34 @@
+0a627652c8b54b255ac13df001d70a8d1c87473629b5c239bfe127e3427cf7ee  /tmp/tmp.L7wlRKKe2j/next/bloodkube
+== ops exit 0
+...........
+----------------------------------------------------------------------
+Ran 11 tests in 9.059s
+
+OK
+== mounts exit 0
+...
+----------------------------------------------------------------------
+Ran 3 tests in 4.466s
+
+OK
+== interrupted exit 0
+....
+----------------------------------------------------------------------
+Ran 4 tests in 11.285s
+
+OK
+test_first_install: 43 interruption points
+test_restore_on_a_clean_host: 39 interruption points
+test_upgrade: 22 interruption points
+== live exit 0
+PASS enrolled node serves the packaged workload under the unit u3 123
+PASS repeated install left the node running, live backup refused
+PASS restarted after SIGKILL, same Pod, revision and claim, no orphans ('u3', 193, 'u3')
+PASS restarted after SIGTERM, same Pod, revision and claim, no orphans ('u3', 246, 'u3')
+PASS stop drained the workload with exit 37 and stayed stopped
+PASS a restored node without credentials fails once and is not retried
+PASS restored and enrolled node kept its Pod, revision and claim
+PASS a new user manager started the enabled node
+PASS missing, empty and swapped storage refused, returned storage started by itself
+PASS a boot before the storage was mounted waited for it
+PASS restored on a clean host with a new disk, and started again at the next boot

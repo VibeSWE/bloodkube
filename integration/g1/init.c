@@ -291,6 +291,10 @@ static void lifecycle(int control, FILE *stream, int server, int worker) {
     printf("G1 sandboxes reaped marker=%lu retained\n", st.st_ino);
 }
 
+// The cold pair shares a single ext4 disk and has no guest NIC. Keep
+// desired state and the claim on disk while stopping all processes.
+static int seed, resume;
+
 static void serve(int link) {
     phase = "supervisor";
     int control[2], ready[2];
@@ -310,6 +314,7 @@ static void serve(int link) {
     CHECK(stream && fscanf(stream, "ready server %d %d", &server, &port) == 2);
     CHECK(fscanf(stream, " ready worker %d %d", &worker, &zero) == 2);
     CHECK(server > 1 && worker > 1 && server != worker && port > 0 && port <= 65535 && !zero);
+    if (resume) worker = next_worker(stream, worker);
     run((char *[]){BIN, "doctor", NULL}, 0, ID "\nserver running\nworker running\nidentity and credentials ok\n");
     same_executable(pid);
     same_executable(server);
@@ -327,7 +332,11 @@ static void serve(int link) {
     puts("G1 unassigned-denied");
     client_port = port;
     if (!transcript) client_barrier(link ? "test-link 192.0.2.2:6443" : "local-only");
-    if (link || transcript) lifecycle(control[1], stream, server, worker);
+    if (seed || resume) {
+        client_step(seed ? "deploy" : "resume");
+        if (seed) next_worker(stream, worker);
+        printf("G1 persistent marker=%lu\n", live().marker);
+    } else if (link || transcript) lifecycle(control[1], stream, server, worker);
     phase = "stop";
     CHECK(write(control[1], "q", 1) == 1);
     close(control[1]);
@@ -363,7 +372,10 @@ static void restart(int embedded) {
 }
 
 int main(int argc, char **argv) {
-    if (getpid() != 1 || argc != 3 || (strcmp(argv[1], "install") && strcmp(argv[1], "restart") && strcmp(argv[1], "embedded"))) return 1;
+    if (getpid() != 1 || argc != 3) return 1;
+    seed = !strcmp(argv[1], "seed");
+    resume = !strcmp(argv[1], "resume");
+    if (!seed && !resume && strcmp(argv[1], "install") && strcmp(argv[1], "restart") && strcmp(argv[1], "embedded")) return 1;
     setbuf(stdout, NULL);
     CHECK(!mount("devtmpfs", "/dev", "devtmpfs", 0, NULL));
     int console = open("/dev/console", O_RDWR);
@@ -399,11 +411,11 @@ int main(int argc, char **argv) {
     CHECK(!mount("/dev/vda", "/disk", "ext4", 0, "errors=remount-ro") && !chdir("/disk"));
     int first = !strcmp(argv[1], "install");
     trace_begin();
-    if (first) install(); else restart(!strcmp(argv[1], "embedded"));
+    if (first) install(); else restart(seed || resume || !strcmp(argv[1], "embedded"));
     trace_end();
     phase = "unmount";
     CHECK(!chdir("/") && !umount("/disk"));
     printf("G1 complete %s\n", argv[1]);
-    reboot(first ? RB_AUTOBOOT : RB_POWER_OFF);
+    reboot(first || seed ? RB_AUTOBOOT : RB_POWER_OFF);
     return 1;
 }

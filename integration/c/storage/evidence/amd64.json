@@ -1,0 +1,259 @@
+{
+ "control": {
+  "error": null,
+  "seconds": 0.064,
+  "cause": null,
+  "write_s": 0.043,
+  "write_cause": null,
+  "uncertain": false,
+  "same_server": true,
+  "acked": 4,
+  "durable": true,
+  "diagnostics": [
+   "worker=34 adopted=33 ready=1",
+   "pid=33 samples=3",
+   "pid=33 stdout=B",
+   "pid=33 stdout=C",
+   "pid=33 exit=37",
+   "sandbox preflight pid=33 namespaces=user,pid,mnt,net samples=3 marker=verified logs=ABC exit=37 cleaned"
+  ],
+  "syncs": [
+   "apply-red .identity.blood-tmp-14-14091240991315351517",
+   "apply-red .intent.blood-tmp-14-14656864512217367326",
+   "apply-red dir",
+   "runtime-create dir",
+   "runtime-create hidden",
+   "service-server .controllers.blood-tmp-18-1179011992230418301",
+   "service-server dir",
+   "service-server pending",
+   "service-server store.wal"
+  ],
+  "max_uninjected_ms": 0.014
+ },
+ "wal-short": {
+  "error": null,
+  "seconds": 2.006,
+  "cause": {
+   "share": 0.996,
+   "role": "service-server",
+   "targets": [
+    "store.wal"
+   ],
+   "syncs": 1,
+   "injected": 1,
+   "unfinished": 0
+  },
+  "write_s": 2.021,
+  "write_cause": {
+   "share": 0.99,
+   "role": "service-server",
+   "targets": [
+    "store.wal"
+   ],
+   "syncs": 1,
+   "injected": 1,
+   "unfinished": 0
+  },
+  "uncertain": false,
+  "same_server": true,
+  "acked": 4,
+  "durable": true,
+  "diagnostics": [
+   "worker=34 adopted=33 ready=1",
+   "pid=33 samples=3",
+   "pid=33 stdout=B",
+   "pid=33 stdout=C",
+   "pid=33 exit=37",
+   "sandbox preflight pid=33 namespaces=user,pid,mnt,net samples=3 marker=verified logs=ABC exit=37 cleaned"
+  ],
+  "syncs": [
+   "apply-red .identity.blood-tmp-14-14039716713711972162",
+   "apply-red .intent.blood-tmp-14-7410983248042307338",
+   "apply-red dir",
+   "runtime-create dir",
+   "runtime-create hidden",
+   "service-server .controllers.blood-tmp-18-7023135927443737271",
+   "service-server dir",
+   "service-server pending",
+   "service-server store.wal"
+  ],
+  "max_uninjected_ms": 0.015
+ },
+ "wal-timeout": {
+  "error": "TimeoutError: _ssl.c:1064: The handshake operation timed out",
+  "seconds": 15.016,
+  "cause": {
+   "share": 1.0,
+   "role": "service-server",
+   "targets": [
+    "store.wal"
+   ],
+   "syncs": 1,
+   "injected": 1,
+   "unfinished": 0
+  },
+  "write_s": 15.018,
+  "write_cause": {
+   "share": 1.0,
+   "role": "service-server",
+   "targets": [
+    "store.wal"
+   ],
+   "syncs": 1,
+   "injected": 1,
+   "unfinished": 0
+  },
+  "uncertain": true,
+  "same_server": true,
+  "acked": 3,
+  "uncertain_landed": true,
+  "durable": true,
+  "diagnostics": [
+   "worker=34 adopted=33 ready=1",
+   "pid=33 samples=3",
+   "pid=33 stdout=B",
+   "pid=33 stdout=C",
+   "pid=33 exit=37",
+   "sandbox preflight pid=33 namespaces=user,pid,mnt,net samples=3 marker=verified logs=ABC exit=37 cleaned"
+  ],
+  "syncs": [
+   "apply-red .identity.blood-tmp-14-1199385349613257604",
+   "apply-red .intent.blood-tmp-14-14379808903091407106",
+   "apply-red dir",
+   "runtime-create dir",
+   "runtime-create hidden",
+   "service-server .controllers.blood-tmp-18-12503639687518624092",
+   "service-server dir",
+   "service-server pending",
+   "service-server store.wal"
+  ],
+  "max_uninjected_ms": 0.016
+ },
+ "stopped-server": {
+  "error": "TimeoutError: _ssl.c:1064: The handshake operation timed out",
+  "seconds": 15.015,
+  "cause": null,
+  "write_s": null,
+  "write_cause": null,
+  "uncertain": false,
+  "same_server": true,
+  "acked": 3,
+  "durable": true,
+  "diagnostics": [
+   "worker=34 adopted=33 ready=1",
+   "pid=33 samples=3",
+   "pid=33 stdout=B",
+   "pid=33 stdout=C",
+   "pid=33 exit=37",
+   "sandbox preflight pid=33 namespaces=user,pid,mnt,net samples=3 marker=verified logs=ABC exit=37 cleaned"
+  ],
+  "syncs": [
+   "apply-red .identity.blood-tmp-14-6983318056373030686",
+   "apply-red .intent.blood-tmp-14-5384476673076838972",
+   "apply-red dir",
+   "runtime-create dir",
+   "runtime-create hidden",
+   "service-server .controllers.blood-tmp-18-11385517970775447630",
+   "service-server dir",
+   "service-server pending",
+   "service-server store.wal"
+  ],
+  "max_uninjected_ms": 0.018
+ },
+ "marker-short": {
+  "error": null,
+  "seconds": 4.222,
+  "serving": true,
+  "fired": 1,
+  "cause": null,
+  "diagnostics": [
+   "worker=20 adopted=19 ready=1",
+   "pid=19 samples=3",
+   "pid=19 stdout=B",
+   "pid=19 stdout=C",
+   "pid=19 exit=37",
+   "sandbox preflight pid=19 namespaces=user,pid,mnt,net samples=3 marker=verified logs=ABC exit=37 cleaned"
+  ],
+  "syncs": [
+   "apply-red .identity.blood-tmp-14-17988421693118781321",
+   "apply-red .intent.blood-tmp-14-9496867364401213876",
+   "apply-red dir",
+   "runtime-create dir",
+   "runtime-create hidden",
+   "service-server .controllers.blood-tmp-18-2707123805591112700",
+   "service-server dir",
+   "service-server pending",
+   "service-server store.wal"
+  ],
+  "max_uninjected_ms": 0.016
+ },
+ "marker-timeout": {
+  "error": "poll(&startup, 1, 10000) == 1",
+  "seconds": 10.049,
+  "serving": false,
+  "fired": 1,
+  "cause": {
+   "share": 1.0,
+   "role": "runtime-create",
+   "targets": [
+    "hidden"
+   ],
+   "syncs": 1,
+   "injected": 1,
+   "unfinished": 1
+  },
+  "diagnostics": [
+   "pid=19 stdout=A",
+   "bk: poll(&startup, 1, 10000) == 1",
+   "probe: read(0, &gate, 1) == 1 && gate == 'g' (errno 0)"
+  ],
+  "syncs": [
+   "apply-red .identity.blood-tmp-14-5687593946637291639",
+   "apply-red .intent.blood-tmp-14-1562479209763371795",
+   "apply-red dir",
+   "runtime-create hidden",
+   "service-server .controllers.blood-tmp-18-14073031803362975204",
+   "service-server dir",
+   "service-server pending",
+   "service-server store.wal"
+  ],
+  "max_uninjected_ms": 0.067
+ },
+ "start-stall": {
+  "error": "timeout: first start",
+  "seconds": 15.009,
+  "serving": false,
+  "fired": 1,
+  "cause": {
+   "share": 0.989,
+   "role": "service-server",
+   "targets": [
+    ".controllers.blood-tmp-18-12618973744548336802",
+    "dir",
+    "pending",
+    "store.wal"
+   ],
+   "syncs": 26,
+   "injected": 1,
+   "unfinished": 1
+  },
+  "diagnostics": [
+   "pid=19 stdout=A",
+   "worker=20 adopted=19 ready=1",
+   "pid=19 samples=3",
+   "pid=19 stdout=B"
+  ],
+  "syncs": [
+   "apply-red .identity.blood-tmp-14-12228004985611122645",
+   "apply-red .intent.blood-tmp-14-10222018439488634737",
+   "apply-red dir",
+   "runtime-create dir",
+   "runtime-create hidden",
+   "service-server .controllers.blood-tmp-18-12618973744548336802",
+   "service-server dir",
+   "service-server pending",
+   "service-server store.wal"
+  ],
+  "max_uninjected_ms": 0.017
+ }
+}

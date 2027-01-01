@@ -6,7 +6,7 @@ import re
 from guest_workload import KINDS, require, uid
 
 
-def network(entry):
+def network(entry, recovered_uid="u6"):
     lines = entry.get("attempts", [])
     require(lines[:2] == ["NET 1 connect 203.0.113.1 443", "NET 1 sendto 203.0.113.1 53"],
             "missing blocked TCP/UDP controls")
@@ -29,6 +29,14 @@ def network(entry):
             traffic[pid].append(ip)
         else:
             raise ValueError(f"unexpected network destination {row}")
+    if entry["phase"] in ("seed", "resume"):
+        require(len(ports) == 1 and local, "cold API port")
+        require(local.pop(next(iter(local))) == ports[0], "worker denial missing")
+        require(sum(seq == [8080, 8081, 53, 8081] for seq in traffic.values()) == 1, "cold peer")
+        require(sum(seq == [53, 8081] for seq in traffic.values()) == 1, "cold worker")
+        require(sum(seq == [8080] for seq in traffic.values()) == 3, "cold forwarding")
+        require(len(traffic) == 6 and ["10.0.0.2", "10.0.0.1"] in traffic.values(), "cold DNS")
+        return embedded(entry["transcript"], local, ports, entry["phase"], recovered_uid)
     if entry["phase"] == "install":
         require(not local and not traffic, "installer attempted networking")
     else:
@@ -49,7 +57,7 @@ def network(entry):
             embedded(entry.get("transcript", []), local, ports)
 
 
-def embedded(lines, local, ports):
+def embedded(lines, local, ports, cold=None, recovered_uid="u6"):
     """Validate real CLI stdout, error statuses and the API port used by each PID."""
     pos = 0
     port = ports[0]
@@ -117,14 +125,18 @@ def embedded(lines, local, ports):
                     and pod["status"]["conditions"] == [{"type": "Ready", "status": str(i == 2)}],
                     "embedded Pod watch")
 
-    inventory(0)
-    rejected("create -f deployment.json", 422)
-    for i, file in enumerate(("config", "claim", "service", "deployment"), 1):
-        require(uid(command(f"create -f {file}.json")) == f"u{i}", file)
-    watch(3, 6)
-    rejected("delete persistentvolumeclaims data", 409)
-    rejected("delete configmaps settings", 409)
-    original = inventory(11, "u6")
+    if cold != "resume":
+        inventory(0)
+        rejected("create -f deployment.json", 422)
+        for i, file in enumerate(("config", "claim", "service", "deployment"), 1):
+            require(uid(command(f"create -f {file}.json")) == f"u{i}", file)
+        watch(3, 6)
+        rejected("delete persistentvolumeclaims data", 409)
+        rejected("delete configmaps settings", 409)
+    original = inventory(17 if recovered_uid == "u14" else 11, recovered_uid)
+    if cold:
+        require(pos == len(lines) and not local, "unexpected cold CLI traffic")
+        return original
     port = ports[1]
     for service in ("API", "worker"):
         require(inventory(11, "u6") == original, f"changed inventory after {service} restart")

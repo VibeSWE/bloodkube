@@ -1,0 +1,22 @@
+#!/bin/bash
+# Local historical upgrade fixture. No checkout changes or fetches.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+binary=$(realpath -e "${1:?supply native candidate}")
+base=b1783d22a8680d96895f8458f97eff3688458699
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+export BLOOD_OFFLINE=1 BLOOD_NO_VERDICT_CACHE=1 GIT_NO_LAZY_FETCH=1
+mkdir "$work/old" "$work/stage" "$work/release"
+git archive "$base" | tar -x -C "$work/old"
+"$work/old/integration/stage.sh" "$work/stage"
+cp "$work/old/lanes/F/ops/bkops.py" "$work/release/"
+(
+    cd "$work/stage"
+    blood build --offline --opt 1 -o "$work/release/bloodkube"
+    cd "$work/release"
+    echo "C8 $base"
+    sha256sum bloodkube bkops.py
+)
+if cmp -s "$binary" "$work/release/bloodkube"; then echo 'Expected distinct executables' >&2; exit 1; fi
+python3 -B lanes/F/ops/test_live.py "$binary" "$work/release"

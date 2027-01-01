@@ -136,32 +136,41 @@ def ramdisks(work, candidate, module, artifact, release):
     pack(root, work / "embedded.cpio")
 
 
-def boot(work, arch, kernel, phase, report):
+def boot(work, arch, kernel, phase, report, cut=None, recovered_uid="u6"):
     cpu, machine, console, _ = MACHINES[arch]
     arm = arch == "arm64"
     device = "virtio-blk-device" if arm else "virtio-blk-pci"
     if arm:
         machine += ",gic-version=host"
-    disk = "embedded.img" if phase == "embedded" else "node.img"
+    cold = phase in ("seed", "resume")
+    disk = "cold.img" if cold else ("embedded.img" if phase == "embedded" else "node.img")
+    archive = ("embedded" if cold else phase) + ".cpio"
+    drive = f"file={disk}" if cut is None else f"file=nbd:unix:{cut.socket},cache=writeback"
     cmd = ["qemu-system-" + cpu, "-accel", "kvm", "-cpu", "host", "-machine", machine,
            "-m", "768", "-nodefaults", "-display", "none", "-monitor", "none",
            "-serial", "stdio", "-nic", "none", "-no-reboot", "-kernel", kernel,
-           "-initrd", phase + ".cpio", "-append",
+           "-initrd", archive, "-append",
            f"console={console} quiet panic=-1 -- {phase} {int(time.time())}",
-           "-drive", f"if=none,id=state,file={disk},format=raw", "-device", device + ",drive=state"]
+           "-drive", f"if=none,id=state,{drive},format=raw", "-device", device + ",drive=state"]
     if phase == "restart":
         link.tap()
         nic = "virtio-net-device" if arm else "virtio-net-pci"
         cmd += ["-netdev", "tap,id=client,ifname=g1,script=no,downscript=no",
                 "-device", nic + ",netdev=client,mac=52:54:00:00:01:02"]
-    entry = dict(phase=phase, initramfs=digest(work / (phase + ".cpio")))
-    report["boots"].append(entry)
-    log = link.observe(work, cmd, entry)
+    entry = dict(phase=phase, initramfs=digest(work / archive))
+    report["cold_boots" if cold else "boots"].append(entry)
+    log = link.observe(work, cmd, entry, cut)
+    if cut is not None:
+        cut.finish(entry, work / "cold.img")
+        return
     for line in entry["events"] + entry.get("attempts", []):
         print(line, flush=True)
     try:
-        entry["boot_id"] = verify_trace(arch, phase, entry["events"])
-        observations.network(entry)
+        if cold:
+            entry["boot_id"] = cold_identity(entry, recovered_uid)[0]
+        else:
+            entry["boot_id"] = verify_trace(arch, phase, entry["events"])
+        observations.network(entry, recovered_uid)
         require(entry["exit"] == 0, f"QEMU {phase} exit {entry['exit']}")
         require(not any("Kernel panic" in line for line in log), "guest panicked")
     except (ValueError, KeyError, TypeError, IndexError):
@@ -172,6 +181,33 @@ def boot(work, arch, kernel, phase, report):
            cwd=work, capture_output=True, check=True)
     entry["installed_sha256"] = digest(installed)
     require(entry["installed_sha256"] == report["artifact"]["sha256"], "installed binary changed")
+
+
+def cold_identity(entry, uid="u6"):
+    events = entry["events"]
+    phase = entry["phase"]
+    require(events[0].startswith(f"boot {phase} ") and events[-2:] == ["stopped", f"complete {phase}"],
+            "incomplete cold boot")
+    require("interfaces lo" in events and f"peer 10.0.0.2 pod=10.0.0.1 service=10.96.0.1 dns=svc.ns.svc.cluster.local uid={uid}" in events,
+            "missing isolated peer probe")
+    marker, = [int(row.split("=")[1]) for row in events if row.startswith("persistent marker=")]
+    return str(uuid.UUID(events[0].split()[-1])), marker
+
+
+def verify_cold(report):
+    seed, resume = report["cold_boots"]
+    require([seed["phase"], resume["phase"]] == ["seed", "resume"], "cold boot order")
+    require(seed["initramfs"] == resume["initramfs"] == report["boots"][2]["initramfs"], "cold initramfs")
+    ids = {b["boot_id"] for b in report["boots"]}
+    inventories, markers = [], []
+    for entry in (seed, resume):
+        boot_id, marker = cold_identity(entry)
+        require(entry["exit"] == 0 and boot_id == entry["boot_id"] and boot_id not in ids, "cold boot failed")
+        require(entry["installed_sha256"] == report["artifact"]["sha256"], "cold binary changed")
+        ids.add(boot_id)
+        markers.append(marker)
+        inventories.append(observations.network(entry))
+    require(markers[0] == markers[1] and inventories[0] == inventories[1], "cold inventory or marker changed")
 
 
 def exercise(args, report):
@@ -192,8 +228,16 @@ def exercise(args, report):
         boot(work, arch, kernel, "install", report)
         # Preserve sparse extents on quota-limited tmpfs.
         sp.run(["cp", "--sparse=always", disk, work / "embedded.img"], check=True)
+        if args.cold:
+            sp.run(["cp", "--sparse=always", disk, work / "cold.img"], check=True)
         boot(work, arch, kernel, "restart", report)
         boot(work, arch, kernel, "embedded", report)
+        if args.cold:
+            report["cold_boots"] = []
+            boot(work, arch, kernel, "seed", report)
+            boot(work, arch, kernel, "resume", report)
+            verify_cold(report)
+            print("PASS cold reboot with bound Pod, identical API inventory and retained volume marker")
         require(len({b["boot_id"] for b in report["boots"]}) == 3, "repeated boot ID")
     report["install_reboot"] = "passed"
     report["sandbox_and_link"] = "passed"
@@ -206,6 +250,7 @@ def exercise(args, report):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("candidate", type=Path)
+    parser.add_argument("--cold", action="store_true")
     parser.add_argument("--kernel", type=Path, required=True)
     parser.add_argument("--release", help="kernel module release, defaults to parent directory of kernel")
     parser.add_argument("--module", type=Path, help="matching uncompressed virtio_mmio.ko")

@@ -1,0 +1,8 @@
+{
+  "arch": "amd64",
+  "candidate": null,
+  "exit": 0,
+  "host": "7.2.5-3-omarchy",
+  "log_sha256": "1c900e0b423d1cdfb3088079242db6420718b2346d08132de831495bb9823b38",
+  "suite": "enrollment"
+}

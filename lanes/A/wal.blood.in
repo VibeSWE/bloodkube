@@ -6,6 +6,7 @@ extern service Disk {
     fn install(dir: i32, fd: i32, data: [u8]) -> i32 = "bk_a_install"
     fn close(fd: i32) = "bk_a_close"
     fn read(fd: i32, pos: u64, mut dst: [u8]) -> i64 = "bk_a_read"
+    fn rewrite(fd: i32, pos: u64, data: [u8]) -> i32 = "bk_a_rewrite"
     fn trim(fd: i32, pos: u64) -> i32 = "bk_a_trim"
     fn write(fd: i32, data: [u8]) -> i32 = "bk_a_write"
     fn sync(fd: i32) -> i32 = "bk_a_sync"
@@ -51,9 +52,7 @@ fn read_frame(fd: i32, base: u64, mut pos: u64, checkpoint: bool) -> Option<str>
         }
     }
     if checkpoint { fail .Corrupt }
-    // Fence even a complete but previously unsynced last proposal before serving.
     if got != 0 && Disk.trim(fd, base + pos) != 0 { fail .Io }
-    if Disk.sync(fd) != 0 { fail .Io }
     .None
 }
 

@@ -1,0 +1,71 @@
+namespace bloodkube
+
+fn sample() -> Load {
+    let l = load_new(20,5)
+    for i in 0..4 { bring_up(mut l,"app${i}") }
+    l
+}
+
+test "scale driver converges, churns and cleans up in both shapes" {
+    provide { std.sys.Host } {
+        let many = exercise(40,4,8,8)?
+        assert many.final_residue == 0 && many.creates == many.binds
+        assert many.replace.count > 0 && many.scale.count > 0 && many.recreate.count > 0
+        assert many.remove.count > 0 && many.remove.count == many.readd.count
+        let one = exercise(40,40,8,8)?
+        assert one.final_residue == 0 && one.creates == one.binds
+    }
+}
+
+test "audit accepts a converged controller" {
+    let l = sample()
+    assert audit(l.c,20,20) == ""
+}
+
+test "audit rejects a duplicate Pod" {
+    let l = sample()
+    let copy = l.c.rows[0].pods[0].clone()
+    l.c.rows[0].pods[1] = move copy
+    assert audit(l.c,20,20) == "duplicate slot"
+}
+
+test "audit rejects a UID shared by two workloads" {
+    let l = sample()
+    let uid = l.c.rows[0].pods[0].uid.clone()
+    let old = l.c.rows[1].pods[0].uid.clone()
+    l.c.rows[1].pods[0].uid = uid.clone()
+    let _ = l.c.rows[1].slice.routes.remove(old)
+    l.c.rows[1].slice.routes.insert(uid.clone(),"pod-${uid}")
+    assert audit(l.c,20,20) == "duplicate uid"
+}
+
+test "audit rejects leaked bindings, drifted counts and a lost route" {
+    let l = sample()
+    l.c.cluster.bindings.insert("ghost","n100000")
+    assert audit(l.c,20,20) == "leaked binding"
+    let _ = l.c.cluster.bindings.remove("ghost")
+    l.c.cluster.usage.insert("n100000",19)
+    assert audit(l.c,20,20) == "usage count"
+    l.c.cluster.usage.insert("n100000",20)
+    assert audit(l.c,20,20) == ""
+    let _ = l.c.rows[2].slice.routes.remove(l.c.rows[2].pods[0].uid)
+    assert audit(l.c,20,20) == "endpoint count"
+}
+
+test "audit rejects an unnecessary create and unfinished work" {
+    let l = sample()
+    l.c.cluster.creates += 1
+    assert audit(l.c,20,20) == "extra create or bind"
+    resync(mut l.c)
+    assert audit(l.c,20,20) == "queue not empty"
+}
+
+test "audit rejects stale position and waiting indexes" {
+    let l = sample()
+    let key = l.c.rows[0].pods[0].uid.clone()
+    l.c.places.insert(key.clone(),1)
+    assert audit(l.c,20,20) == "stale position"
+    l.c.places.insert(key.clone(),0)
+    l.c.waiting.insert(0,[0])
+    assert audit(l.c,20,20) == "scheduling residue"
+}

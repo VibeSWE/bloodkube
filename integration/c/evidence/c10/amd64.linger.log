@@ -1,0 +1,4 @@
+amd64 kernel /usr/lib/modules/7.2.11-arch1-1/vmlinuz guest 7.2.11-arch1-1
+PASS linger install 3226a7ec-ccbb-44ea-ae85-feb93907f97c
+PASS linger restart 9f3cfc70-fae1-4913-99ad-e72584176202
+PASS linger restore 12ef9e40-ea26-4a9a-97ef-6f9ba01607b5
