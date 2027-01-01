@@ -8,11 +8,10 @@ test "s3 store durable handoff" {
     provide { std.sys.Host } {
         let dir = std.r#test.TempDir.new()?
         defer std.r#test.TempDir.close_quiet(move dir)
-        let j = s3_test_journal(std.sys.Env.var("S3_NEW_WAL") ?? dir.join("store.wal")?)
+        let j = s3_test_journal(dir.join("store.wal")?)
         s3_create(j)?
         let rows = std.json.decode<Vec<S3StoreV0>>(s3_read("inputs/store")?)?
         let expected = s3_results("store", 7)?
-        let actual = S3PackV0 { version: FIXTURE_VERSION, results: [] }
         let token = ""
         for i in 0..rows.len() {
             let q = rows[i].clone()
@@ -25,7 +24,6 @@ test "s3 store durable handoff" {
             let reply = s3_transact(j, q)?
             s3_expect(reply, expected[i].code, expected[i].value, expected[i].effect)
             assert reply.retry == expected[i].retry
-            actual.results.push(move reply)
             if q.op == "list" {
                 let snapshot = s3_api_list(j)?
                 assert snapshot.items.len() == 1 && snapshot.items[0].value == "one"
@@ -40,12 +38,6 @@ test "s3 store durable handoff" {
         assert s3_position(j, fresh.metadata.resourceVersion)? == 2
         let resumed = s3_api_watch(j, fresh.metadata.resourceVersion)?
         assert resumed.code == 200 && resumed.events.is_empty()
-        if std.sys.Env.var("S3_NEW_WAL") is .Some(path) {
-            std.sys.write_text("$path.cursor", token)?
-        }
-        if std.sys.Env.var("S3_DURABLE_OUTPUT") is .Some(path) {
-            std.sys.write_text(path, std.json.encode(actual))?
-        }
     }
 }
 

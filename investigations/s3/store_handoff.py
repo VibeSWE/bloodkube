@@ -18,16 +18,25 @@ def main():
         durable.parent.mkdir()
         wal = tmp / "store.wal"
         env = dict(os.environ, BLOOD_NO_VERDICT_CACHE="1")
-        for name in ("S3_NEW_WAL", "S3_RESTART_WAL", "S3_STORE_OUTPUT", "S3_DURABLE_OUTPUT"):
+        for name in ("S3_RESTART_WAL", "S3_STORE_OUTPUT"):
             env.pop(name, None)
         subprocess.run(
             ["blood", "test", "-k", "s3 store", "--engine", "native"],
-            cwd=root, check=True, env=dict(env, S3_STORE_OUTPUT=str(output),
-                                           S3_DURABLE_OUTPUT=str(durable), S3_NEW_WAL=str(wal)),
+            cwd=root, check=True, env=dict(env, S3_STORE_OUTPUT=str(output)),
+        )
+        producer = tmp / "handoff"
+        subprocess.run(
+            ["blood", "build", "s3handoff.main", "--offline", "--dev", "-o", producer],
+            cwd=root, check=True, env=env,
+        )
+        inputs = Path(__file__).resolve().parent / "inputs" / "store.json"
+        durable.write_bytes(
+            subprocess.run([producer, wal], input=inputs.read_bytes(), stdout=subprocess.PIPE,
+                           cwd=tmp, check=True, env=env).stdout
         )
         for path in (output, durable):
             if not path.is_file():
-                raise RuntimeError(f"native handoff test did not export {path}")
+                raise RuntimeError(f"native handoff did not export {path}")
             compare(path)
         print("A → B: memory and disk each match all seven v0 responses")
         committed = wal.read_bytes()

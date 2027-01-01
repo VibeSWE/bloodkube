@@ -4,6 +4,8 @@ This is an isolated feasibility comparison. The Python producer models one fixed
 
 ## Reproduce
 
+On the integrated branch, the focused lint command below checks all S3 Blood sources in the root package. The historical clean full-package lint runs below used the isolated S3 branch. Full lint on the integrated branch also checks other lanes.
+
 Run from the repository root with Blood 0.0.28 on PATH. On this Mac the executable is `$HOME/.blood/bin/blood`. These are also the verification commands for a Linux host with the same compiler.
 
 ```sh
@@ -11,7 +13,7 @@ blood --version
 blood check
 BLOOD_NO_VERDICT_CACHE=1 blood test -k s3 --engine native
 BLOOD_NO_VERDICT_CACHE=1 blood test
-blood lint
+blood lint s3_*.blood investigations/s3/handoff.blood
 cd investigations/s3
 python3 -B extract.py | diff - schema.json
 shasum -a 256 -c SHA256SUMS
@@ -106,7 +108,9 @@ The local branches inspected contained no production A or B implementation. This
 
 ## A → B disk-backed store and API cursors
 
-Run the five commands in the handoff section above from the root. The updated runner creates a private scratch directory, runs both providers, compares each export with the original seven frozen responses, and starts a second native test process with the first process's WAL and list token. It checks that retrying leaves the journal byte-identical. All exported files and test journals are temporary. No external services are required.
+Run `python3 -B investigations/s3/store_handoff.py` from the root. The in-memory test exports its replies through S3_STORE_OUTPUT. For the durable provider the runner builds `s3handoff.main` offline, passes the v0 store requests on stdin and supplies a fresh scratch journal path as the only argument. The executable emits the response pack on stdout and writes the list token to the adjacent `.cursor` file before the restart test. It expects the v0 sequence ending in an expired watch.
+
+The updated runner creates a private scratch directory, runs both providers, compares each export with the original seven frozen responses, and starts a second native test process with the first process's WAL and list token. It checks that retrying leaves the journal byte-identical. All exported files and test journals are temporary. No external services are required.
 
 ### Storage contract
 

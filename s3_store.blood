@@ -51,12 +51,12 @@ fn s3_apply(mut store: S3StoreAdapter, q: S3StoreV0) -> S3ResultV0 fails { std.M
 }
 
 // B consumes only replies. Never use the compaction floor as a list cursor.
-fn s3_relist(key: str, expired: S3ResultV0) -> S3StoreV0 fails { std.Malformed } {
+priv fn s3_relist(key: str, expired: S3ResultV0) -> S3StoreV0 fails { std.Malformed } {
     if expired.code != "expired" || !s3_valid_result(expired) { fail std.Malformed { at: 0 } }
     S3StoreV0 { op: "list", request: "relist", key: key.clone(), revision: 0, value: "" }
 }
 
-fn s3_resume(key: str, snapshot: S3ResultV0) -> S3StoreV0 fails { std.Malformed, std.Overflow } {
+priv fn s3_resume(key: str, snapshot: S3ResultV0) -> S3StoreV0 fails { std.Malformed, std.Overflow } {
     if snapshot.code != "ok" || !s3_valid_result(snapshot) || !snapshot.effect.is_empty()
         || !snapshot.value.starts_with("$key=") { fail std.Malformed { at: 0 } }
     let parts = snapshot.value.split("@")
