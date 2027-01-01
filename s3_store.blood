@@ -1,0 +1,66 @@
+namespace bloodkube
+
+// Single-key in-memory provider for the v0 handoff. Keep receipts across
+// compaction so a delayed retry returns the original committed revision.
+struct S3Receipt { request: str, expected: u64, value: str, committed: u64 }
+struct S3StoreAdapter {
+    key: str, value: str, revision: u64, floor: u64, receipts: Vec<S3Receipt>
+}
+
+fn s3_empty_store(key: str) -> S3StoreAdapter {
+    S3StoreAdapter { key: key.clone(), value: "", revision: 0, floor: 0, receipts: [] }
+}
+
+// Unsupported operations and request-ID collisions are outside the v0 pack.
+fn s3_apply(mut store: S3StoreAdapter, q: S3StoreV0) -> S3ResultV0 fails { std.Malformed } {
+    if q.key != store.key || q.request.is_empty() { fail std.Malformed { at: 0 } }
+    let rev = store.revision
+    if q.op == "put" {
+        for receipt in store.receipts {
+            if receipt.request == q.request {
+                if receipt.expected != q.revision || receipt.value != q.value {
+                    fail std.Malformed { at: 0 }
+                }
+                return S3ResultV0 { code: "duplicate", value: "${receipt.committed}", effect: "", retry: "none" }
+            }
+        }
+        if q.revision != rev { return S3ResultV0 { code: "conflict", value: "$rev", effect: "", retry: "reread" } }
+        let next = rev + 1
+        store.receipts.push(S3Receipt {
+            request: q.request.clone(), expected: rev, value: q.value.clone(), committed: next
+        })
+        store.revision = next
+        store.value = q.value.clone()
+        return S3ResultV0 { code: "ok", value: "$next", effect: "put ${q.key}=${q.value}@$next", retry: "none" }
+    }
+    if q.op == "list" {
+        return S3ResultV0 { code: "ok", value: "${store.key}=${store.value}@$rev", effect: "", retry: "none" }
+    }
+    if q.op == "compact" && q.revision >= store.floor && q.revision <= rev {
+        store.floor = q.revision
+        return S3ResultV0 { code: "ok", value: "", effect: "floor ${q.revision}", retry: "none" }
+    }
+    if q.op == "watch" && q.revision <= rev {
+        if q.revision < store.floor {
+            return S3ResultV0 { code: "expired", value: "${store.floor}", effect: "", retry: "relist" }
+        }
+        // Only a watch at the current head is modeled. No event streaming.
+        if q.revision == rev { return S3ResultV0 { code: "ok", value: "$rev", effect: "", retry: "none" } }
+    }
+    fail std.Malformed { at: 0 }
+}
+
+// B consumes only replies. Never use the compaction floor as a list cursor.
+priv fn s3_relist(key: str, expired: S3ResultV0) -> S3StoreV0 fails { std.Malformed } {
+    if expired.code != "expired" || !s3_valid_result(expired) { fail std.Malformed { at: 0 } }
+    S3StoreV0 { op: "list", request: "relist", key: key.clone(), revision: 0, value: "" }
+}
+
+priv fn s3_resume(key: str, snapshot: S3ResultV0) -> S3StoreV0 fails { std.Malformed, std.Overflow } {
+    if snapshot.code != "ok" || !s3_valid_result(snapshot) || !snapshot.effect.is_empty()
+        || !snapshot.value.starts_with("$key=") { fail std.Malformed { at: 0 } }
+    let parts = snapshot.value.split("@")
+    if parts.len() < 2 { fail std.Malformed { at: 0 } }
+    let cursor = std.num.parse_u64(parts[parts.len() - 1])?
+    S3StoreV0 { op: "watch", request: "resume", key: key.clone(), revision: cursor, value: "" }
+}

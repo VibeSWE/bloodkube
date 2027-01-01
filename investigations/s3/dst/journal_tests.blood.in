@@ -1,0 +1,28 @@
+namespace bloodkube
+
+// Upstream planted bug: a successful sync that never reaches the stable disk.
+fn survives(power: u64, planted: bool) -> bool needs { std.sim.Disk, std.sys.Fs }
+    fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    dst.disk.reset()?
+    let j = S3Journal { path: "/wal", generation: "s4-v0", key: "counter" }
+    s3_create(j)?
+    let put = S3StoreV0 { key: "counter", op: "put", request: "A", revision: 0, value: "1" }
+    let reply = if planted {
+        provide { dst.disk.LazySync } { s3_transact(j, put)? }
+    } else { s3_transact(j, put)? }
+    assert reply.code == "ok"
+    dst.disk.power_loss(power)?
+    let snapshot = s3_api_list(j)?
+    snapshot.items.len() == 1 && snapshot.items[0].value == "1"
+}
+
+test "stable acknowledgement survives and planted lazy sync is detected" {
+    provide { dst.disk.FromNow, std.sys.SimFs } {
+        let losses: u64 = 0
+        for power in 0..16 {
+            assert survives(power, false)?
+            if !survives(power, true)? { losses += 1 }
+        }
+        assert losses > 0
+    }
+}

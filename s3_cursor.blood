@@ -1,0 +1,67 @@
+namespace bloodkube
+
+// Only metadata.resourceVersion has the Kubernetes ListMeta wire shape.
+// Items and finite watch batches are internal S3 projections.
+@derive(std.Json)
+pub struct S3ListMeta { resourceVersion: str }
+@derive(std.Json)
+pub struct S3Item { key: str, value: str }
+@derive(std.Json)
+pub struct S3List { metadata: S3ListMeta, items: Vec<S3Item> }
+@derive(std.Json)
+pub struct S3Change { metadata: S3ListMeta, item: S3Item }
+@derive(std.Json)
+pub struct S3WatchBatch { code: u32, reason: str, retry: str, events: Vec<S3Change> }
+
+@derive(std.Json)
+struct S3Position { generation: str, key: str, revision: u64 }
+
+fn s3_meta(j: S3Journal, revision: u64) -> S3ListMeta {
+    let pos = S3Position { generation: j.generation.clone(), key: j.key.clone(), revision }
+    let token = std.enc.base64_str(std.json.encode(pos), .UrlNoPad)
+    S3ListMeta { resourceVersion: "s3v0.$token" }
+}
+
+pub fn s3_position(j: S3Journal, token: str) -> u64 fails { std.Malformed, std.json.Bad } {
+    if !token.starts_with("s3v0.") { fail std.Malformed { at: 0 } }
+    let bytes = std.enc.base64_decode_vec(token[5..], .UrlNoPad)?
+    let pos = std.json.decode<S3Position>(std.text.from_utf8_slice(bytes)?)?
+    if token != s3_meta(j, pos.revision).resourceVersion { fail std.Malformed { at: 0 } }
+    pos.revision
+}
+
+pub fn s3_api_list(j: S3Journal) -> S3List needs { std.sys.Fs }
+    fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    let lock = std.sys.Fs.lock_path(j.path)?
+    defer std.sys.Fs.Lock.release(move lock)
+    let store = s3_recover(j)?
+    let items: Vec<S3Item> = []
+    if store.revision > 0 {
+        items.push(S3Item { key: j.key.clone(), value: store.value.clone() })
+    }
+    S3List { metadata: s3_meta(j, store.revision), items }
+}
+
+// Return a consistent catch-up batch through the head observed under lock.
+// A 410 carries no resumable token. Obtain a new list before watching again.
+pub fn s3_api_watch(j: S3Journal, token: str) -> S3WatchBatch needs { std.sys.Fs }
+    fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    let cursor = s3_position(j, token)?
+    let lock = std.sys.Fs.lock_path(j.path)?
+    defer std.sys.Fs.Lock.release(move lock)
+    let store = s3_recover(j)?
+    if cursor > store.revision { fail std.Malformed { at: 0 } }
+    if cursor < store.floor {
+        return S3WatchBatch { code: 410, reason: "Expired", retry: "relist", events: [] }
+    }
+    let events: Vec<S3Change> = []
+    for receipt in store.receipts {
+        if receipt.committed > cursor {
+            events.push(S3Change {
+                metadata: s3_meta(j, receipt.committed),
+                item: S3Item { key: j.key.clone(), value: receipt.value.clone() }
+            })
+        }
+    }
+    S3WatchBatch { code: 200, reason: "OK", retry: "none", events }
+}
