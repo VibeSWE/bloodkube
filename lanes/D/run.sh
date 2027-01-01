@@ -1,10 +1,16 @@
 #!/bin/sh
 set -eu
 export PYTHONOPTIMIZE=0
+output=
+if [ "$#" -gt 0 ]; then
+    [ "$#" -eq 2 ] && [ "$1" = --output ] || exit 2
+    output=$(realpath -m -- "$2")
+    test ! -e "$output"
+fi
 cd "$(dirname "$0")"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-cp multi.py recovery.py manager.blood manager.c package.blood runtime.blood network.blood main.blood native.c peer.c ../../investigations/s2/pack.py ../../investigations/s2/probe.S "$tmp/"
+cp roundtrip.py workload.py workload.c oci.c oci.h stream.c stream.h retention.py pressure.py multi.py recovery.py package.blood main.blood runtime.blood network.blood manager.blood peer.c native.c manager.c ../../investigations/s2/pack.py ../../investigations/s2/probe.S "$tmp/"
 sed 's/^namespace bloodkube$/namespace bkd/' ../../s3_v0.blood > "$tmp/contracts.blood"
 cp ../../investigations/s3/inputs/attempt.json "$tmp/input.json"
 cp ../../investigations/s3/golden/attempt.json "$tmp/golden.json"
@@ -34,6 +40,8 @@ echo abandoned > root/uid
 cat results
 test "$(./worker logs u2/1)" = ABC
 test "$(./worker logs u1/1)" = stale
+test "$(./worker logs u1/1 1)" = ABC
+test "$(./worker logs u2/1 1)" = stale
 test "$(./worker resume u1/2)" = stale
 python3 - <<'PY'
 import json
@@ -54,4 +62,19 @@ print("v0 golden matched, 3 exits, marker retained, sandbox collected")
 PY
 cd ..
 python3 recovery.py
+python3 retention.py
 python3 multi.py
+python3 roundtrip.py
+python3 workload.py
+if [ -n "$output" ]; then
+    # Never replace an existing binary, even if created during verification.
+    python3 - "$output" <<'PY'
+from pathlib import Path
+import shutil
+import sys
+
+with open("worker", "rb") as src, open(sys.argv[1], "xb") as dst:
+    shutil.copyfileobj(src, dst)
+Path(sys.argv[1]).chmod(0o700)
+PY
+fi
