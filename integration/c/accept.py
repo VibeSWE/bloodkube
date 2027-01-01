@@ -52,7 +52,7 @@ def main():
     args = parser.parse_args()
     root = args.reports
     subprocess.run([sys.executable, "-B", HERE.parent / "g1/check.py",
-                    "--reports", root, "--require-c10"], check=True)
+                    "--reports", root, "--require-current"], check=True)
     for arch, machine in (("amd64", "x86_64"), ("arm64", "aarch64")):
         candidate = read_report(root / f"{arch}.q.json")["gates"][arch]["native"]["artifact"]["sha256"]
         verify_scale(read_report(root / f"{arch}.scale.json"), machine)

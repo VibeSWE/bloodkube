@@ -1,5 +1,7 @@
 # C11 · Controller scale and sustained churn
 
+The results and findings below describe the C11 baseline. The [indexed controller results](../../../integration/c/REVIEW.md) include the updated full matrix, index checks and remaining costs.
+
 Synthetic watch events drive the unmodified `control.blood` and
 `projection.blood` in one process. The driver acts as API server and node agent.
 It does not use HTTP, the WAL, kubelet, containers or a network.

@@ -1,0 +1,18 @@
+ok: check
+ok: built bloodkube.main -> provider
+stock 03fad1f4dd1b91d2f5a2a01e78dddfcb048dadba4b104df163c1fcbf7ac3b9fd  provider
+ok: check
+ok: built bloodkube.main -> provider
+session 9709f55ed7d6d7d2f4d9fa126b33d12e72ace21d1c0537d5fd0fbfc88d08fdb3  provider
+append: 9 write/short-write/fsync errors, one prior ack, no false ack, retry passed
+recovery: 24 open/read/trim/fsync errors served nothing and then reopened
+poison: 9 transient errors fenced every later read and write until reopen
+reply ENOSPC: committed without acknowledgement, retry was duplicate
+retry: 3 failed syncs, 12 failed recoveries, exact rewrite and sync before duplicate
+rotation: 30 errors plus 3 repeated failures kept a complete image, retry passed
+unavailable: missing, denied, read-only, unpopulated and symlinked stores failed closed
+tmpfs: 13 genuine ENOSPC appends, full-volume reads and retry after space returned
+tmpfs: EROFS remount and inode exhaustion failed closed and recovered
+PASS sustained rotations=5 full_retries=15 commits=1392 revision=1305 peak_batch_bytes=16847245 post_rotation_bytes=[1088397, 1134849, 1181301, 1215677, 1215848] seconds=3.564
+tmpfs: 3 genuine ENOSPC rotations kept the old WAL, rotation passed after growth
+pressure: all parts passed

@@ -1,0 +1,374 @@
+{
+ "schema": 1,
+ "profile": "smoke",
+ "seed": 11,
+ "duration_s": 60,
+ "started": "2027-01-01T15:53:23Z",
+ "binary": {
+  "sha256": "44588bd9b6d9d58e7aba16d3657b5378fbe95b98a6068fe14b0e6c8166d0f6f3",
+  "bytes": 8089816
+ },
+ "harness": {
+  "endurance.py": "d6a352d08be4e14ab9374df498744231955bd5a3f8fbfc21494350420d1fa3b8",
+  "gate.py": "ee6e6ad0cd496d9540e9ddf267d586d69cd655f08a37de52630e39eed300ed57"
+ },
+ "host": {
+  "machine": "x86_64",
+  "kernel": "7.2.5-3-omarchy",
+  "cpus": 20,
+  "load": [
+   72.75927734375,
+   64.849609375,
+   62.53173828125
+  ],
+  "state_fs": "btrfs",
+  "python": "3.14.8"
+ },
+ "limits": {
+  "steady_p99_ms": 1000,
+  "steady_max_ms": 5000,
+  "churn_max_ms": 8000,
+  "write_p99_ms": 1500,
+  "slow_overrun_ms": 2500,
+  "slow_recovery_ms": 5000,
+  "restart_max_s": 15,
+  "fd_growth": 4,
+  "thread_growth": 0,
+  "role_rss_mib": 128,
+  "total_rss_mib": 384,
+  "duration": 60,
+  "interval": 0.4,
+  "write_interval": 0.1,
+  "sample_every": 0,
+  "warmup": 8,
+  "age_warmup": 3,
+  "slow_s": 1.5,
+  "growth_mib": 16,
+  "min_samples": 5,
+  "min_life_samples": 3,
+  "rotations": 0,
+  "every": {
+   "slow": 12,
+   "worker": 10,
+   "worker_crash": 28,
+   "api": 16,
+   "api_crash": 20,
+   "cold": 24
+  }
+ },
+ "elapsed_s": 79.022,
+ "suspended_s": -0.0,
+ "completed": false,
+ "error": "TimeoutError: _ssl.c:1064: The handshake operation timed out at inner:868 > run:806 > finish:813 > api:234 > call:225; supervisor exit None",
+ "events": {
+  "replace": 4,
+  "service": 4,
+  "worker": 4,
+  "scale": 4,
+  "slow": 4,
+  "recreate": 4,
+  "api": 3,
+  "api_crash": 2,
+  "cold": 2,
+  "worker_crash": 2
+ },
+ "restart_max_s": 2.239,
+ "latency_ms": {
+  "steady": {
+   "count": 125,
+   "p50": 22.7,
+   "p99": 445.31,
+   "p999": 477.13,
+   "max": 477.13
+  },
+  "worker": {
+   "count": 305,
+   "p50": 4201.17,
+   "p99": 11704.3,
+   "p999": 11728.56,
+   "max": 11728.56
+  },
+  "churn": {
+   "count": 487,
+   "p50": 119.28,
+   "p99": 1240.62,
+   "p999": 1389.39,
+   "max": 1389.39
+  },
+  "slow": {
+   "count": 178,
+   "p50": 626.6,
+   "p99": 1815.02,
+   "p999": 1815.02,
+   "max": 1815.02
+  },
+  "api": {
+   "count": 22,
+   "p50": 40.77,
+   "p99": 392.71,
+   "p999": 392.71,
+   "max": 392.71
+  },
+  "cold": {
+   "count": 55,
+   "p50": 515.5,
+   "p99": 1795.48,
+   "p999": 1795.48,
+   "max": 1795.48
+  },
+  "write": {
+   "count": 49,
+   "p50": 22.7,
+   "p99": 356.56,
+   "p999": 356.56,
+   "max": 356.56
+  },
+  "data": {
+   "count": 169,
+   "p50": 1.16,
+   "p99": 98.13,
+   "p999": 132.71,
+   "max": 132.71
+  }
+ },
+ "slow": [
+  {
+   "target": "network",
+   "injected_ms": 1525.4,
+   "ack_ms": 9.2,
+   "observed_ms": 1661.7,
+   "recovery_ms": 187.6
+  },
+  {
+   "target": "anchor",
+   "injected_ms": 1507.4,
+   "ack_ms": 8.2,
+   "observed_ms": 1589.3,
+   "recovery_ms": 88.5
+  },
+  {
+   "target": "network",
+   "injected_ms": 1503.0,
+   "ack_ms": 13.6,
+   "observed_ms": 1682.4,
+   "recovery_ms": 247.3
+  },
+  {
+   "target": "anchor",
+   "injected_ms": 1500.4,
+   "ack_ms": 14.6,
+   "observed_ms": 1815.0,
+   "recovery_ms": 321.4
+  }
+ ],
+ "checks": {
+  "acked": 215,
+  "data_uid_fence": 169,
+  "api_reads": 287,
+  "api_uid_fence": 166,
+  "data_gaps": 129,
+  "watch_target": 16,
+  "stale_uid_rejected": 15,
+  "process_sets": 25,
+  "ack_wal_checked": 204,
+  "clean_slots": 8,
+  "uncertain_writes": 7,
+  "api_restart_errors": 80,
+  "ack_rechecked": 112,
+  "ack_restarts": 7
+ },
+ "wal": {
+  "rotations": 0,
+  "checkpoint": 0,
+  "acknowledged_revision": 361
+ },
+ "plateau": {
+  "supervisor": {
+   "samples": 17,
+   "warm": 14,
+   "lives": 2,
+   "peak_rss_kib": 8064,
+   "run_growth_kib": 4,
+   "life_growth_kib": 4,
+   "fds": [
+    7,
+    7
+   ],
+   "threads": [
+    1,
+    1
+   ]
+  },
+  "server": {
+   "samples": 17,
+   "warm": 14,
+   "lives": 1,
+   "peak_rss_kib": 10480,
+   "run_growth_kib": 76,
+   "life_growth_kib": 0,
+   "fds": [
+    9,
+    11
+   ],
+   "threads": [
+    1,
+    1
+   ]
+  },
+  "worker": {
+   "samples": 17,
+   "warm": 14,
+   "lives": 0,
+   "peak_rss_kib": 3860,
+   "run_growth_kib": 0,
+   "life_growth_kib": null,
+   "fds": [
+    5,
+    5
+   ],
+   "threads": [
+    1,
+    1
+   ]
+  },
+  "anchor": {
+   "samples": 17,
+   "warm": 14,
+   "lives": 0,
+   "peak_rss_kib": 4864,
+   "run_growth_kib": 0,
+   "life_growth_kib": null,
+   "fds": [
+    9,
+    9
+   ],
+   "threads": [
+    1,
+    1
+   ]
+  },
+  "network": {
+   "samples": 17,
+   "warm": 14,
+   "lives": 0,
+   "peak_rss_kib": 3872,
+   "run_growth_kib": -4,
+   "life_growth_kib": null,
+   "fds": [
+    6,
+    6
+   ],
+   "threads": [
+    1,
+    1
+   ]
+  },
+  "sandbox": {
+   "samples": 17,
+   "warm": 14,
+   "lives": 0,
+   "peak_rss_kib": 956,
+   "run_growth_kib": -4,
+   "life_growth_kib": null,
+   "fds": [
+    4,
+    4
+   ],
+   "threads": [
+    1,
+    1
+   ]
+  }
+ },
+ "peak_total_rss_kib": 31484,
+ "diagnostics": [
+  "network endpoint {\"service\":\"ns/svc\",\"uid\":\"u314\",\"address\":\"10.0.0.1\",\"revision\":285,\"state\":\"ready\"} -> {\"code\":\"ok\",\"value\":\"10.0.0.1\",\"effect\":\"ready u314@285\",\"retry\":\"none\"}",
+  "sandbox DNS svc.ns.svc.cluster.local -> 10.96.0.1:8081 TCP uid=u314",
+  "worker=436 adopted=434 exec=ABC/37 marker=verified",
+  "network service {\"key\":\"ns/svc\",\"revision\":285,\"deleted\":false,\"headless\":false,\"clusterIP\":\"10.96.0.1\",\"port\":8081,\"targetPort\":8080} -> {\"code\":\"duplicate\",\"value\":\"\",\"effect\":\"\",\"retry\":\"none\"}",
+  "network endpoint {\"service\":\"ns/svc\",\"uid\":\"u314\",\"address\":\"10.0.0.1\",\"revision\":285,\"state\":\"ready\"} -> {\"code\":\"duplicate\",\"value\":\"10.0.0.1\",\"effect\":\"\",\"retry\":\"none\"}",
+  "network service {\"key\":\"ns/svc\",\"revision\":285,\"deleted\":false,\"headless\":false,\"clusterIP\":\"10.96.0.1\",\"port\":8081,\"targetPort\":8080} -> {\"code\":\"duplicate\",\"value\":\"\",\"effect\":\"\",\"retry\":\"none\"}",
+  "network endpoint {\"service\":\"ns/svc\",\"uid\":\"u314\",\"address\":\"10.0.0.1\",\"revision\":285,\"state\":\"ready\"} -> {\"code\":\"duplicate\",\"value\":\"10.0.0.1\",\"effect\":\"\",\"retry\":\"none\"}",
+  "pid=444 stdout=A",
+  "worker=445 adopted=444 ready=1",
+  "pid=444 samples=3",
+  "pid=444 stdout=B",
+  "pid=444 stdout=C",
+  "pid=444 exit=37",
+  "sandbox preflight pid=444 namespaces=user,pid,mnt,net samples=3 marker=verified logs=ABC exit=37 cleaned",
+  "network service {\"key\":\"ns/svc\",\"revision\":285,\"deleted\":false,\"headless\":false,\"clusterIP\":\"10.96.0.1\",\"port\":8081,\"targetPort\":8080} -> {\"code\":\"duplicate\",\"value\":\"\",\"effect\":\"\",\"retry\":\"none\"}",
+  "network endpoint {\"service\":\"ns/svc\",\"uid\":\"u314\",\"address\":\"10.0.0.1\",\"revision\":285,\"state\":\"ready\"} -> {\"code\":\"duplicate\",\"value\":\"10.0.0.1\",\"effect\":\"\",\"retry\":\"none\"}",
+  "network service {\"key\":\"ns/svc\",\"revision\":285,\"deleted\":false,\"headless\":false,\"clusterIP\":\"10.96.0.1\",\"port\":8081,\"targetPort\":8080} -> {\"code\":\"duplicate\",\"value\":\"\",\"effect\":\"\",\"retry\":\"none\"}",
+  "network endpoint {\"service\":\"ns/svc\",\"uid\":\"u314\",\"address\":\"10.0.0.1\",\"revision\":285,\"state\":\"ready\"} -> {\"code\":\"duplicate\",\"value\":\"10.0.0.1\",\"effect\":\"\",\"retry\":\"none\"}",
+  "network service {\"key\":\"ns/svc\",\"revision\":285,\"deleted\":false,\"headless\":false,\"clusterIP\":\"10.96.0.1\",\"port\":8081,\"targetPort\":8080} -> {\"code\":\"duplicate\",\"value\":\"\",\"effect\":\"\",\"retry\":\"none\"}",
+  "network endpoint {\"service\":\"ns/svc\",\"uid\":\"u314\",\"address\":\"10.0.0.1\",\"revision\":285,\"state\":\"ready\"} -> {\"code\":\"duplicate\",\"value\":\"10.0.0.1\",\"effect\":\"\",\"retry\":\"none\"}",
+  "network service {\"key\":\"ns/svc\",\"revision\":285,\"deleted\":false,\"headless\":false,\"clusterIP\":\"10.96.0.1\",\"port\":8081,\"targetPort\":8080} -> {\"code\":\"duplicate\",\"value\":\"\",\"effect\":\"\",\"retry\":\"none\"}",
+  "network endpoint {\"service\":\"ns/svc\",\"uid\":\"u314\",\"address\":\"10.0.0.1\",\"revision\":285,\"state\":\"ready\"} -> {\"code\":\"duplicate\",\"value\":\"10.0.0.1\",\"effect\":\"\",\"retry\":\"none\"}",
+  "network service {\"key\":\"ns/svc\",\"revision\":285,\"deleted\":false,\"headless\":false,\"clusterIP\":\"10.96.0.1\",\"port\":8081,\"targetPort\":8080} -> {\"code\":\"duplicate\",\"value\":\"\",\"effect\":\"\",\"retry\":\"none\"}",
+  "network endpoint {\"service\":\"ns/svc\",\"uid\":\"u314\",\"address\":\"10.0.0.1\",\"revision\":285,\"state\":\"ready\"} -> {\"code\":\"duplicate\",\"value\":\"10.0.0.1\",\"effect\":\"\",\"retry\":\"none\"}",
+  "network service {\"key\":\"ns/svc\",\"revision\":285,\"deleted\":false,\"headless\":false,\"clusterIP\":\"10.96.0.1\",\"port\":8081,\"targetPort\":8080} -> {\"code\":\"duplicate\",\"value\":\"\",\"effect\":\"\",\"retry\":\"none\"}",
+  "network endpoint {\"service\":\"ns/svc\",\"uid\":\"u314\",\"address\":\"10.0.0.1\",\"revision\":285,\"state\":\"ready\"} -> {\"code\":\"duplicate\",\"value\":\"10.0.0.1\",\"effect\":\"\",\"retry\":\"none\"}",
+  "network endpoint {\"service\":\"ns/svc\",\"uid\":\"u314\",\"address\":\"10.0.0.1\",\"revision\":286,\"state\":\"deleted\"} -> {\"code\":\"ok\",\"value\":\"\",\"effect\":\"deleted u314@286\",\"retry\":\"none\"}",
+  "pid=434 stdout=B",
+  "network lease {\"request\":{\"op\":\"delete\",\"uid\":\"u314\",\"attempt\":1,\"sandbox\":\"u314/1\"},\"pid\":434} -> {\"code\":\"ok\",\"value\":\"\",\"effect\":\"release u314/1=10.0.0.1\",\"retry\":\"none\"}",
+  "pid=434 stdout=C",
+  "pid=434 exit=37",
+  "network lease {\"request\":{\"op\":\"add\",\"uid\":\"u337\",\"attempt\":1,\"sandbox\":\"u337/1\"},\"pid\":473} -> {\"code\":\"ok\",\"value\":\"10.0.0.1\",\"effect\":\"bind u337/1=10.0.0.1\",\"retry\":\"none\"}",
+  "pid1 marker retained",
+  "pid=473 stdout=A",
+  "network service {\"key\":\"ns/svc\",\"revision\":285,\"deleted\":false,\"headless\":false,\"clusterIP\":\"10.96.0.1\",\"port\":8081,\"targetPort\":8080} -> {\"code\":\"ok\",\"value\":\"\",\"effect\":\"\",\"retry\":\"none\"}",
+  "network endpoint {\"service\":\"ns/svc\",\"uid\":\"u337\",\"address\":\"10.0.0.1\",\"revision\":285,\"state\":\"ready\"} -> {\"code\":\"ok\",\"value\":\"10.0.0.1\",\"effect\":\"ready u337@285\",\"retry\":\"none\"}",
+  "sandbox DNS svc.ns.svc.cluster.local -> 10.96.0.1:8081 TCP uid=u337",
+  "worker=475 adopted=473 exec=ABC/37 marker=verified",
+  "network service {\"key\":\"ns/svc\",\"revision\":285,\"deleted\":false,\"headless\":false,\"clusterIP\":\"10.96.0.1\",\"port\":8081,\"targetPort\":8080} -> {\"code\":\"duplicate\",\"value\":\"\",\"effect\":\"\",\"retry\":\"none\"}",
+  "network endpoint {\"service\":\"ns/svc\",\"uid\":\"u337\",\"address\":\"10.0.0.1\",\"revision\":285,\"state\":\"ready\"} -> {\"code\":\"duplicate\",\"value\":\"10.0.0.1\",\"effect\":\"\",\"retry\":\"none\"}",
+  "network service {\"key\":\"ns/svc\",\"revision\":285,\"deleted\":false,\"headless\":false,\"clusterIP\":\"10.96.0.1\",\"port\":8081,\"targetPort\":8080} -> {\"code\":\"duplicate\",\"value\":\"\",\"effect\":\"\",\"retry\":\"none\"}",
+  "network endpoint {\"service\":\"ns/svc\",\"uid\":\"u337\",\"address\":\"10.0.0.1\",\"revision\":285,\"state\":\"ready\"} -> {\"code\":\"duplicate\",\"value\":\"10.0.0.1\",\"effect\":\"\",\"retry\":\"none\"}",
+  "network service {\"key\":\"ns/svc\",\"revision\":285,\"deleted\":false,\"headless\":false,\"clusterIP\":\"10.96.0.1\",\"port\":8081,\"targetPort\":8080} -> {\"code\":\"duplicate\",\"value\":\"\",\"effect\":\"\",\"retry\":\"none\"}",
+  "network endpoint {\"service\":\"ns/svc\",\"uid\":\"u337\",\"address\":\"10.0.0.1\",\"revision\":285,\"state\":\"ready\"} -> {\"code\":\"duplicate\",\"value\":\"10.0.0.1\",\"effect\":\"\",\"retry\":\"none\"}",
+  "network service {\"key\":\"ns/svc\",\"revision\":285,\"deleted\":false,\"headless\":false,\"clusterIP\":\"10.96.0.1\",\"port\":8081,\"targetPort\":8080} -> {\"code\":\"duplicate\",\"value\":\"\",\"effect\":\"\",\"retry\":\"none\"}",
+  "network endpoint {\"service\":\"ns/svc\",\"uid\":\"u337\",\"address\":\"10.0.0.1\",\"revision\":285,\"state\":\"ready\"} -> {\"code\":\"duplicate\",\"value\":\"10.0.0.1\",\"effect\":\"\",\"retry\":\"none\"}",
+  "network service {\"key\":\"ns/svc\",\"revision\":285,\"deleted\":false,\"headless\":false,\"clusterIP\":\"10.96.0.1\",\"port\":8081,\"targetPort\":8080} -> {\"code\":\"duplicate\",\"value\":\"\",\"effect\":\"\",\"retry\":\"none\"}",
+  "network endpoint {\"service\":\"ns/svc\",\"uid\":\"u337\",\"address\":\"10.0.0.1\",\"revision\":285,\"state\":\"ready\"} -> {\"code\":\"duplicate\",\"value\":\"10.0.0.1\",\"effect\":\"\",\"retry\":\"none\"}",
+  "network service {\"key\":\"ns/svc\",\"revision\":285,\"deleted\":false,\"headless\":false,\"clusterIP\":\"10.96.0.1\",\"port\":8081,\"targetPort\":8080} -> {\"code\":\"duplicate\",\"value\":\"\",\"effect\":\"\",\"retry\":\"none\"}",
+  "network endpoint {\"service\":\"ns/svc\",\"uid\":\"u337\",\"address\":\"10.0.0.1\",\"revision\":285,\"state\":\"ready\"} -> {\"code\":\"duplicate\",\"value\":\"10.0.0.1\",\"effect\":\"\",\"retry\":\"none\"}",
+  "network endpoint {\"service\":\"ns/svc\",\"uid\":\"u337\",\"address\":\"10.0.0.1\",\"revision\":349,\"state\":\"deleted\"} -> {\"code\":\"ok\",\"value\":\"\",\"effect\":\"deleted u337@349\",\"retry\":\"none\"}",
+  "network service {\"key\":\"ns/svc\",\"revision\":349,\"deleted\":true,\"headless\":false,\"clusterIP\":\"10.96.0.1\",\"port\":8081,\"targetPort\":8080} -> {\"code\":\"ok\",\"value\":\"\",\"effect\":\"\",\"retry\":\"none\"}",
+  "sandbox Pod IP TCP uid=u337",
+  "worker=490 adopted=473 exec=ABC/37 marker=verified",
+  "network service {\"key\":\"ns/svc\",\"revision\":351,\"deleted\":false,\"headless\":false,\"clusterIP\":\"10.96.0.1\",\"port\":8081,\"targetPort\":8080} -> {\"code\":\"ok\",\"value\":\"\",\"effect\":\"\",\"retry\":\"none\"}",
+  "network endpoint {\"service\":\"ns/svc\",\"uid\":\"u337\",\"address\":\"10.0.0.1\",\"revision\":351,\"state\":\"ready\"} -> {\"code\":\"ok\",\"value\":\"10.0.0.1\",\"effect\":\"ready u337@351\",\"retry\":\"none\"}",
+  "sandbox DNS svc.ns.svc.cluster.local -> 10.96.0.1:8081 TCP uid=u337",
+  "worker=493 adopted=473 exec=ABC/37 marker=verified",
+  "sandbox DNS svc.ns.svc.cluster.local -> 10.96.0.1:8081 TCP uid=u337",
+  "worker=501 adopted=473 exec=ABC/37 marker=verified",
+  "network service {\"key\":\"ns/svc\",\"revision\":351,\"deleted\":false,\"headless\":false,\"clusterIP\":\"10.96.0.1\",\"port\":8081,\"targetPort\":8080} -> {\"code\":\"duplicate\",\"value\":\"\",\"effect\":\"\",\"retry\":\"none\"}",
+  "network endpoint {\"service\":\"ns/svc\",\"uid\":\"u337\",\"address\":\"10.0.0.1\",\"revision\":351,\"state\":\"ready\"} -> {\"code\":\"duplicate\",\"value\":\"10.0.0.1\",\"effect\":\"\",\"retry\":\"none\"}",
+  "network service {\"key\":\"ns/svc\",\"revision\":351,\"deleted\":false,\"headless\":false,\"clusterIP\":\"10.96.0.1\",\"port\":8081,\"targetPort\":8080} -> {\"code\":\"duplicate\",\"value\":\"\",\"effect\":\"\",\"retry\":\"none\"}",
+  "network endpoint {\"service\":\"ns/svc\",\"uid\":\"u337\",\"address\":\"10.0.0.1\",\"revision\":351,\"state\":\"ready\"} -> {\"code\":\"duplicate\",\"value\":\"10.0.0.1\",\"effect\":\"\",\"retry\":\"none\"}",
+  "network service {\"key\":\"ns/svc\",\"revision\":351,\"deleted\":false,\"headless\":false,\"clusterIP\":\"10.96.0.1\",\"port\":8081,\"targetPort\":8080} -> {\"code\":\"duplicate\",\"value\":\"\",\"effect\":\"\",\"retry\":\"none\"}",
+  "network endpoint {\"service\":\"ns/svc\",\"uid\":\"u337\",\"address\":\"10.0.0.1\",\"revision\":351,\"state\":\"ready\"} -> {\"code\":\"duplicate\",\"value\":\"10.0.0.1\",\"effect\":\"\",\"retry\":\"none\"}",
+  "network service {\"key\":\"ns/svc\",\"revision\":351,\"deleted\":false,\"headless\":false,\"clusterIP\":\"10.96.0.1\",\"port\":8081,\"targetPort\":8080} -> {\"code\":\"duplicate\",\"value\":\"\",\"effect\":\"\",\"retry\":\"none\"}",
+  "network endpoint {\"service\":\"ns/svc\",\"uid\":\"u337\",\"address\":\"10.0.0.1\",\"revision\":351,\"state\":\"ready\"} -> {\"code\":\"duplicate\",\"value\":\"10.0.0.1\",\"effect\":\"\",\"retry\":\"none\"}",
+  "network service {\"key\":\"ns/svc\",\"revision\":351,\"deleted\":false,\"headless\":false,\"clusterIP\":\"10.96.0.1\",\"port\":8081,\"targetPort\":8080} -> {\"code\":\"duplicate\",\"value\":\"\",\"effect\":\"\",\"retry\":\"none\"}",
+  "network endpoint {\"service\":\"ns/svc\",\"uid\":\"u337\",\"address\":\"10.0.0.1\",\"revision\":351,\"state\":\"ready\"} -> {\"code\":\"duplicate\",\"value\":\"10.0.0.1\",\"effect\":\"\",\"retry\":\"none\"}",
+  "network service {\"key\":\"ns/svc\",\"revision\":351,\"deleted\":false,\"headless\":false,\"clusterIP\":\"10.96.0.1\",\"port\":8081,\"targetPort\":8080} -> {\"code\":\"duplicate\",\"value\":\"\",\"effect\":\"\",\"retry\":\"none\"}",
+  "network endpoint {\"service\":\"ns/svc\",\"uid\":\"u337\",\"address\":\"10.0.0.1\",\"revision\":351,\"state\":\"ready\"} -> {\"code\":\"duplicate\",\"value\":\"10.0.0.1\",\"effect\":\"\",\"retry\":\"none\"}",
+  "network service {\"key\":\"ns/svc\",\"revision\":351,\"deleted\":false,\"headless\":false,\"clusterIP\":\"10.96.0.1\",\"port\":8081,\"targetPort\":8080} -> {\"code\":\"duplicate\",\"value\":\"\",\"effect\":\"\",\"retry\":\"none\"}",
+  "network endpoint {\"service\":\"ns/svc\",\"uid\":\"u337\",\"address\":\"10.0.0.1\",\"revision\":351,\"state\":\"ready\"} -> {\"code\":\"duplicate\",\"value\":\"10.0.0.1\",\"effect\":\"\",\"retry\":\"none\"}",
+  "network service {\"key\":\"ns/svc\",\"revision\":351,\"deleted\":false,\"headless\":false,\"clusterIP\":\"10.96.0.1\",\"port\":8081,\"targetPort\":8080} -> {\"code\":\"duplicate\",\"value\":\"\",\"effect\":\"\",\"retry\":\"none\"}",
+  "network endpoint {\"service\":\"ns/svc\",\"uid\":\"u337\",\"address\":\"10.0.0.1\",\"revision\":351,\"state\":\"ready\"} -> {\"code\":\"duplicate\",\"value\":\"10.0.0.1\",\"effect\":\"\",\"retry\":\"none\"}",
+  "network endpoint {\"service\":\"ns/svc\",\"uid\":\"u337\",\"address\":\"10.0.0.1\",\"revision\":361,\"state\":\"deleted\"} -> {\"code\":\"ok\",\"value\":\"\",\"effect\":\"deleted u337@361\",\"retry\":\"none\"}",
+  "network service {\"key\":\"ns/svc\",\"revision\":361,\"deleted\":true,\"headless\":false,\"clusterIP\":\"10.96.0.1\",\"port\":8081,\"targetPort\":8080} -> {\"code\":\"ok\",\"value\":\"\",\"effect\":\"\",\"retry\":\"none\"}",
+  "sandbox Pod IP TCP uid=u337",
+  "worker=566 adopted=473 exec=ABC/37 marker=verified"
+ ],
+ "failures": [
+  "run error: TimeoutError: _ssl.c:1064: The handshake operation timed out at inner:868 > run:806 > finish:813 > api:234 > call:225; supervisor exit None",
+  "run did not reach clean shutdown",
+  "expected 8 durability checks",
+  "accounted for 204 of 215 acknowledgements"
+ ],
+ "verdict": "fail",
+ "qualifies_72h": false
+}

@@ -59,3 +59,13 @@ test "audit rejects an unnecessary create and unfinished work" {
     resync(mut l.c)
     assert audit(l.c,20,20) == "queue not empty"
 }
+
+test "audit rejects stale position and waiting indexes" {
+    let l = sample()
+    let key = l.c.rows[0].pods[0].uid.clone()
+    l.c.places.insert(key.clone(),1)
+    assert audit(l.c,20,20) == "stale position"
+    l.c.places.insert(key.clone(),0)
+    l.c.waiting.insert(0,[0])
+    assert audit(l.c,20,20) == "scheduling residue"
+}

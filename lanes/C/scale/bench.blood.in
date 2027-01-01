@@ -55,16 +55,20 @@ fn audit(c: Controller, want: u64, creates: u64) -> str {
         if w.slice.routes.len() != w.pods.len() || w.slice.ready.len() != w.pods.len()
             || w.slice.revisions.len() != w.pods.len() { return "endpoint count" }
         let slots = Set.new<u64>()
+        let position: u64 = 0
         for p in w.pods {
             if p.removed || p.slot >= w.desired.replicas || !slots.insert(p.slot) { return "duplicate slot" }
             if p.owner != "${w.desired.uid}/rs" { return "owner" }
             if !uids.insert(p.uid.clone()) { return "duplicate uid" }
+            if (c.places.get(p.uid) ?? w.pods.len()) != position { return "stale position" }
+            position += 1
             if (w.slice.routes.get(p.uid) ?? "") != "pod-${p.uid}" { return "route" }
             let node = c.cluster.bindings.get(p.uid) ?? ""
             if node.is_empty() { return "unbound" }
             usage.insert(node.clone(),(usage.get(node) ?? 0) + 1)
         }
     }
+    if c.places.len() != want || !c.waiting.is_empty() { return "scheduling residue" }
     if uids.len() != want { return "pod total" }
     if c.cluster.bindings.len() != want { return "leaked binding" }
     if c.cluster.usage.len() != usage.len() { return "usage entries" }
@@ -343,6 +347,7 @@ fn exercise(pods: u64, replicas: u64, cycles: u64, ops: u64) -> Report needs { s
     verify(mut l)
     let residue = l.c.rows.len() + l.c.index.len() + l.c.cluster.bindings.len() + l.c.cluster.usage.len()
         + l.c.cluster.cursors.len() + l.c.cluster.pins.len() + l.c.pending.len() + l.c.fifo.len()
+        + l.c.places.len() + l.c.waiting.len()
     must(residue == 0,"clean")
     Report { pods: pods, workloads: workloads, replicas: replicas, nodes: nodes_for(pods), node_capacity: 110,
         cycles: cycles, ops: ops, create: move create, noop: move noop, restore: move restore, churn: move churn,

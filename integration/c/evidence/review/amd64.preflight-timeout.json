@@ -1,0 +1,251 @@
+{
+ "schema": 1,
+ "profile": "smoke",
+ "seed": 11,
+ "duration_s": 60,
+ "started": "2027-01-01T15:58:44Z",
+ "binary": {
+  "sha256": "44588bd9b6d9d58e7aba16d3657b5378fbe95b98a6068fe14b0e6c8166d0f6f3",
+  "bytes": 8089816
+ },
+ "harness": {
+  "endurance.py": "de16e14c414214abfbd242768e8ea27f41f6eacdec546c13d9574f6adbe8eb58",
+  "gate.py": "ee6e6ad0cd496d9540e9ddf267d586d69cd655f08a37de52630e39eed300ed57"
+ },
+ "host": {
+  "machine": "x86_64",
+  "kernel": "7.2.5-3-omarchy",
+  "cpus": 20,
+  "load": [
+   54.0927734375,
+   60.6318359375,
+   61.5908203125
+  ],
+  "state_fs": "btrfs",
+  "python": "3.14.8"
+ },
+ "limits": {
+  "steady_p99_ms": 1000,
+  "steady_max_ms": 5000,
+  "churn_max_ms": 8000,
+  "write_p99_ms": 1500,
+  "slow_overrun_ms": 2500,
+  "slow_recovery_ms": 5000,
+  "restart_max_s": 15,
+  "fd_growth": 4,
+  "thread_growth": 0,
+  "role_rss_mib": 128,
+  "total_rss_mib": 384,
+  "duration": 60,
+  "interval": 0.4,
+  "write_interval": 0.1,
+  "sample_every": 0,
+  "warmup": 8,
+  "age_warmup": 3,
+  "slow_s": 1.5,
+  "growth_mib": 16,
+  "min_samples": 5,
+  "min_life_samples": 3,
+  "rotations": 0,
+  "every": {
+   "slow": 12,
+   "worker": 10,
+   "worker_crash": 28,
+   "api": 16,
+   "api_crash": 20,
+   "cold": 24
+  }
+ },
+ "elapsed_s": 17.252,
+ "suspended_s": 0.0,
+ "completed": false,
+ "error": "AssertionError: timeout: first start at inner:872 > run:780 > setup:773 > until:200; supervisor exit None",
+ "events": {},
+ "restart_max_s": 0.0,
+ "latency_ms": {
+  "steady": {
+   "count": 0
+  },
+  "worker": {
+   "count": 0
+  },
+  "churn": {
+   "count": 0
+  },
+  "slow": {
+   "count": 0
+  },
+  "api": {
+   "count": 0
+  },
+  "cold": {
+   "count": 0
+  },
+  "write": {
+   "count": 0
+  },
+  "data": {
+   "count": 0
+  }
+ },
+ "slow": [],
+ "checks": {},
+ "wal": {
+  "rotations": 0,
+  "checkpoint": 0,
+  "acknowledged_revision": 0
+ },
+ "plateau": {
+  "supervisor": {
+   "samples": 0,
+   "warm": 0,
+   "lives": 0,
+   "peak_rss_kib": 0,
+   "run_growth_kib": null,
+   "life_growth_kib": null,
+   "fds": [
+    0,
+    0
+   ],
+   "threads": [
+    0,
+    0
+   ]
+  },
+  "server": {
+   "samples": 0,
+   "warm": 0,
+   "lives": 0,
+   "peak_rss_kib": 0,
+   "run_growth_kib": null,
+   "life_growth_kib": null,
+   "fds": [
+    0,
+    0
+   ],
+   "threads": [
+    0,
+    0
+   ]
+  },
+  "worker": {
+   "samples": 0,
+   "warm": 0,
+   "lives": 0,
+   "peak_rss_kib": 0,
+   "run_growth_kib": null,
+   "life_growth_kib": null,
+   "fds": [
+    0,
+    0
+   ],
+   "threads": [
+    0,
+    0
+   ]
+  },
+  "anchor": {
+   "samples": 0,
+   "warm": 0,
+   "lives": 0,
+   "peak_rss_kib": 0,
+   "run_growth_kib": null,
+   "life_growth_kib": null,
+   "fds": [
+    0,
+    0
+   ],
+   "threads": [
+    0,
+    0
+   ]
+  },
+  "network": {
+   "samples": 0,
+   "warm": 0,
+   "lives": 0,
+   "peak_rss_kib": 0,
+   "run_growth_kib": null,
+   "life_growth_kib": null,
+   "fds": [
+    0,
+    0
+   ],
+   "threads": [
+    0,
+    0
+   ]
+  },
+  "sandbox": {
+   "samples": 0,
+   "warm": 0,
+   "lives": 0,
+   "peak_rss_kib": 0,
+   "run_growth_kib": null,
+   "life_growth_kib": null,
+   "fds": [
+    0,
+    0
+   ],
+   "threads": [
+    0,
+    0
+   ]
+  }
+ },
+ "peak_total_rss_kib": 0,
+ "diagnostics": [
+  "pid=24 stdout=A",
+  "bk: poll(&startup, 1, 10000) == 1"
+ ],
+ "failures": [
+  "run error: AssertionError: timeout: first start at inner:872 > run:780 > setup:773 > until:200; supervisor exit None",
+  "run did not reach clean shutdown",
+  "run ended early",
+  "slow: 0 events, need 4",
+  "worker: 0 events, need 4",
+  "worker_crash: 0 events, need 1",
+  "api: 0 events, need 3",
+  "api_crash: 0 events, need 2",
+  "cold: 0 events, need 2",
+  "no replace churn",
+  "no service churn",
+  "no scale churn",
+  "no recreate churn",
+  "too few steady latency samples",
+  "too few steady latency samples",
+  "too few churn latency samples",
+  "too few write latency samples",
+  "missing or extra stall observation",
+  "slow actuator must hit both targets",
+  "check never ran: stale_uid_rejected",
+  "check never ran: api_uid_fence",
+  "check never ran: data_uid_fence",
+  "check never ran: watch_target",
+  "check never ran: acked",
+  "check never ran: ack_rechecked",
+  "check never ran: ack_wal_checked",
+  "check never ran: ack_restarts",
+  "check never ran: clean_slots",
+  "check never ran: process_sets",
+  "expected 1 durability checks",
+  "accounted for 0 of None acknowledgements",
+  "churn and observed endpoint counts differ",
+  "supervisor: no run growth measurement",
+  "supervisor: only 0 warm samples",
+  "server: no run growth measurement",
+  "server: only 0 warm samples",
+  "worker: no run growth measurement",
+  "worker: only 0 warm samples",
+  "anchor: no run growth measurement",
+  "anchor: only 0 warm samples",
+  "network: no run growth measurement",
+  "network: only 0 warm samples",
+  "sandbox: no run growth measurement",
+  "sandbox: only 0 warm samples",
+  "supervisor: no process lived long enough to judge",
+  "server: no process lived long enough to judge"
+ ],
+ "verdict": "fail",
+ "qualifies_72h": false
+}

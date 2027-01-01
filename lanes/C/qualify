@@ -18,6 +18,8 @@ stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 blood --version
 lanes/C/run
+python3 -B -m unittest discover -s lanes/F/resilience
+python3 -B -m unittest discover -s integration/c/endurance
 lanes/C/live crash
 sh lanes/A/run.sh
 blood check
@@ -27,7 +29,11 @@ lanes/C/offline "$reports"
 integration/stage.sh "$stage"
 (cd "$stage" && blood build --offline --opt 1 -o bloodkube)
 python3 -B integration/c/record.py "$reports" "$stage/bloodkube"
-python3 -B integration/g1/check.py --reports "$reports" --require-c10 --single "$arch"
+python3 -B integration/g1/check.py --reports "$reports" --require-current --single "$arch"
+python3 -B integration/c/endurance/endurance.py --binary "$stage/bloodkube" \
+    --state-dir "${BK_STATE_DIR:-/var/tmp}" --profile stalls --report "$reports/$arch.stalls.json"
+python3 -B integration/c/endurance/gate.py "$reports/$arch.stalls.json" \
+    --sha256 "$(sha256sum "$stage/bloodkube" | cut -d' ' -f1)"
 if [[ ${BK_C11_ACCEPTANCE:-0} == 1 ]]; then
     python3 -B lanes/C/scale/run.py --output "$reports/$arch.scale.json"
     python3 -B integration/c/endurance/endurance.py --binary "$stage/bloodkube" \

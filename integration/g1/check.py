@@ -59,14 +59,16 @@ def main():
                         help="require C7 workload reboot evidence on both native architectures")
     gate = parser.add_mutually_exclusive_group()
     parser.add_argument("--single", choices=("amd64", "arm64"),
-                        help="check one C10 archive only, without paired acceptance")
+                        help="check one operational archive only, without paired acceptance")
+    gate.add_argument("--require-current", action="store_true", help="require the reviewed controller and supervisor plus operational evidence")
     gate.add_argument("--require-c10", action="store_true", help="require C9 plus native operational evidence")
     gate.add_argument("--require-c9", action="store_true", help="require power and cold recovery on C9 sources")
     gate.add_argument("--require-power", action="store_true", help="require C8 power and cold recovery on C7 sources")
     args = parser.parse_args()
-    if args.single and not args.require_c10:
-        parser.error("--single requires --require-c10")
-    power_required = args.require_c10 or args.require_c9 or args.require_power
+    operational = args.require_current or args.require_c10
+    if args.single and not operational:
+        parser.error("--single requires --require-current or --require-c10")
+    power_required = operational or args.require_c9 or args.require_power
     paths = {arch: args.reports / (arch + ".q.json") for arch in ("arm64", "amd64")}
     if args.single:
         path = paths[args.single]
@@ -83,16 +85,17 @@ def main():
         native = read_report(path)["gates"][arch]["native"]
         report = read_report(args.reports / (arch + ".json"))
         if power_required:
-            from power import C7_SOURCE, C9_SOURCE, check_candidate, check_power_log
+            from power import C7_SOURCE, C9_SOURCE, CURRENT_SOURCE, check_candidate, check_power_log
             power = read_report(args.reports / (arch + ".power.json"))
-            check_candidate(power, report, native, C7_SOURCE if args.require_power else C9_SOURCE)
+            source = C7_SOURCE if args.require_power else C9_SOURCE
+            check_candidate(power, report, native, CURRENT_SOURCE if args.require_current else source)
             check_power_log(power, (args.reports / (arch + ".power.log")).read_text().splitlines())
             log = path.with_suffix(".log").read_text().splitlines()
             for attempt in range(1, 4):
                 require(f"PASS supervisor loss {attempt} stale UID rejected" in log, "missing supervisor restart")
         if args.require_cold or power_required:
             require("cold_boots" in report, f"missing C7 workload reboot for {arch}")
-        if args.require_c10:
+        if operational:
             from operations_evidence import check_operations
             check_operations(args.reports, arch, native["artifact"]["sha256"])
         check_boot(arch, report, native)

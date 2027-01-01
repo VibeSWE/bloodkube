@@ -9,7 +9,7 @@ from accept import HERE, read_report, scale, verify_scale, verify_live
 
 class Qualification(unittest.TestCase):
     def setUp(self):
-        self.path = scale.HERE / "evidence/amd64.json"
+        self.path = HERE / "evidence/review/amd64.scale.json"
         self.doc = read_report(self.path)
 
     def test_full(self):
@@ -36,17 +36,39 @@ class Qualification(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "workload"):
             verify_scale(self.doc, "x86_64")
 
+    def test_previous_binary_cannot_qualify(self):
+        old = subprocess.run([sys.executable, "-B", HERE.parent / "g1/check.py", "--reports",
+                              HERE / "evidence/c10", "--require-current", "--single", "amd64"],
+                             capture_output=True, text=True)
+        self.assertNotEqual(old.returncode, 0)
+        self.assertIn("wrong staged sources", old.stdout + old.stderr)
+
+    def test_review_runs_never_qualify(self):
+        root = HERE / "evidence/review"
+        sha = read_report(root / "amd64.q.json")["gates"]["amd64"]["native"]["artifact"]["sha256"]
+        for profile in ("smoke", "stalls"):
+            path = root / f"amd64.{profile}.json"
+            doc = read_report(path)
+            self.assertEqual(doc["profile"], profile)
+            self.assertFalse(doc["qualifies_72h"])
+            for name in ("gate.py", "endurance.py"):
+                self.assertEqual(doc["harness"][name], scale.digest(HERE / "endurance" / name))
+            self.check_short_run(path, sha)
+
     def test_recorded_smokes_never_qualify(self):
         q = read_report(HERE / "evidence/c10/amd64.q.json")
         sha = q["gates"]["amd64"]["native"]["artifact"]["sha256"]
         for name in ("smoke", "disk-smoke"):
             with self.subTest(name=name):
                 path = HERE / f"endurance/evidence/{name}.json"
-                gate = [sys.executable, "-B", HERE / "endurance/gate.py", path, "--sha256", sha]
-                subprocess.run(gate, check=True, capture_output=True)
-                rejected = subprocess.run(gate + ["--require-acceptance"], capture_output=True, text=True)
-                self.assertEqual(rejected.returncode, 1)
-                self.assertIn("not the 72 hour acceptance", rejected.stdout)
+                self.check_short_run(path, sha)
+
+    def check_short_run(self, path, sha):
+        gate = [sys.executable, "-B", HERE / "endurance/gate.py", path, "--sha256", sha]
+        subprocess.run(gate, check=True, capture_output=True)
+        rejected = subprocess.run(gate + ["--require-acceptance"], capture_output=True, text=True)
+        self.assertEqual(rejected.returncode, 1)
+        self.assertIn("not the 72 hour acceptance", rejected.stdout)
 
     def test_live_gate_requires_full_duration_and_binary(self):
         with patch("accept.read_report", return_value={

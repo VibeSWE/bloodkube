@@ -101,6 +101,43 @@ def read_wal(path):
     return base, rows
 
 
+def mount_table(text):
+    """Identify each mountinfo row by mount ID, parent, device, mountpoint, own options and type.
+
+    Root and superblock options are left out, since the host can change them from outside.
+    """
+    rows = set()
+    for line in text.splitlines():
+        left, right = line.split(" - ", 1)
+        ident, parent, device, _, point, options = left.split()[:6]
+        rows.add((int(ident), int(parent), device, re.sub(r"\\([0-7]{3})", lambda m: chr(int(m[1], 8)), point),
+                  options, right.split()[0]))
+    return rows
+
+
+def check_mounts(before, now, state):
+    """Return inherited mounts the host removed. Any other change is a failure.
+
+    The namespace starts with copies of the host's mounts. They are locked, so the
+    node cannot unmount them, but removing a mountpoint directory detaches it in every
+    namespace. The mounts below the state directory and /proc never have that excuse.
+    """
+    added, lost = now - before, before - now
+    assert not added, f"mounts left behind: {sorted(added)}, missing: {sorted(lost)}"
+    state = Path(state)
+    needed = [m for m in lost if Path(m[3]) == Path("/proc") or state.is_relative_to(m[3])
+              or Path(m[3]).is_relative_to(state)]
+    assert not needed, f"mounts in use disappeared: {sorted(needed)}"
+    return lost
+
+
+def describe(caught):
+    """Name the failed check even when its assertion carries no message."""
+    frames = [f for f in traceback.extract_tb(caught.__traceback__) if f.filename == __file__]
+    text = str(caught) or (f"no message, failed at `{frames[-1].line}`" if frames else "no message")
+    return f"{type(caught).__name__}: {text} at {' > '.join(f'{f.name}:{f.lineno}' for f in frames)}"
+
+
 class Node:
     def __init__(self, args, root):
         self.p = PROFILES[args.profile]
@@ -472,7 +509,13 @@ class Node:
         journal = json.loads((self.work/"journal").read_text())
         # One archive per launched generation, so no attempt disappears unrecorded.
         assert len(archives) == journal["generation"], (len(archives), journal["generation"])
-        assert Path("/proc/self/mountinfo").read_text().count("\n") == self.mounts
+        now = mount_table(Path("/proc/self/mountinfo").read_text())
+        lost = check_mounts(self.mounts, now, self.root)
+        if lost:
+            # Host paths stay out of the evidence.
+            self.count("host_unmounts", len(lost))
+            self.emit("host_unmounts", types=sorted(m[5] for m in lost))
+            self.mounts = now
         retained = (self.work/"claim/marker").read_text()
         assert retained == self.marker, f"volume marker {self.marker} became {retained}"
         self.count("clean_slots")
@@ -580,7 +623,11 @@ class Node:
             # A reply precedes its convergence. This read waits out the last write,
             # so the deletion below is the only work to meet the frozen actuator.
             self.items(SLICES)
-            pid, = [r["pid"] for r in self.processes() if r["role"] == target]
+            # Relays inherit the network process argv. Let in-flight data
+            # connections drain before identifying the long-lived process.
+            # Resume traffic for the stall itself so recovery is measured.
+            with self.locks["data"]:
+                pid = self.exact(ROLES)[target]["pid"]
             self.stall = (0.0, 0.0)
             os.kill(pid, signal.SIGSTOP)
             began = time.monotonic()
@@ -721,7 +768,7 @@ class Node:
             sp.run([self.exe, "apply", "red", "n1", "combined", target], cwd=self.root, env=self.env,
                    stdout=sp.DEVNULL, check=True, timeout=60)
         self.baseline = self.network()
-        self.mounts = Path("/proc/self/mountinfo").read_text().count("\n")
+        self.mounts = mount_table(Path("/proc/self/mountinfo").read_text())
         self.start()
         self.until(lambda: self.ready["server"] and self.reachable(), "first start")
         self.create(DEPLOYMENTS, "deployment.json")
@@ -824,8 +871,7 @@ def inner(args):
     try:
         node.run(parent_gone.is_set)
     except BaseException as caught:
-        trail = [f"{f.name}:{f.lineno}" for f in traceback.extract_tb(caught.__traceback__) if f.filename == __file__]
-        error = f"{type(caught).__name__}: {caught} at {' > '.join(trail)}"
+        error = describe(caught)
     node.stop.set()
     if error and node.group:
         try:

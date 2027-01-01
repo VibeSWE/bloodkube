@@ -15,12 +15,22 @@ Needs an ordinary user, unprivileged user namespaces, Python 3.14, `unshare`,
 ```sh
 # About a minute. Any duration is allowed, and none can qualify C11.
 python3 -B integration/c/endurance/endurance.py --binary PATH/bloodkube --report /tmp/c11-smoke.json
+# 90 seconds with the five-second freezes used during acceptance.
+python3 -B integration/c/endurance/endurance.py --binary PATH/bloodkube --profile stalls --report /tmp/c11-stalls.json
 # 72 hours, fixed. Use a quiet host, a local disk and no suspend.
 python3 -B integration/c/endurance/endurance.py --binary PATH/bloodkube --profile acceptance \
     --state-dir /var/tmp --report /var/tmp/c11-amd64.json
 python3 -B integration/c/endurance/gate.py /var/tmp/c11-amd64.json --require-acceptance --sha256 DIGEST
-(cd integration/c/endurance && python3 -B -m unittest test_gate)
+(cd integration/c/endurance && python3 -B -m unittest test_gate test_cleanup)
 ```
+
+The stalls profile pauses traffic briefly to identify the network role after
+temporary Service relays exit. Traffic resumes for the measured freeze. Both
+short profiles are ineligible for acceptance. The checker requires one stall
+measurement per injection, one observed endpoint target per churn operation,
+one durability check per API or cold restart plus shutdown, and a WAL frame
+or covering checkpoint for every acknowledged write. Missing resource growth
+measurements fail the check.
 
 The exit status is zero only for a pass. An existing report is never
 overwritten. SIGINT or SIGTERM ends the run and still writes a failing report.
@@ -70,11 +80,21 @@ The worker-readiness failure used the same driver as the successful runs.
 - [Disk drain](evidence/fail-disk-drain.json), btrfs. The supervisor exited 70 just after the
   sandbox was retired, which fits the 5 second limit in `drain_anchor`. An earlier disk run
   exceeded the 8 second sandbox start limit.
-- [Volume marker](evidence/fail-marker.json), tmpfs. A cleanup assertion was attributed to the volume
-  marker check. That revision did not record the value. Ten repeats did not
-  reproduce it, and the check now reports both values. **Unexplained.**
+- [Cleanup assertion](evidence/fail-marker.json), tmpfs. Earlier notes blamed the volume marker.
+  The evidence does not show that. The report has no message and its harness revision was not kept.
+  Counters place the failure in the last cleanup, after the process and network checks. Judging by a
+  stored revision from minutes later, two checks there could fail without a message: the marker, which
+  gained its message after this failure, and a count of every mount in the namespace. The count was unsound. The namespace inherits the
+  host's mounts, and when the host removes a mountpoint directory the kernel detaches it there too.
+  `test_cleanup.py` reproduces this without the node. **Most likely cause, not proven.** Nothing in
+  the report shows a changed marker, and the marker check is unchanged.
 
-The supervisor treats one slow actuator step as fatal. This harness has no
+Mounts are now compared by identity. Any added or altered mount fails, as does losing one that holds
+the state or `/proc`. Other inherited mounts that the host removes are counted as `host_unmounts`.
+The old count could also miss a leak when the host removed a mount at the same time. Assertions
+without a message now report their source line.
+
+The original supervisor could exit during a slow step. See the [updated limits](../../../lanes/F/resilience/README.md). This harness has no
 service manager to restart it, so any such exit fails the run.
 
 ## Not covered

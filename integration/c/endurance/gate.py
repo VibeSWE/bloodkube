@@ -29,6 +29,13 @@ PROFILES = {
         every=dict(slow=HOUR/2, worker=HOUR, worker_crash=6*HOUR, api=4*HOUR, api_crash=6*HOUR, cold=12*HOUR)),
 }
 
+# Use full-length stalls on the short schedule before committing both hosts
+# to 72 hours. This profile can never satisfy --require-acceptance.
+PROFILES["stalls"] = PROFILES["smoke"] | dict(
+    duration=90, slow_s=PROFILES["acceptance"]["slow_s"],
+    slow_recovery_ms=PROFILES["acceptance"]["slow_recovery_ms"],
+    every=dict(slow=24, worker=20, worker_crash=36, api=28, api_crash=40, cold=48))
+
 
 def median(values):
     values = sorted(values)
@@ -87,6 +94,7 @@ def evaluate(r):
         need(row["count"] >= 20, f"too few {phase} latency samples")
         if row["count"]:
             need(row[field] <= p[limit], f"{phase} {field} {row[field]} ms exceeds {p[limit]}")
+    need(len(r["slow"]) == r["events"].get("slow"), "missing or extra stall observation")
     need({s["target"] for s in r["slow"]} == {"network", "anchor"}, "slow actuator must hit both targets")
     for s in r["slow"]:
         need(s["observed_ms"] >= .5 * s["injected_ms"], f"slow injection not observed: {s}")
@@ -98,9 +106,20 @@ def evaluate(r):
     for name in ("stale_uid_rejected", "api_uid_fence", "data_uid_fence", "watch_target", "acked",
                  "ack_rechecked", "ack_wal_checked", "ack_restarts", "clean_slots", "process_sets"):
         need(c.get(name, 0) > 0, f"check never ran: {name}")
+    # A restart check also runs once at clean shutdown. Acknowledgements
+    # are consumed exactly once, either in a live frame or a later checkpoint.
+    expected = 1 + sum(r["events"].get(k, 0) for k in ("api", "api_crash", "cold"))
+    need(c.get("ack_restarts") == expected, f"expected {expected} durability checks")
+    checked = c.get("ack_wal_checked", 0) + c.get("ack_checkpointed", 0)
+    need(checked == c.get("acked"), f"accounted for {checked} of {c.get('acked')} acknowledgements")
+    need(c.get("watch_target") == sum(r["events"].get(k, 0) for k in CHURN),
+         "churn and observed endpoint counts differ")
     need(r["wal"]["rotations"] >= p["rotations"], f"{r['wal']['rotations']} WAL rotations, need {p['rotations']}")
     need(set(r["plateau"]) == set(ROLES), "missing process role")
     for role, s in r["plateau"].items():
+        need(s["samples"] >= s["warm"], f"{role}: inconsistent sample counts")
+        need(s["run_growth_kib"] is not None, f"{role}: no run growth measurement")
+        need(not s["lives"] or s["life_growth_kib"] is not None, f"{role}: incomplete process growth measurement")
         need(s["warm"] >= p["min_samples"], f"{role}: only {s['warm']} warm samples")
         need(s["peak_rss_kib"] <= p["role_rss_mib"] * 1024, f"{role}: RSS {s['peak_rss_kib']} KiB")
         need(s["fds"][1] - s["fds"][0] <= p["fd_growth"], f"{role}: FD range {s['fds']}")

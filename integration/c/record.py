@@ -54,7 +54,7 @@ def capture(out, binary, arch, suite):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("out", type=Path)
-    parser.add_argument("binary", type=Path)
+    parser.add_argument("binary", type=Path, nargs="?", help="required for combined-node suites")
     parser.add_argument("--suite", choices=SUITES, action="append")
     args = parser.parse_args()
     arch = {"x86_64": "amd64", "aarch64": "arm64"}.get(platform.machine())
@@ -62,6 +62,9 @@ def main():
         parser.error("ordinary native Linux amd64 or arm64 user with Python assertions required")
     os.environ.update(BLOOD_OFFLINE="1", BLOOD_NO_VERDICT_CACHE="1", PYTHONOPTIMIZE="0",
                       PYTHONDONTWRITEBYTECODE="1")
+    if any("{binary}" in SUITES[s] for s in args.suite or SUITES) and not args.binary:
+        parser.error("supply a candidate for combined-node tests")
+    binary = args.binary.resolve(strict=True) if args.binary else None
     args.out.mkdir(parents=True, exist_ok=True)
     if not args.suite:
         q = json.loads((args.out / f"{arch}.q.json").read_text())
@@ -69,7 +72,7 @@ def main():
         if digest(args.binary) != expected:
             parser.error("rebuild differs from Q candidate")
     for suite in args.suite or SUITES:
-        capture(args.out, args.binary.resolve(strict=True), arch, suite)
+        capture(args.out, binary, arch, suite)
 
 
 if __name__ == "__main__":

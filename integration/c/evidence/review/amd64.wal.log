@@ -1,0 +1,25 @@
+arch amd64 kernel /usr/lib/modules/7.2.11-arch1-1/vmlinuz guest 7.2.11-arch1-1 host 7.2.5-3-omarchy
+ok: built bloodkube.main -> provider
+ok: built bloodkube.main -> instrumented
+append cached flushes 13 volatile writes 1 retry ok
+append partial flushes 14 volatile writes 0 retry ok
+append written flushes 12 volatile writes 0 retry ok
+append synced flushes 15 volatile writes 0 retry duplicate
+append ack flushes 15 volatile writes 0 retry duplicate
+append failed flushes 15 volatile writes 0 retry duplicate
+append control flushes 14 volatile writes 0 retry ok
+rotation cached flushes 17 volatile writes 1 retry ok
+rotation partial flushes 19 volatile writes 0 retry ok
+rotation written flushes 17 volatile writes 0 retry ok
+rotation synced flushes 19 volatile writes 0 retry duplicate
+rotation ack flushes 19 volatile writes 0 retry duplicate
+rotation failed flushes 21 volatile writes 0 retry duplicate
+rotation control flushes 21 volatile writes 0 retry ok
+rotation copied flushes 13 volatile writes 0 retry ok
+rotation stable flushes 15 volatile writes 0 retry ok
+rotation renamed flushes 15 volatile writes 0 retry ok
+rotation durable flushes 17 volatile writes 0 retry ok
+18 VM cuts + 18 recovery boots passed on native amd64
+edbb863f841c529364b49b735dbb7dba68c2c3838195774369b3e8a5be7eae1b  provider
+57070a3750a38a2dcbb9889e88a2653e435e3dee748102a720bcb12894a1616f  instrumented
+73da438f4092df8aa51d012384d0d20671ad16cb3d2606e2ddfc4e0ebd465c5d  init

@@ -1,0 +1,12 @@
+blood 0.0.30 (#0d6bc40c, store vintage #2e62482c)
+ok: check
+ok listed=0 picked=7 executed=7 passed=7 failed=0 skipped=0 refused=0
+ok: built bloodkube.main -> bench
+spread-100    create p50/p99 17/79 us | replace 6/16 us | create 371012 Pods/s | churn 136680 Pods/s wall 460752 cpu | 220100 creates | peak 3.0 MiB
+spread-1000   create p50/p99 18/167 us | replace 7/27 us | create 370364 Pods/s | churn 182809 Pods/s wall 244731 cpu | 58500 creates | peak 3.6 MiB
+spread-10000  create p50/p99 31/149 us | replace 12/38 us | create 230425 Pods/s | churn 23569 Pods/s wall 43215 cpu | 16900 creates | peak 15.4 MiB
+single-100    create p50/p99 237/237 us | replace 35/121 us | create 421226 Pods/s | churn 417220 Pods/s wall 569181 cpu | 370600 creates | peak 3.0 MiB
+single-1000   create p50/p99 1697/1697 us | replace 295/350 us | create 589174 Pods/s | churn 528539 Pods/s wall 556550 cpu | 186025 creates | peak 3.4 MiB
+single-10000  create p50/p99 36797/36797 us | replace 6670/6670 us | create 271760 Pods/s | churn 163976 Pods/s wall 227802 cpu | 74001 creates | peak 17.5 MiB
+soak-10000    create p50/p99 30/248 us | replace 12/41 us | create 237087 Pods/s | churn 31778 Pods/s wall 40095 cpu | 44500 creates | peak 15.4 MiB
+PASS
