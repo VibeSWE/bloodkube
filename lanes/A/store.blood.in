@@ -1,0 +1,133 @@
+namespace bloodkube
+
+@derive(std.Json)
+struct Entry { term: u64, index: u64, command: S3StoreV0 }
+
+@derive(std.Json)
+struct Event { revision: u64, key: str, value: str, deleted: bool }
+
+@derive(std.Json)
+struct Receipt { request: str, digest: str, revision: u64 }
+
+fn fingerprint(q: S3StoreV0) -> str {
+    std.enc.hex_32(std.crypto.sha256(std.json.encode(q)))
+}
+
+struct State {
+    leader_term: u64 = 0, term: u64 = 0, committed: u64 = 0, revision: u64 = 0, floor: u64 = 0,
+    bytes: u64 = 0, poisoned: bool = false,
+    rows: Map<str, Event>, seen: Map<str, Receipt>, history: Vec<Event>
+}
+
+fn empty_state() -> State {
+    State { rows: Map.new<str, Event>(), seen: Map.new<str, Receipt>(), history: [] }
+}
+
+fn current(s: State, key: str) -> u64 {
+    if s.rows.get_view(key) is .Some(row) { return row.revision }
+    0
+}
+
+fn result(code: str, value: str, effect: str) -> S3ResultV0 {
+    let retry = if code == "expired" { "relist" } else if code == "conflict" { "reread" } else { "none" }
+    S3ResultV0 { code: code.clone(), value: value.clone(), effect: effect.clone(), retry }
+}
+
+// A rejection never consumes a revision or appends a proposal.
+fn reject(s: State, q: S3StoreV0, replay: bool) -> Option<S3ResultV0> {
+    if q.request.is_empty() { return .Some(result("invalid", "", "")) }
+    let .Some(scope) = scope_of(q.op) else { return .Some(result("invalid", "", "")) }
+    let op = operation(q.op)
+    if op != "put" && op != "delete" && op != "compact" {
+        return .Some(result("invalid", "", ""))
+    }
+    if s.seen.get_view(receipt_key(scope, q.request)) is .Some(old) {
+        if old.digest != fingerprint(q) { return .Some(result("invalid", "", "")) }
+        return .Some(result("duplicate", "${old.revision}", ""))
+    }
+    // Old WALs have unscoped commits beyond epoch zero. Only recovery
+    // can apply those. A missing receipt from a closed epoch is never fresh.
+    if scope != epoch(s) && !(replay && scope == 0) {
+        let code = if scope < epoch(s) { "stale" } else { "invalid" }
+        return .Some(result(code, "${epoch(s)}", ""))
+    }
+    if op == "compact" {
+        if q.revision <= s.floor || q.revision > s.revision { return .Some(result("invalid", "", "")) }
+        return .None
+    }
+    if q.key.is_empty() { return .Some(result("invalid", "", "")) }
+    let rev = current(s, q.key)
+    if rev != q.revision || (op == "delete" && rev == 0) {
+        return .Some(result("conflict", "$rev", ""))
+    }
+    .None
+}
+
+fn apply_entry(mut s: State, e: Entry) -> S3ResultV0 {
+    s.term = e.term
+    s.committed = e.index
+    let q = e.command.clone()
+    let op = operation(q.op)
+    if op == "compact" {
+        s.floor = q.revision
+        let keep: Vec<Event> = []
+        for item in s.history {
+            if item.revision > s.floor { keep.push(item.clone()) }
+        }
+        s.history = keep
+        let floor = s.floor
+        remember(mut s, q, floor)
+        return result("ok", "", "floor ${s.floor}")
+    }
+    s.revision = s.revision + 1
+    let rev = s.revision
+    let event = Event { revision: rev, key: q.key.clone(), value: q.value.clone(), deleted: op == "delete" }
+    if event.deleted {
+        let _ = s.rows.remove(q.key)
+    } else {
+        s.rows.insert(q.key.clone(), event.clone())
+    }
+    s.history.push(event)
+    if s.history.len() > WINDOW {
+        s.floor = rev - WINDOW
+        s.history = s.history.slice(1, s.history.len())
+    }
+    remember(mut s, q, rev)
+    result("ok", "$rev", "$op ${q.key}=${q.value}@$rev")
+}
+
+fn recover(fd: i32) -> State needs { Disk } fails { Fault } {
+    let s = empty_state()
+    let base = restore(fd, mut s)?
+    loop {
+        let .Some(body) = read_frame(fd, base, mut s.bytes, false)? else { break }
+        let e = std.json.decode<Entry>(body) catch { _ => fail .Corrupt }
+        if e.index != s.committed + 1 || e.term < s.term || e.term > s.term + 1 || e.term == 0 {
+            fail .Corrupt
+        }
+        if reject(s, e.command, true) is .Some(_) { fail .Corrupt }
+        let _ = apply_entry(mut s, e)
+    }
+    // Exclusive lock, fixed membership {self}. Self-vote is implicit in
+    // the first entry of this term. No vote can escape before that sync.
+    s.leader_term = s.term + 1
+    s
+}
+
+fn propose(dir: i32, fd: i32, mut s: State, q: S3StoreV0) -> S3ResultV0 needs { Disk } fails { Fault } {
+    if s.poisoned { fail .Io }
+    if reject(s, q, false) is .Some(r) { return r }
+    let e = Entry { term: s.leader_term, index: s.committed + 1, command: q.clone() }
+    let b = frame(std.json.encode(e))?
+    s.poisoned = true
+    if s.bytes + b.len() > MAX_LOG {
+        rotate(dir, fd, s)?
+        s.bytes = 0
+    }
+    if Disk.write(fd, b) != 0 || Disk.sync(fd) != 0 { fail .Io }
+    // Local stable match is quorum. A complete uncertain tail becomes
+    // committed on recovery after read_frame's final sync.
+    s.bytes = s.bytes + b.len()
+    s.poisoned = false
+    apply_entry(mut s, e)
+}

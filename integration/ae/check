@@ -1,0 +1,13 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+export BLOOD_NO_VERDICT_CACHE=1 BLOOD_OFFLINE=1
+uname -smr
+blood --version
+gcc -Wall -Wextra -Werror -fsyntax-only lanes/{A,E}/*.c
+blood check
+blood test
+sh lanes/A/run.sh
+lanes/E/run portable
+lanes/E/run
+integration/ae/run

@@ -1,0 +1,36 @@
+test_cli (test_check_log.CheckLogTests.test_cli) ... ok
+test_contradictions (test_check_log.CheckLogTests.test_contradictions) ... ok
+test_each_record_required_anchored_and_unique (test_check_log.CheckLogTests.test_each_record_required_anchored_and_unique) ... ok
+test_extra_conflicting_or_truncated_record (test_check_log.CheckLogTests.test_extra_conflicting_or_truncated_record) ... ok
+test_invalid_digests_even_when_report_agrees (test_check_log.CheckLogTests.test_invalid_digests_even_when_report_agrees) ... ok
+test_malformed_report (test_check_log.CheckLogTests.test_malformed_report) ... ok
+test_multiple_runs (test_check_log.CheckLogTests.test_multiple_runs) ... ok
+test_staged_source_record (test_check_log.CheckLogTests.test_staged_source_record) ... ok
+test_success_with_chatter (test_check_log.CheckLogTests.test_success_with_chatter) ... ok
+test_configmap_reference (test_gate.Gate.test_configmap_reference) ... 127.0.0.1 - - [31/Dec/2026 01:12:58] "POST /api/v1/namespaces/default/configmaps?timeout=5s HTTP/1.1" 201 -
+127.0.0.1 - - [31/Dec/2026 01:12:58] "PUT /api/v1/namespaces/default/configmaps/q-counter?timeout=5s HTTP/1.1" 200 -
+127.0.0.1 - - [31/Dec/2026 01:12:58] "PUT /api/v1/namespaces/default/configmaps/q-counter?timeout=5s HTTP/1.1" 409 -
+127.0.0.1 - - [31/Dec/2026 01:12:58] "GET /api/v1/namespaces/default/configmaps/q-counter?timeout=5s HTTP/1.1" 200 -
+ok
+test_empty_and_partial_sweeps (test_gate.Gate.test_empty_and_partial_sweeps) ... ok
+test_first_difference (test_gate.Gate.test_first_difference) ... ok
+test_guest_dependencies_and_identity (test_gate.Gate.test_guest_dependencies_and_identity) ... ok
+test_guest_transport_fixture (test_gate.Gate.test_guest_transport_fixture) ... ok
+test_hidden_link (test_gate.Gate.test_hidden_link) ... ok
+test_loader_is_specific_to_architecture (test_gate.Gate.test_loader_is_specific_to_architecture) ... ok
+test_native_timeline (test_gate.Gate.test_native_timeline) ... ok
+test_stock_loopback_fixture (test_gate.Gate.test_stock_loopback_fixture) ... 127.0.0.1 - - [31/Dec/2026 01:12:59] "GET /apis/discovery.k8s.io/v1/namespaces/ns/endpointslices?timeout=5s HTTP/1.1" 200 -
+ok
+test_archives (test_pair.NativeReports.test_archives) ... ok
+test_contradictions (test_pair.NativeReports.test_contradictions) ... ok
+test_matching_but_incorrect_control (test_pair.NativeReports.test_matching_but_incorrect_control) ... ok
+test_mixed_candidates (test_pair.NativeReports.test_mixed_candidates) ... ok
+
+----------------------------------------------------------------------
+Ran 22 tests in 1.380s
+
+OK
+ok: check
+ok listed=0 picked=3 executed=3 passed=3 failed=0 skipped=0 refused=0
+ok: built verification.main -> /tmp/tmp.V05N3tDemi/model
+confirmed missing endpoint and silent sweep failures

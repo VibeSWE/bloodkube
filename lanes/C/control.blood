@@ -49,7 +49,7 @@ fn resync(mut c: Controller) {
 }
 
 // Retain tombstones so delayed updates cannot resurrect finalized owners.
-fn watch(mut c: Controller, move d: Deployment) -> bool {
+fn control_watch(mut c: Controller, move d: Deployment) -> bool {
     if c.cluster.deployment_floor > 0 && d.revision <= c.cluster.deployment_floor { return false }
     let i = c.index.get(d.key) ?? c.rows.len()
     if i == c.rows.len() {
@@ -177,7 +177,7 @@ fn listed_plan(move desired: Deployment, move nodes: Vec<Node>, listed: ListedSl
     let c = controller()
     c.cluster.creates = listed.revision
     c.cluster.nodes = move nodes
-    let _ = watch(mut c, move desired)
+    let _ = control_watch(mut c, move desired)
     if !listed.rs.is_empty() {
         c.rows[0].owner = listed.owner.clone()
         c.rows[0].rs = listed.rs.clone()

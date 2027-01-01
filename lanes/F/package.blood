@@ -1,0 +1,14 @@
+Package {
+    name: "fhost"
+    version: "0.1.0"
+    ffi: Ffi {
+        symbols: ["fh_query", "fh_provision", "fh_feasible", "fh_incoming", "fh_enable", "fh_linked", "fh_sync", "fh_anchor", "fh_attach", "fh_lock", "fh_credentials", "fh_listen", "fh_receive", "fh_reply",
+                  "fh_start", "fh_stop", "fh_event", "fh_claim", "fh_idle", "fh_get", "fh_running"]
+        linux: Link {
+            c_sources: ["host.c", "tls.c"]
+            include_dirs: ["vendor/include"]
+            lib_dirs: ["vendor/lib"]
+            libs: ["fhssl", "fhcrypto"]
+        }
+    }
+}

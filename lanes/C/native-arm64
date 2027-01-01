@@ -13,3 +13,4 @@ lanes/C/live
 lanes/C/live crash
 blood check
 BLOOD_NO_VERDICT_CACHE=1 blood test
+lanes/C/offline "${1:-$(mktemp -d)}"

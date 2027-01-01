@@ -1,4 +1,4 @@
-# C1–C6 control loops
+# C1–C7 control loops
 
 Run from the repository root on a local Blood installation.
 
@@ -16,8 +16,8 @@ is required.
 
 ## Evidence
 
-Linux x86_64, Blood 0.0.30 (#0968306c). The isolated checks and both
-root commands exited 0. There are 15 lane cases and 25 root cases including
+Linux x86_64, Blood 0.0.30 (#325abf0a). The isolated checks and both
+root commands exited 0. There are 18 lane cases and 38 root cases including
 the lane. Both test commands disable the verdict cache.
 
 - C1 synthetic watch fixtures exercise indexed FIFO coalescing, two owners,
@@ -62,7 +62,7 @@ Run just these cases with `BLOOD_NO_VERDICT_CACHE=1 blood test -k C6`.
 ## Integration
 
 Use controller(), populate cluster.nodes, deliver Deployment list/watch rows
-via watch and call drain. Supply complete initial rows and explicit deletion
+via `control_watch` and call `drain`. Supply complete initial rows and explicit deletion
 events. resync queues all known keys after inventory changes. The Work row
 embeds one ReplicaSet identity owned by the Deployment UID and one Pod per
 slot. A monotonically increasing cluster counter supplies fixture UIDs.
@@ -78,7 +78,7 @@ A claim change replaces the Pod and retains the old claim pin. This can
 interrupt service while the replacement waits for feasible storage.
 Deliver readiness via endpoint and drain before exposing slice.routes to E.
 Finalize by withdrawing routes and removing bindings and Pods before clearing
-the ReplicaSet. Save Snapshot rows and cluster together and call restore then
+the ReplicaSet. Save Snapshot rows and cluster together and call `control_restore` then
 drain after restart. Cluster includes watch cursors. Recovery filters bindings
 against the complete owned Pod inventory before scheduling. Only supply
 bindings managed by this controller. C4 adds cursor and Pod claim fields to
@@ -113,59 +113,64 @@ deliveries are stale after collection. A new lifetime needs a new UID and
 a revision above the boundary. Endpoint state is removed with its Pod.
 Storage reclamation for retained volume data belongs to the volume owner.
 
-## C5 live integration
+## C7 shared integration
 
-The additional provider tests use a local Git object. They require the pinned
-commit below, Linux user, PID, mount and network namespaces, procfs, Python 3,
-a C toolchain with static libc, OpenSSL development files, iproute2, kubectl
-and Blood. Run unprivileged. The scripts stage and remove private copies.
+The current checkout supplies all providers. The shared build stages
+`control.blood` and `projection.blood` directly. The adapter in
+`integration/c/reconcile.blood.in` translates the store's current revision,
+owner references and binding into `ListedSlot` and calls `listed_plan`.
+There is no pinned source archive or controller source rewriting. Each pass
+commits at most one version-checked child mutation and relists on restart.
+The stock client watches EndpointSlice changes over loopback mTLS.
+
+Run as an ordinary Linux user with the [integration prerequisites](../../integration/c/README.md).
 
 ```sh
-git cat-file -e 35ec5e3ed402a029ea92a5932fbdfc0645938214^{commit}
 lanes/C/live
 lanes/C/live crash
 ```
 
-Both commands exited 0 on Linux x86_64 with kubectl v1.37.1.
+Both commands passed on Linux x86_64 with kubectl v1.37.1. The second builds
+a test-only WAL wrapper that kills the API after the binding and readiness
+syncs, before each in-memory apply. Both runs also kill the supervisor
+while serving a replacement Pod, reap all children in the disposable PID
+namespace and start again. Recovery must use a new sandbox process, keep
+the Pod UID, API inventory, WAL bytes and marker, and restore one endpoint.
+The wrapper is absent from the offline candidate.
 
-The runner takes the combined providers from that commit, substitutes this
-checkout's controller and projection, and uses adapter.blood.in for the API
-list conversion. Three helper names are prefixed in staging to avoid collisions.
-The combined executable reads authoritative objects from the API store at one
-revision and commits one version-checked child mutation per pass. It relists
-after writes and restart. The pending retry checks local storage availability.
-The client watches EndpointSlice changes over loopback mTLS in a disposable
-network namespace. The controller has no separate long-lived watch connection.
-
-The ordinary run checks a blocked claim, binding after repair, a real sandbox,
-worker readiness, DNS/TCP and endpoint publication, API restart, worker death,
-Service withdrawal, Pod replacement with the original marker, stale deletion,
-cascading cleanup and scale to zero. The crash variant instruments only the
-staged WAL provider. It arms two one-shot SIGKILLs after the pending Pod is
-observed. Each fires after a successful write and fsync, before in-memory apply.
-The client requires different API PIDs after binding and readiness, consumption
-of both markers, unchanged Pod UID and exactly two Pod revision increments.
-It then runs the remaining lifecycle assertions.
-
-## Architecture verification
+## Architecture and reboot verification
 
 ```sh
 lanes/C/arm64
-# Run on physical or virtual Linux arm64 hardware for native acceptance
-lanes/C/native-arm64
+KERNEL=/usr/lib/modules/7.2.11-arch1-1/vmlinuz lanes/C/offline /tmp/c7-amd64
+python3 -B -m unittest discover -s integration/g1 -v
+# On a native Linux arm64 host with its own matching kernel
+lanes/C/native-arm64 /tmp/c7-arm64
+# Once both native report sets have been collected into one directory
+python3 -B integration/g1/check.py --reports /tmp/c7-pair --require-cold
 ```
 
-On x86_64, arm64 converts the 15 lane test bodies into one Blood entry point,
-cross-compiles and links statically with Zig 0.14.0 (override ZIG with its
-absolute path), checks the ELF architecture and executes with qemu-aarch64-static.
-That run exited 0 with QEMU 11.1.2. On aarch64 the same command runs the
-ordinary lane tests. The native-arm64 gate also requires both live runs and
-root verification. This host is x86_64, so native arm64 remains outstanding.
+Use fresh report paths and the [G1 prerequisites](../../integration/g1/README.md).
+The offline runner verifies the same executable through native Q checks and
+five distinct KVM boots. The last two boots share a separate copy of the
+installed disk. The first creates a bound workload and stops the services
+cleanly without deleting it. The second starts from that disk with no NIC,
+no installer and no new create requests. It compares all seven API objects,
+ownership, the Ready endpoint, claim marker inode and contents, CLI logs and
+exec output. A peer checks Pod and Service traffic and DNS on both boots.
+
+The [amd64 guest report](../../integration/c/evidence/c7/amd64.json),
+[native Q report](../../integration/c/evidence/c7/amd64.q.json) and
+[run log](../../integration/c/evidence/c7/amd64.q.log) cover the same binary,
+SHA-256 `d4b8fdef300af6d0d4b190d573b9be355de2e6c3e4e8a7a89ec53a97d4a6ab64`.
+The guest restored Pod u6 and marker inode 38 at resource revision 11.
+The arm64 cross-build ran 18 controller scenarios under QEMU user mode on
+amd64 using Zig 0.14.0. C7 native arm64 verification remains pending. Earlier
+G1 arm64 reports cover a different executable and cannot be paired with C7.
 
 ## Boundaries
 
-The standalone tests use synthetic nodes and frozen v0 inputs. The live
-profile supports one node, one packaged workload, one fixed claim and one
-Service. Multi-node scheduling, rolling updates, host reboot, loss of the
-supervisor and native arm64 execution are outside the evidence here. The
-cross-build covers controller logic and fixture decoding only.
+The live profile supports one Linux node, one packaged workload, one local
+claim and one Service. Reboot uses a disposable guest and test PID 1. These
+checks do not establish recovery from abrupt disk power loss, production
+enrollment, multi-node scheduling or arbitrary image support.

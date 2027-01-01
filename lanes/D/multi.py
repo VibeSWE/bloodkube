@@ -1,0 +1,142 @@
+"""Real cgroup v2 and namespace integration, in a new delegated user scope."""
+import json
+import os
+from pathlib import Path
+import signal
+import subprocess
+import uuid
+import sys
+
+assert sys.argv[1:] in ([], ["--integrated"])
+worker = ["../bloodkube", "runtime"] if sys.argv[1:] else ["../worker"]
+signal.alarm(45)
+cwd = Path("multi")
+cwd.mkdir()
+budgets = [
+    dict(uid="alpha", pids=24, memoryMiB=96, cpuMillis=250),
+    dict(uid="beta", pids=32, memoryMiB=128, cpuMillis=500),
+    dict(uid="ceiling", pids=12, memoryMiB=64, cpuMillis=100),
+]
+(cwd / "pods.json").write_text(json.dumps(budgets))
+
+
+def start():
+    name = "bkd-" + uuid.uuid4().hex
+    return subprocess.Popen(["systemd-run", "--user", "--scope", "--quiet",
+                             "--unit=" + name, "-p", "Delegate=yes",
+                             *worker, "manage"], cwd=cwd, stdin=subprocess.PIPE,
+                            stdout=subprocess.PIPE, text=True)
+
+
+def event(uid, attempt, code, op="assign"):
+    msg = dict(op=op, uid=uid, node="n1", attempt=attempt, revision=attempt)
+    print(json.dumps(msg), file=manager.stdin, flush=True)
+    line = manager.stdout.readline()
+    assert line, manager.poll()
+    reply = json.loads(line)
+    assert reply["code"] == code, reply
+    return reply
+
+
+def state(uid):
+    return json.loads((cwd / ("pod-" + uid) / "journal").read_text())
+
+
+def membership(pid):
+    path = Path(f"/proc/{pid}/cgroup").read_text().strip().split("::")[1]
+    return Path("/sys/fs/cgroup" + path)
+
+
+def verify(uid, budget):
+    s = state(uid)
+    leaf = membership(s["pid"])
+    assert leaf.name == "pod-" + uid and leaf.parent.name.startswith("bkd-")
+    assert (leaf / "pids.max").read_text().strip() == str(budget["pids"])
+    assert int((leaf / "memory.max").read_text()) == budget["memoryMiB"] * 1048576
+    assert (leaf / "cpu.max").read_text().strip() == f'{budget["cpuMillis"] * 100} 100000'
+    assert len((leaf / "cgroup.procs").read_text().split()) >= 3
+    assert (cwd / leaf.name / "claim/marker").read_text() == uid
+    assert s["status"] == -1 and s["logs"] == "AB"
+    print(uid, s["pid"], leaf.name, "limits verified", flush=True)
+    return leaf
+
+
+def ceiling(leaf):
+    # Only the disposable test child joins this otherwise idle Pod.
+    tester = os.fork()
+    if tester == 0:
+        (leaf / "cgroup.procs").write_text("0")
+        # Bounded CPU workload under the 100m budget.
+        assert sum(range(8000000)) == 31999996000000
+        children = []
+        rx, tx = os.pipe()
+        try:
+            for _ in range(13):
+                try:
+                    pid = os.fork()
+                except BlockingIOError:
+                    assert int((leaf / "pids.current").read_text()) == 12
+                    break
+                if pid == 0:
+                    os.close(tx)
+                    os.read(rx, 1)
+                    os._exit(0)
+                children.append(pid)
+            else:
+                raise AssertionError("PID limit missing")
+        finally:
+            os.close(tx)
+            for pid in children:
+                os.waitpid(pid, 0)
+        os._exit(0)
+    assert os.waitpid(tester, 0)[1] == 0
+    assert int((leaf / "pids.events").read_text().split()[1]) > 0
+    stats = dict(line.split() for line in (leaf / "cpu.stat").read_text().splitlines())
+    assert int(stats["nr_throttled"]) > 0
+    print("kernel denied fork at pids.max=12, CPU throttled periods", stats["nr_throttled"], flush=True)
+
+
+def shutdown():
+    manager.stdin.close()
+    assert manager.wait(timeout=12) == 0
+
+
+# A private cgroup namespace is not required. Refuse an ordinary invocation
+# before touching the host hierarchy or creating a Pod directory.
+for args in (["manage"], ["pod", "alpha"]):
+    refused = subprocess.run([*worker, *args], cwd=cwd, input=b"", capture_output=True)
+    assert refused.returncode != 0 and not (cwd / "pod-alpha").exists()
+
+manager = start()
+try:
+    event("missing", 1, "unknownPod")
+    event("alpha", 1, "ok")
+    event("beta", 1, "ok")
+    a = verify("alpha", budgets[0])
+    b = verify("beta", budgets[1])
+    assert a.parent == b.parent
+    other = state("beta")
+    first = state("alpha")
+    event("alpha", 1, "duplicate")
+    assert state("alpha") == first
+    ceiling(a.parent / "pod-ceiling")
+    event("alpha", 2, "ok")
+    assert verify("alpha", budgets[0]) == a
+    assert state("alpha")["generation"] == 2
+    assert event("alpha", 1, "stale", "exit")["value"] == "alpha/2"
+    event("alpha", 2, "ok", "exit")
+    assert state("alpha")["status"] == 37 and not (cwd / "pod-alpha/root").exists()
+    assert state("beta") == other and membership(other["pid"]) == b
+finally:
+    shutdown()
+assert state("beta")["status"] == 37
+assert not a.exists() and not b.exists()
+manager = start()
+try:
+    event("alpha", 2, "duplicate")
+    event("beta", 2, "ok")
+    verify("beta", budgets[1])
+    assert state("beta")["generation"] == 2
+finally:
+    shutdown()
+print("independent replacement, stale exit, replay and cgroup cleanup passed")

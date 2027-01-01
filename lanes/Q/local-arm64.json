@@ -1,0 +1,394 @@
+{
+  "blood": "blood 0.0.28 (#cfa97bf2, store vintage #b6a0044a)",
+  "fixture": {
+    "endpoint": [
+      {
+        "code": "ok",
+        "effect": "ready u1@1",
+        "retry": "none",
+        "value": "10.0.0.1"
+      },
+      {
+        "code": "duplicate",
+        "effect": "",
+        "retry": "none",
+        "value": "10.0.0.1"
+      },
+      {
+        "code": "ok",
+        "effect": "terminating u1@2",
+        "retry": "none",
+        "value": ""
+      },
+      {
+        "code": "ok",
+        "effect": "deleted u1@3",
+        "retry": "none",
+        "value": ""
+      },
+      {
+        "code": "stale",
+        "effect": "",
+        "retry": "none",
+        "value": ""
+      }
+    ],
+    "timeline": [
+      {
+        "action": "baseline",
+        "value": {
+          "external_network": false,
+          "helpers": [],
+          "images": [],
+          "local_only": true,
+          "resources": []
+        }
+      },
+      {
+        "action": "plan",
+        "value": true
+      },
+      {
+        "action": "install",
+        "value": {
+          "cluster": "red",
+          "node": "n1"
+        }
+      },
+      {
+        "action": "install",
+        "value": {
+          "cluster": "red",
+          "node": "n1"
+        }
+      },
+      {
+        "action": "reboot",
+        "value": {
+          "cluster": "red",
+          "node": "n1"
+        }
+      },
+      {
+        "action": "sandbox",
+        "value": true
+      },
+      {
+        "action": "enable-test-listener",
+        "value": true
+      },
+      {
+        "action": "configmap",
+        "value": true
+      },
+      {
+        "action": "claim",
+        "value": true
+      },
+      {
+        "action": "deployment",
+        "value": true
+      },
+      {
+        "action": "service",
+        "value": true
+      },
+      {
+        "action": "ready",
+        "value": {
+          "container": "s1",
+          "node": "n1",
+          "pod": "u1"
+        }
+      },
+      {
+        "action": "logs",
+        "value": true
+      },
+      {
+        "action": "exec",
+        "value": true
+      },
+      {
+        "action": "pod-ip",
+        "value": true
+      },
+      {
+        "action": "service-ip",
+        "value": true
+      },
+      {
+        "action": "dns",
+        "value": true
+      },
+      {
+        "action": "write",
+        "value": "q-0"
+      },
+      {
+        "action": "restart-api",
+        "value": {
+          "container": "s1",
+          "node": "n1",
+          "pod": "u1"
+        }
+      },
+      {
+        "action": "restart-worker",
+        "value": {
+          "container": "s1",
+          "node": "n1",
+          "pod": "u1"
+        }
+      },
+      {
+        "action": "replace",
+        "value": {
+          "marker": "q-0",
+          "pod": "u2"
+        }
+      },
+      {
+        "action": "delete",
+        "value": true
+      },
+      {
+        "action": "inventory",
+        "value": {
+          "downloads": [],
+          "external_attempts": [],
+          "helpers": [],
+          "injected_dns": false,
+          "resources": [],
+          "synthetic_node": false
+        }
+      }
+    ]
+  },
+  "gates": {
+    "amd64": {
+      "empty_layer_fixture": "sha256:d1613493061800cce483032096af9a53246c09093a97c82e9469382b0b074f07",
+      "g1": "pending",
+      "guest": "pending",
+      "qemu": null,
+      "simulation": "pending"
+    },
+    "arm64": {
+      "empty_layer_fixture": "sha256:b059e475c2861c2c0d5a44303835d7956b7aa75be9d9809b423867254cc77bae",
+      "file_replays_per_draw": 2,
+      "fixture_binary": {
+        "loader": [
+          "/lib/ld-linux-aarch64.so.1"
+        ],
+        "needed": [
+          "libc.so.6"
+        ],
+        "sha256": "936ec2006b99c6cb8284bf58d3b2e95a7dc833fa9120856fda1152b1ebc6100d"
+      },
+      "g1": "pending",
+      "guest": "pending",
+      "qemu": null,
+      "simulation": "passed"
+    }
+  },
+  "host": "Linux-7.3.0-11-1-ARCH-aarch64-with-glibc2.43",
+  "kubectl": "/home/ajs/.local/bin/kubectl",
+  "missing_endpoint_control": {
+    "action": [
+      {
+        "address": "10.0.0.1",
+        "revision": 1,
+        "service": "ns/svc",
+        "state": "ready",
+        "uid": "u1"
+      }
+    ],
+    "expected": [
+      {
+        "code": "ok",
+        "effect": "ready u1@1",
+        "retry": "none",
+        "value": "10.0.0.1"
+      }
+    ],
+    "first_divergence": 0,
+    "observed": [
+      {
+        "code": "ok",
+        "effect": "ready u1@1",
+        "retry": "none",
+        "value": ""
+      }
+    ],
+    "seed": 0,
+    "trace": [
+      {
+        "code": "ok",
+        "effect": "ready u1@1",
+        "retry": "none",
+        "value": ""
+      }
+    ]
+  },
+  "proof": {
+    "blean": "pending",
+    "exporter": null,
+    "spec": "passed",
+    "version": "Lean (version 4.37.1, aarch64-unknown-linux-gnu, commit 6be762c4573d467cf3159beda61a8e74cc269a36, Release)"
+  },
+  "reference": "Kubernetes 1.37.3 (fixture only)",
+  "replays": [
+    {
+      "coverage": [
+        "lost-reply"
+      ],
+      "draw": {
+        "cut": 1,
+        "power": 700,
+        "seed": 0
+      },
+      "result": {
+        "final_wal": "A\nB\n",
+        "observations": [
+          "sync-A",
+          "ack-A",
+          "sync-B",
+          "drop-B",
+          "crash",
+          "recover-A",
+          "recover-B",
+          "retry-B",
+          "dedup-B",
+          "ack-B"
+        ],
+        "recovered_mask": 3,
+        "retry": "dedup",
+        "token": "bt1_2_s4_0_1_700",
+        "total": 2
+      }
+    },
+    {
+      "coverage": [
+        "torn-tail"
+      ],
+      "draw": {
+        "cut": 2,
+        "power": 519,
+        "seed": 1
+      },
+      "result": {
+        "final_wal": "A\nB\n",
+        "observations": [
+          "sync-A",
+          "ack-A",
+          "sync-fragment",
+          "crash",
+          "recover-A",
+          "trim-B",
+          "retry-B",
+          "sync-B",
+          "ack-B"
+        ],
+        "recovered_mask": 1,
+        "retry": "append",
+        "token": "bt1_2_s4_1_2_519",
+        "total": 2
+      }
+    },
+    {
+      "coverage": [],
+      "draw": {
+        "cut": 0,
+        "power": 561,
+        "seed": 3
+      },
+      "result": {
+        "final_wal": "A\nB\n",
+        "observations": [
+          "sync-A",
+          "ack-A",
+          "sync-B",
+          "ack-B",
+          "crash",
+          "recover-A",
+          "recover-B"
+        ],
+        "recovered_mask": 3,
+        "retry": "none",
+        "token": "bt1_2_s4_3_0_561",
+        "total": 2
+      }
+    }
+  ],
+  "stock": "pending",
+  "version": 0,
+  "workload": {
+    "actions": [
+      "baseline",
+      "plan",
+      "install",
+      "install",
+      "reboot",
+      "sandbox",
+      "enable-test-listener",
+      "configmap",
+      "claim",
+      "deployment",
+      "service",
+      "ready",
+      "logs",
+      "exec",
+      "pod-ip",
+      "service-ip",
+      "dns",
+      "write",
+      "restart-api",
+      "restart-worker",
+      "replace",
+      "delete",
+      "inventory"
+    ],
+    "events": [
+      {
+        "address": "10.0.0.1",
+        "revision": 1,
+        "service": "ns/svc",
+        "state": "ready",
+        "uid": "u1"
+      },
+      {
+        "address": "10.0.0.1",
+        "revision": 1,
+        "service": "ns/svc",
+        "state": "ready",
+        "uid": "u1"
+      },
+      {
+        "address": "10.0.0.1",
+        "revision": 2,
+        "service": "ns/svc",
+        "state": "terminating",
+        "uid": "u1"
+      },
+      {
+        "address": "10.0.0.1",
+        "revision": 3,
+        "service": "ns/svc",
+        "state": "deleted",
+        "uid": "u1"
+      },
+      {
+        "address": "10.0.0.1",
+        "revision": 1,
+        "service": "ns/svc",
+        "state": "ready",
+        "uid": "u1"
+      }
+    ],
+    "marker": "q-0",
+    "namespace": "ns",
+    "seed": 0,
+    "service": "svc",
+    "version": 0
+  }
+}

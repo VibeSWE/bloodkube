@@ -1,0 +1,20 @@
+#!/bin/bash
+# Keep one native candidate for Q verification and all three offline boots.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+case $(uname -sm) in
+    'Linux x86_64') arch=amd64 ;;
+    'Linux aarch64') arch=arm64 ;;
+    *) echo 'Expected Linux amd64 or arm64' >&2; exit 2 ;;
+esac
+out=${1:?supply a report directory}
+mkdir -p "$out"
+prefix=$(realpath "$out")/$arch
+for suffix in json q.json q.log; do
+    if [[ -e $prefix.$suffix ]]; then echo "Report exists: $prefix.$suffix" >&2; exit 2; fi
+done
+export BLOOD_OFFLINE=1 BLOOD_NO_VERDICT_CACHE=1 BLOOD_JOBS=${BLOOD_JOBS:-2}
+export KERNEL=${KERNEL:-/usr/lib/modules/$(uname -r)/vmlinuz}
+module="$(dirname "$KERNEL")/kernel/drivers/virtio/virtio_mmio.ko"
+if [[ $arch == arm64 && -f $module ]]; then export VIRTIO_MMIO_MODULE=${VIRTIO_MMIO_MODULE:-$module}; fi
+BK_COLD_BOOT=1 integration/run g1 --report "$prefix.json" 2>&1 | tee "$prefix.q.log"

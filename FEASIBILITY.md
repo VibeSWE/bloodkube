@@ -1,5 +1,7 @@
 # First assignments and interfaces
 
+G0 passed on native Linux ARM64 and AMD64. See the [combined feasibility report](g0/README.md) for evidence and the limits of this result.
+
 Start S1–S4 together. Each owner publishes a reproducible result and a small fixture the next owner can run. These are proposed work packages. No code or CI run is implied by a row in the plan.
 
 ### S1 · Host build

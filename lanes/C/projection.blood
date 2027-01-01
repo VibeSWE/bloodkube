@@ -6,7 +6,7 @@ struct Resource {
     uid: str, revision: u64, phase: str
 }
 
-fn result(code: str, value: str, effect: str) -> S3ResultV0 {
+fn control_result(code: str, value: str, effect: str) -> S3ResultV0 {
     S3ResultV0 { code: code.clone(), value: value.clone(), effect: effect.clone(), retry: "none" }
 }
 
@@ -14,20 +14,20 @@ fn result(code: str, value: str, effect: str) -> S3ResultV0 {
 // from a delayed observation, even when it arrives with a newer revision.
 fn resource(mut c: Controller, deployment_key: str, e: S3ResourceV0) -> S3ResultV0 {
     let r = c.cluster.cursors.get(e.key) ?? Resource { uid: "", revision: 0, phase: "" }
-    if e.revision <= c.cluster.resource_floor || e.revision < r.revision { return result("stale",r.uid,"") }
-    if e.revision == r.revision { return result("duplicate",r.uid,"") }
+    if e.revision <= c.cluster.resource_floor || e.revision < r.revision { return control_result("stale",r.uid,"") }
+    if e.revision == r.revision { return control_result("duplicate",r.uid,"") }
     let i = c.index.get(deployment_key) ?? c.rows.len()
-    if i == c.rows.len() || !current_pod(c.rows[i],e.uid) { return result("stale",r.uid,"") }
+    if i == c.rows.len() || !current_pod(c.rows[i],e.uid) { return control_result("stale",r.uid,"") }
     if e.op == "assign" {
         if e.value.is_empty() || (c.cluster.bindings.get(e.uid) ?? "") != e.value {
-            return result("stale",r.uid,"")
+            return control_result("stale",r.uid,"")
         }
         if r.uid != e.uid { r.phase = "" }
         r.uid = e.uid.clone()
     } else if e.uid != r.uid {
-        return result("stale",r.uid,"")
+        return control_result("stale",r.uid,"")
     } else if e.op == "delete" {
-        if !lost(mut c,deployment_key,e.uid) { return result("stale",r.uid,"") }
+        if !lost(mut c,deployment_key,e.uid) { return control_result("stale",r.uid,"") }
         release_binding(mut c.cluster,e.uid)
         r.uid = ""
         r.phase = ""
@@ -35,7 +35,7 @@ fn resource(mut c: Controller, deployment_key: str, e: S3ResourceV0) -> S3Result
         r.phase = e.value.clone()
     }
     r.revision = e.revision
-    let out = result("ok",r.uid,"${e.op} ${e.uid}=${e.value}@${e.revision}")
+    let out = control_result("ok",r.uid,"${e.op} ${e.uid}=${e.value}@${e.revision}")
     c.cluster.cursors.insert(e.key.clone(),move r)
     out
 }
@@ -61,16 +61,16 @@ fn empty_slice(service: str) -> EndpointSlice {
 
 fn endpoint(mut c: Controller, key: str, e: S3EndpointV0) -> S3ResultV0 {
     let i = c.index.get(key) ?? c.rows.len()
-    if i == c.rows.len() { return result("stale","","") }
+    if i == c.rows.len() { return control_result("stale","","") }
     let code = observe(mut c.rows[i],e)
     if code == "ok" { enqueue(mut c,i) }
     let value = c.rows[i].slice.ready.get(e.uid) ?? ""
     let effect = if code == "ok" { "${e.state} ${e.uid}@${e.revision}" } else { "" }
-    result(code,value,effect)
+    control_result(code,value,effect)
 }
 
 fn observe(mut w: Work, e: S3EndpointV0) -> str {
-    if w.slice.service != e.service || w.desired.deleting { return "stale" }
+    if w.slice.service != e.service || w.desired.deleting || w.owner != w.desired.uid { return "stale" }
     let high = w.slice.revisions.get(e.uid) ?? 0
     if e.revision < high { return "stale" }
     if e.revision == high { return "duplicate" }
@@ -117,7 +117,7 @@ fn lost(mut c: Controller, key: str, uid: str) -> bool {
 }
 
 // Recover from listed state after losing the volatile queue and index.
-fn recover(mut c: Controller) {
+fn control_recover(mut c: Controller) {
     c.index = Map.new<str,u64>()
     c.pending = Set.new<u64>()
     c.fifo.clear()
@@ -140,12 +140,12 @@ fn recover(mut c: Controller) {
 @derive(std.Json)
 struct Snapshot { rows: Vec<Work>, cluster: Cluster }
 
-fn restore(data: str) -> Controller fails { std.json.Bad } {
+fn control_restore(data: str) -> Controller fails { std.json.Bad } {
     let saved = std.json.decode<Snapshot>(data)?
     let c = controller()
     c.rows = saved.rows
     c.cluster = saved.cluster
-    recover(mut c)
+    control_recover(mut c)
     c
 }
 

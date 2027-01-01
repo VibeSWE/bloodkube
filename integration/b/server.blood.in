@@ -1,0 +1,201 @@
+namespace bloodkube
+
+extern service Http {
+    fn upgrade(key: [u8], output: [u8]) -> i32 = "fh_upgrade"
+    fn head(mut buf: [u8]) -> i32 = "fh_head"
+    fn body(mut buf: [u8]) -> i32 = "fh_body"
+    fn chunks(mut buf: [u8]) -> i32 = "fh_chunks"
+    fn follow(path: [u8], proto: i32, initial: [u8]) -> i32 = "fh_follow"
+    fn publish(path: [u8], proto: i32, data: [u8]) = "fh_publish"
+}
+
+struct Call { principal: str, request: machinery.Request, key: str }
+
+fn parse_head(head: str, controlled: bool) -> Option<Call> needs { Http } {
+    if head == "" { return .None }
+    let lines = head.split("\r\n")
+    let first = lines[0].split(" ")
+    if first.len() != 4 || first[3] != "HTTP/1.1" || !first[2].starts_with("/") { return .None }
+    let target = first[2].split("?")
+    if target.len() > 2 { return .None }
+    let req = machinery.Request { method: first[1].clone(), path: target[0].clone(),
+        body: "", accept: "", watch: false, cursor: "" }
+    let exec = controlled && req.path == "/api/v1/namespaces/ns/pods/demo-0/exec"
+    let logs = controlled && req.path == "/api/v1/namespaces/ns/pods/demo-0/log"
+    let key = ""
+    let websocket = false
+    let connection = false
+    let protocol = false
+    let version = false
+    let container = false
+    let commands: u64 = 0
+    let stdout = false
+    let length: u64 = 0
+    let have_length = false
+    let chunked = false
+    for i in 1..lines.len() {
+        let line = lines[i].clone()
+        if line == "" { continue }
+        let parts = line.split(":")
+        if parts.len() < 2 || parts[0] == "" || parts[0] != parts[0].trim() { return .None }
+        let name = std.text.ascii_lower_str(parts[0])
+        let value = parts[1].trim()
+        if exec {
+            if name == "sec-websocket-key" {
+                if key != "" || value.len() != 24 { return .None }
+                key = value.clone()
+            }
+            if name == "upgrade" { websocket = std.text.ascii_lower_str(value) == "websocket" }
+            if name == "connection" { connection = std.text.ascii_lower_str(value) == "upgrade" }
+            if name == "sec-websocket-protocol" { protocol = value == "v5.channel.k8s.io" }
+            if name == "sec-websocket-version" { version = value == "13" }
+        }
+        if name == "expect" || name == "content-encoding" { return .None }
+        if name == "transfer-encoding" {
+            if chunked || have_length || parts.len() != 2 || value != "chunked" { return .None }
+            chunked = true
+        } else if name == "content-length" {
+            if chunked || have_length || parts.len() != 2 { return .None }
+            length = std.num.parse_u64(value) ?? 65537
+            if length > 32768 { return .None }
+            have_length = true
+        } else if name == "accept" {
+            if req.accept != "" || parts.len() != 2 { return .None }
+            req.accept = value.clone()
+        } else if name == "content-type" && value.split(";")[0] != "application/json" {
+            return .None
+        }
+    }
+    if chunked {
+        let buf = Vec.filled<u8>(32768, 0)
+        let n = Http.chunks(mut buf)
+        if n < 0 { return .None }
+        req.body = std.text.from_utf8_slice(buf[0..n.to_u64()]) ?? ""
+        if n > 0 && req.body == "" { return .None }
+    } else if length > 0 {
+        let buf = Vec.filled<u8>(length, 0)
+        if Http.body(mut buf) != 1 { return .None }
+        req.body = std.text.from_utf8_slice(buf) ?? ""
+        if req.body == "" { return .None }
+    }
+    if target.len() == 2 {
+        for pair in target[1].split("&") {
+            let kv = pair.split("=")
+            if kv.len() != 2 || kv[1] == "" { return .None }
+            if exec || logs {
+                if pair == "container=probe" && !container { container = true }
+                else if exec && ((commands == 0 && pair == "command=%2Fprobe") || (commands == 1 && pair == "command=inspect")) {
+                    commands += 1
+                } else if exec && pair == "stdout=true" { stdout = true }
+                else if kv[0] != "timeout" && !(exec && pair == "stderr=true") { return .None }
+                continue
+            }
+            if controlled && req.method == "POST" && (pair == "fieldManager=kubectl-create" || pair == "fieldValidation=Ignore") { continue }
+            if req.method != "GET" && kv[0] != "timeout" { return .None }
+            if kv[0] == "watch" && !req.watch {
+                if kv[1] != "1" && kv[1] != "true" { return .None }
+                req.watch = true
+            } else if kv[0] == "limit" && req.limit == 0 {
+                req.limit = std.num.parse_u64(kv[1]) ?? 0
+                if req.limit == 0 { return .None }
+            } else if kv[0] == "resourceVersion" && req.cursor == "" {
+                req.cursor = kv[1].clone()
+            } else if kv[0] != "timeout" && kv[0] != "allowWatchBookmarks" {
+                return .None
+            }
+        }
+    }
+    if (exec || logs) && (!container || req.method != "GET" || req.body != "") { return .None }
+    if exec && !(websocket && connection && protocol && version && key != "" && commands == 2 && stdout) { return .None }
+    .Some(Call { principal: first[0].clone(), request: req, key })
+}
+
+fn send_api(response: machinery.Response, stream: str) needs { fhost.Host, Http } {
+    let msg = std.bytes.Bytes.new()
+    let status = if response.code == 200 { "OK" } else if response.code == 201 { "Created" } else { "Error" }
+    msg.push_str("HTTP/1.1 ${response.code} $status\r\nContent-Type: ${response.media}\r\nConnection: close\r\n")
+    if stream == "" { msg.push_str("Content-Length: ${response.body.len()}\r\n") }
+    msg.push_str("\r\n")
+    msg.push_bytes(response.body)
+    if stream != "" {
+        let proto: i32 = if response.media == "application/json" { 0 } else { 1 }
+        let _ = Http.follow(stream, proto, msg)
+    } else { let _ = fhost.Host.reply(msg) }
+}
+
+// Resolve the current Pod on every request. The supervisor also checks
+// this UID against its live pidfd before forwarding to the anchor.
+fn pod_stream(s: State, call: Call) needs { Http, fhost.Host } fails { Fault } {
+    if call.principal != "admin" {
+        send_api(machinery.problem(403, "Forbidden", false), "")
+        return
+    }
+    let pod = machinery.latest(projection(s)?, "Pod", "ns", "demo-0")
+    if pod.uid == "" || pod.ready != 1 || (call.key != "" && pod.config == "") {
+        send_api(machinery.problem(404, "NotFound", false), "")
+        return
+    }
+    let op = if call.key == "" { "logs" } else { "inspect" }
+    let buf = Vec.filled<u8>(256, 0)
+    let n = fhost.Host.query("query $op ${pod.uid}", mut buf)
+    if n <= 0 {
+        send_api(machinery.problem(503, "ServiceUnavailable", false), "")
+    } else if call.key == "" {
+        send_api(machinery.Response { code: 200, media: "text/plain", body: buf.slice(0, n.to_u64()) }, "")
+    } else {
+        let _ = Http.upgrade(call.key, buf[0..n.to_u64()])
+    }
+}
+
+fn api_server(test_link: bool) -> u8 needs { fhost.Host, Http, Disk, std.sys.Stdio, std.sys.Fs, bkd.Linux }
+    fails { std.sys.IoError, Fault, bkd.LeaseFailure, std.Malformed, std.json.Bad } {
+    std.sys.Fs.make_dir_all("api")?
+    let dir = Disk.open("api")
+    if dir < 0 { fail .Io }
+    defer Disk.close(dir)
+    let fd = Disk.wal(dir)
+    if fd < 0 { fail .Io }
+    defer Disk.close(fd)
+    let controlled = fhost.Host.linked() == 1
+    let state = recover(fd)?
+    // Keep the reserved controller names out of a general-purpose API WAL.
+    if controlled != std.sys.Fs.exists("api/controllers")? {
+        if !controlled || state.revision != 0 { return 77 }
+        std.sys.Fs.write_durable("api/controllers", "v1", .Stable)?
+    }
+    let _ = projection(state)?
+    if controlled { bkd.preflight()? }
+    let port = fhost.Host.listen(if test_link { 1 } else { 0 })
+    if port < 1 { return 70 }
+    std.sys.Stdio.write_out("$port\n")?
+    let pending = false
+    if controlled { pending = converge(dir, fd, mut state)? }
+    let buf = Vec.filled<u8>(8192, 0)
+    loop {
+        if pending && fhost.Host.incoming() == 0 {
+            pending = converge(dir, fd, mut state)?
+            continue
+        }
+        let n = Http.head(mut buf)
+        if n < 0 { return 70 }
+        if n == 0 { continue }
+        let head = std.text.from_utf8_slice(buf[0..n.to_u64()]) ?? ""
+        let .Some(call) = parse_head(head, controlled) else {
+            send_api(machinery.problem(400, "BadRequest", false), "")
+            continue
+        }
+        if controlled && (call.request.path == "/api/v1/namespaces/ns/pods/demo-0/log" || call.key != "") {
+            pod_stream(state, call)?
+            continue
+        }
+        call.request.controlled = controlled
+        let before = state.revision
+        let r = try { transact(dir, fd, mut state, call.principal, call.request)? } catch {
+            Fault.Limit => machinery.problem(507, "InsufficientStorage", false),
+            _ => ?
+        }
+        let stream = if call.request.watch && r.code == 200 { call.request.path.clone() } else { "" }
+        send_api(r, stream)
+        if controlled && (pending || state.revision != before) { pending = converge(dir, fd, mut state)? }
+    }
+}

@@ -1,0 +1,35 @@
+namespace bloodkube
+
+// One epoch of successful proposals, including compactions. IDs are scoped
+// by the epoch on the operation, never inferred from the time of a retry.
+const RECEIPT_LIMIT: u64 = 1024
+
+fn epoch(s: State) -> u64 { s.committed / RECEIPT_LIMIT }
+
+fn receipt_key(scope: u64, request: str) -> str {
+    std.enc.hex_32(std.crypto.sha256("$scope:$request"))
+}
+
+fn operation(op: str) -> str {
+    let parts = op.split("@")
+    parts[0].clone()
+}
+
+fn scope_of(op: str) -> Option<u64> {
+    let parts = op.split("@")
+    if parts.len() == 1 { return .Some(0) }
+    if parts.len() != 2 { return .None }
+    let n = std.num.parse_u64(parts[1]) catch { _ => return .None }
+    if n == 0 || parts[1] != "$n" { return .None }
+    .Some(n)
+}
+
+fn remember(mut s: State, q: S3StoreV0, revision: u64) {
+    let .Some(scope) = scope_of(q.op) else { assert false; return }
+    let id = receipt_key(scope, q.request)
+    if s.seen.len() == RECEIPT_LIMIT {
+        let oldest = s.seen.keys_view()[0].clone()
+        let _ = s.seen.shift_remove(oldest)
+    }
+    s.seen.insert(id.clone(), Receipt { request: id, digest: fingerprint(q), revision })
+}

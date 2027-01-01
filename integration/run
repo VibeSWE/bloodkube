@@ -1,0 +1,71 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+suite=${1:-all}
+case "$suite" in ae|de|f|b|c|c-crash|managed|g1|q|all) ;; *) echo "usage: $0 [ae|de|f|b|c|c-crash|managed|g1|q|all] [--report FILE]" >&2; exit 2 ;; esac
+if (( $# )); then shift; fi
+if [[ $suite == g1 ]]; then
+    if [[ $# != 2 || $1 != --report || -z $2 ]]; then
+        echo "usage: integration/run g1 --report FILE" >&2
+        exit 2
+    fi
+    g1_report=$(realpath -m "$2")
+    kubectl version --client
+    shift 2
+fi
+if [[ $suite != q && $suite != all && $# != 0 ]]; then exit 2; fi
+stage=$(mktemp -d)
+trap 'rm -rf "$stage"' EXIT
+export BLOOD_NO_VERDICT_CACHE=1 BLOOD_OFFLINE=1 PYTHONOPTIMIZE=0
+uname -srm
+blood --version
+integration/stage.sh "$stage"
+cp lanes/Q/providers.py "$stage/q_providers.py"
+cp integration/clients.py integration/de/verify.py lanes/F/fixtures.py "$stage/"
+cp integration/f/verify.py "$stage/supervise.py"
+cp integration/b/verify.py "$stage/api_test.py"
+cp integration/c/verify.py "$stage/control_test.py"
+cp integration/c/{deployment,service}.json "$stage/"
+if [[ $suite == c-crash ]]; then
+    mv "$stage/io.c" "$stage/provider_io.h"
+    cp integration/c/crash.c "$stage/io.c"
+    export BK_TEST_CUTS=1
+    suite=c
+fi
+repo=$PWD
+cd "$stage"
+gcc -Wall -Wextra -Werror -Ivendor/include -fsyntax-only host.c tls.c http.c native.c manager.c peer.c io.c link.c socket.c
+blood check
+blood test
+blood build --offline --opt 1 -o bloodkube
+sha256sum bloodkube
+readelf -d bloodkube > dynamic
+grep NEEDED dynamic
+if [[ -f vendor/lib/libfhssl.a ]] && grep -E 'NEEDED.*lib(ssl|crypto)' dynamic; then exit 1; fi
+if [[ $suite == q || $suite == all ]]; then
+    cd "$repo"
+    report=$stage/q.json
+    flags=()
+    while (( $# )); do
+        case $1 in
+            --report) report=${2:?report path required}; shift 2 ;;
+            --omit-endpoint|--suppress-faults) flags+=("$1"); shift ;;
+            *) echo "expected --report FILE, --omit-endpoint or --suppress-faults" >&2; exit 2 ;;
+        esac
+    done
+    lanes/Q/run.sh --native "$stage/bloodkube" --report "$report" "${flags[@]}"
+elif [[ $suite == g1 ]]; then
+    cd "$repo"
+    python3 -B integration/g1/check_client.py "$stage/bloodkube"
+    # The guest must consume the same candidate that passed all native suites.
+    lanes/Q/run.sh --native "$stage/bloodkube" --report "${g1_report%.json}.q.json"
+    module=()
+    if [[ ${BK_COLD_BOOT:-0} == 1 ]]; then module+=(--cold); fi
+    if [[ -n ${VIRTIO_MMIO_MODULE:-} ]]; then module+=(--module "$VIRTIO_MMIO_MODULE"); fi
+    python3 -B integration/g1/boot.py "$stage/bloodkube" --report "$g1_report" \
+        --kernel "${KERNEL:-/usr/lib/modules/$(uname -r)/vmlinuz}" "${module[@]}"
+elif [[ $suite == managed ]]; then
+    python3 -Bu "$repo/lanes/D/multi.py" --integrated
+else
+    "$repo/integration/exercise" "$suite"
+fi
