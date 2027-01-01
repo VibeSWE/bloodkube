@@ -136,7 +136,7 @@ def ramdisks(work, candidate, module, artifact, release):
     pack(root, work / "embedded.cpio")
 
 
-def boot(work, arch, kernel, phase, report):
+def boot(work, arch, kernel, phase, report, cut=None, recovered_uid="u6"):
     cpu, machine, console, _ = MACHINES[arch]
     arm = arch == "arm64"
     device = "virtio-blk-device" if arm else "virtio-blk-pci"
@@ -145,12 +145,13 @@ def boot(work, arch, kernel, phase, report):
     cold = phase in ("seed", "resume")
     disk = "cold.img" if cold else ("embedded.img" if phase == "embedded" else "node.img")
     archive = ("embedded" if cold else phase) + ".cpio"
+    drive = f"file={disk}" if cut is None else f"file=nbd:unix:{cut.socket},cache=writeback"
     cmd = ["qemu-system-" + cpu, "-accel", "kvm", "-cpu", "host", "-machine", machine,
            "-m", "768", "-nodefaults", "-display", "none", "-monitor", "none",
            "-serial", "stdio", "-nic", "none", "-no-reboot", "-kernel", kernel,
            "-initrd", archive, "-append",
            f"console={console} quiet panic=-1 -- {phase} {int(time.time())}",
-           "-drive", f"if=none,id=state,file={disk},format=raw", "-device", device + ",drive=state"]
+           "-drive", f"if=none,id=state,{drive},format=raw", "-device", device + ",drive=state"]
     if phase == "restart":
         link.tap()
         nic = "virtio-net-device" if arm else "virtio-net-pci"
@@ -158,15 +159,18 @@ def boot(work, arch, kernel, phase, report):
                 "-device", nic + ",netdev=client,mac=52:54:00:00:01:02"]
     entry = dict(phase=phase, initramfs=digest(work / archive))
     report["cold_boots" if cold else "boots"].append(entry)
-    log = link.observe(work, cmd, entry)
+    log = link.observe(work, cmd, entry, cut)
+    if cut is not None:
+        cut.finish(entry, work / "cold.img")
+        return
     for line in entry["events"] + entry.get("attempts", []):
         print(line, flush=True)
     try:
         if cold:
-            entry["boot_id"] = cold_identity(entry)[0]
+            entry["boot_id"] = cold_identity(entry, recovered_uid)[0]
         else:
             entry["boot_id"] = verify_trace(arch, phase, entry["events"])
-        observations.network(entry)
+        observations.network(entry, recovered_uid)
         require(entry["exit"] == 0, f"QEMU {phase} exit {entry['exit']}")
         require(not any("Kernel panic" in line for line in log), "guest panicked")
     except (ValueError, KeyError, TypeError, IndexError):
@@ -179,12 +183,12 @@ def boot(work, arch, kernel, phase, report):
     require(entry["installed_sha256"] == report["artifact"]["sha256"], "installed binary changed")
 
 
-def cold_identity(entry):
+def cold_identity(entry, uid="u6"):
     events = entry["events"]
     phase = entry["phase"]
     require(events[0].startswith(f"boot {phase} ") and events[-2:] == ["stopped", f"complete {phase}"],
             "incomplete cold boot")
-    require("interfaces lo" in events and "peer 10.0.0.2 pod=10.0.0.1 service=10.96.0.1 dns=svc.ns.svc.cluster.local uid=u6" in events,
+    require("interfaces lo" in events and f"peer 10.0.0.2 pod=10.0.0.1 service=10.96.0.1 dns=svc.ns.svc.cluster.local uid={uid}" in events,
             "missing isolated peer probe")
     marker, = [int(row.split("=")[1]) for row in events if row.startswith("persistent marker=")]
     return str(uuid.UUID(events[0].split()[-1])), marker

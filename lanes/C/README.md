@@ -1,5 +1,6 @@
-# C1–C7 control loops
+# C1–C8 control loops
 
+See the [C8 recovery report](../../integration/c/C8.md) for the six abrupt VM cuts, service installation, enrollment and native qualification status.
 Run from the repository root on a local Blood installation.
 
 ```sh

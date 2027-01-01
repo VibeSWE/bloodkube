@@ -1,5 +1,6 @@
 # I1 · API-driven reconciliation
 
+See [C8](C8.md) for the current power-loss and operations gates.
 The [C7 handoff](../../lanes/C/README.md#c7-shared-integration) covers the current
 shared controller, supervisor-loss checks and the [amd64 workload reboot](evidence/c7/amd64.json).
 Native arm64 qualification for this candidate is pending.

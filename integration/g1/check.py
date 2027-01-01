@@ -57,13 +57,22 @@ def main():
     parser.add_argument("--reports", type=Path, default=HERE / "evidence")
     parser.add_argument("--require-cold", action="store_true",
                         help="require C7 workload reboot evidence on both native architectures")
+    parser.add_argument("--require-power", action="store_true", help="require C8 power and cold recovery on C7 sources")
     args = parser.parse_args()
     paths = {arch: args.reports / (arch + ".q.json") for arch in ("arm64", "amd64")}
     check_pair(paths, logs=True)
     for arch, path in paths.items():
         native = read_report(path)["gates"][arch]["native"]
         report = read_report(args.reports / (arch + ".json"))
-        if args.require_cold:
+        if args.require_power:
+            from power import check_candidate, check_power_log
+            power = read_report(args.reports / (arch + ".power.json"))
+            check_candidate(power, report, native)
+            check_power_log(power, (args.reports / (arch + ".power.log")).read_text().splitlines())
+            log = path.with_suffix(".log").read_text().splitlines()
+            for attempt in range(1, 4):
+                require(f"PASS supervisor loss {attempt} stale UID rejected" in log, "missing supervisor restart")
+        if args.require_cold or args.require_power:
             require("cold_boots" in report, f"missing C7 workload reboot for {arch}")
         check_boot(arch, report, native)
         check_log(arch, report, path.with_suffix(".log").read_text().splitlines())

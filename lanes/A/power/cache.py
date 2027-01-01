@@ -5,7 +5,8 @@ import threading
 
 
 class Disk:
-    def __init__(self, image, path):
+    def __init__(self, image, path, before_ack=None):
+        self.before_ack = before_ack
         self.stable = bytearray(image)
         self.live = bytearray(image)
         self.dirty = []
@@ -38,6 +39,8 @@ class Disk:
                             return
                         self.live[pos:pos+size] = data
                         self.dirty.append((pos, pos+size))
+                        if self.before_ack and self.before_ack(self, pos, size):
+                            return
                     elif op == 2:
                         return
                     elif op == 3:

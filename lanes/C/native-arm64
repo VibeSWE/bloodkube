@@ -11,6 +11,10 @@ blood --version
 lanes/C/run
 lanes/C/live
 lanes/C/live crash
+integration/run operations
+sh lanes/A/pressure/run.sh
 blood check
 BLOOD_NO_VERDICT_CACHE=1 blood test
-lanes/C/offline "${1:-$(mktemp -d)}"
+reports=${1:-$(mktemp -d)}
+echo "Native report directory $reports"
+lanes/C/offline "$reports"

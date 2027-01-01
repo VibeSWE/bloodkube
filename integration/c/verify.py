@@ -205,26 +205,32 @@ def exercise():
     before = identity()
     durable = [one(path) for path in (deployments, replicas, PODS, slices)]
     wal = (root/'api/store.wal').read_bytes()
-    group.kill()
-    assert group.wait(timeout=6) == -signal.SIGKILL
-    group.stdin.close()
-    group.stdout.close()
-    try:
-        while True:
-            os.waitpid(-1, 0)
-    except ChildProcessError:
-        pass
-    assert socket.if_nameindex() == [(1, 'lo')]
-    group = start_group()
-    _, port = ready(group, 'server')
-    ready(group, 'worker')  # initial worker
-    ready(group, 'worker')  # routed worker after relist
-    restored = identity()
-    assert restored[0] == before[0] and restored[1] != before[1]
-    assert restored[3] == before[3] and (work/'claim/marker').read_text() == initial[0]
-    assert [one(path) for path in (deployments, replicas, PODS, slices)] == durable
-    assert (root/'api/store.wal').read_bytes() == wal
-    assert uid(local()) == restored[0] and addresses() == ['10.0.0.1']
+    for attempt in range(3):
+        group.kill()
+        assert group.wait(timeout=6) == -signal.SIGKILL
+        group.stdin.close()
+        group.stdout.close()
+        try:
+            while True:
+                os.waitpid(-1, 0)
+        except ChildProcessError:
+            pass
+        assert socket.if_nameindex() == [(1, 'lo')]
+        group = start_group()
+        _, port = ready(group, 'server')
+        ready(group, 'worker')  # initial worker
+        ready(group, 'worker')  # routed worker after relist
+        restored = identity()
+        assert restored[0] == before[0] and restored[1] != before[1]
+        assert restored[3] == before[3] and (work/'claim/marker').read_text() == initial[0]
+        assert [one(path) for path in (deployments, replicas, PODS, slices)] == durable
+        assert (root/'api/store.wal').read_bytes() == wal
+        assert uid(local()) == restored[0] and addresses() == ['10.0.0.1']
+        # An old UID must never displace the replacement after a restart.
+        api('DELETE', pod, {'preconditions': {'uid': uid(p)}}, code=409)
+        assert one(PODS) == durable[2] and (root/'api/store.wal').read_bytes() == wal
+        before = restored
+        print('PASS supervisor loss', attempt + 1, 'stale UID rejected')
     print('PASS cold supervisor recovery preserved WAL, Pod, endpoint and claim')
     obj = one(deployments)
     obj['spec']['replicas'] = 0

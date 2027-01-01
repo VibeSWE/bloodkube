@@ -80,12 +80,14 @@ def client(work, event):
     return "client mTLS required, stock kubectl discovered pods and read revision 0"
 
 
-def observe(work, cmd, entry):
+def observe(work, cmd, entry, cut=None):
     events = entry["events"] = []
     log = []
     workload = Workload(stock(work))
     with sp.Popen(cmd, cwd=work, stdin=sp.PIPE, stdout=sp.PIPE, stderr=sp.STDOUT,
                   text=True, errors="replace") as vm:
+        if cut is not None:
+            cut.vm = vm
         timer = threading.Timer(60, vm.kill)
         timer.start()
         try:
