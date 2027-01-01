@@ -1,0 +1,38 @@
+libssl.a: OK
+libcrypto.a: OK
+ok: built fhost.main -> /tmp/tmp.FjVG2neud0/bk
+9ac58790f27475da637fdabfeb74c308a57063d03e262298887f44ff7fb48186  bk
+e54889f4d1911b6afd2b99ed11d5253fcbffc39fe9abdffe64c2dc8720644514  loader
+test_admin_has_a_separate_directory (__main__.Enrollment.test_admin_has_a_separate_directory) ... ok
+test_check_rejects_substitution_and_trust_bundle (__main__.Enrollment.test_check_rejects_substitution_and_trust_bundle) ... ok
+test_existing_issuer_is_never_replaced (__main__.Enrollment.test_existing_issuer_is_never_replaced) ... ok
+test_expired_leaf_can_be_renewed (__main__.Enrollment.test_expired_leaf_can_be_renewed) ... ok
+test_incomplete_or_foreign_identity (__main__.Enrollment.test_incomplete_or_foreign_identity) ... ok
+test_lifetimes (__main__.Enrollment.test_lifetimes) ... ok
+test_lock_excludes_running_node (__main__.Enrollment.test_lock_excludes_running_node) ... ok
+test_private_directories_and_issuer_key (__main__.Enrollment.test_private_directories_and_issuer_key) ... ok
+test_renewal_rotates_keys_and_keeps_trust (__main__.Enrollment.test_renewal_rotates_keys_and_keeps_trust) ... ok
+test_roles_receive_only_their_credentials (__main__.Enrollment.test_roles_receive_only_their_credentials) ... ok
+test_unmanaged_credentials_are_never_replaced (__main__.Enrollment.test_unmanaged_credentials_are_never_replaced) ... ok
+test_wrong_command_or_issuer_preserves_state (__main__.Enrollment.test_wrong_command_or_issuer_preserves_state) ... ok
+test_failure_at_every_openssl_call (__main__.Failures.test_failure_at_every_openssl_call)
+Fail each provider invocation in turn for first and later issuance. ... ok
+test_filesystem_failure_before_commit (__main__.Failures.test_filesystem_failure_before_commit) ... ok
+test_kill_around_commit (__main__.Failures.test_kill_around_commit)
+Abrupt exit leaves the old or new complete generation, then retry succeeds. ... ok
+test_unconfirmed_commit_keeps_both_generations (__main__.Failures.test_unconfirmed_commit_keeps_both_generations) ... ok
+test_admin_moves_to_the_same_cluster_only (__main__.Recovery.test_admin_moves_to_the_same_cluster_only) ... ok
+test_expired_issuer_is_replaced (__main__.Recovery.test_expired_issuer_is_replaced) ... ok
+test_kill_before_every_change (__main__.Recovery.test_kill_before_every_change)
+SIGKILL at each step leaves one complete set that F accepts, then retry succeeds. ... ok
+test_lost_issuer_is_replaced_and_a_backup_still_renews (__main__.Recovery.test_lost_issuer_is_replaced_and_a_backup_still_renews) ... ok
+test_replacement_needs_the_confirmed_issuer (__main__.Recovery.test_replacement_needs_the_confirmed_issuer) ... ok
+test_enroll_serve_drain_renew_serve (__main__.Runtime.test_enroll_serve_drain_renew_serve) ... ok
+test_expired_issuer_then_replacement (__main__.Runtime.test_expired_issuer_then_replacement) ... ok
+test_expiry_while_running_then_renewal (__main__.Runtime.test_expiry_while_running_then_renewal) ... ok
+test_replaced_issuer_is_no_longer_trusted (__main__.Runtime.test_replaced_issuer_is_no_longer_trusted) ... ok
+
+----------------------------------------------------------------------
+Ran 25 tests in 122.530s
+
+OK

@@ -9,7 +9,7 @@ from accept import HERE, read_report, scale, verify_scale, verify_live
 
 class Qualification(unittest.TestCase):
     def setUp(self):
-        self.path = HERE / "evidence/merge/amd64.scale.json"
+        self.path = HERE / "evidence/merged/amd64.scale.json"
         self.doc = read_report(self.path)
 
     def test_full(self):
@@ -43,8 +43,8 @@ class Qualification(unittest.TestCase):
         self.assertNotEqual(old.returncode, 0)
         self.assertIn("wrong staged sources", old.stdout + old.stderr)
 
-    def test_review_runs_never_qualify(self):
-        root = HERE / "evidence/review"
+    def test_merged_runs_never_qualify(self):
+        root = HERE / "evidence/merged"
         sha = read_report(root / "amd64.q.json")["gates"]["amd64"]["native"]["artifact"]["sha256"]
         for profile in ("smoke", "stalls"):
             path = root / f"amd64.{profile}.json"
@@ -56,6 +56,10 @@ class Qualification(unittest.TestCase):
             self.check_short_run(path, sha)
 
     def test_recorded_smokes_never_qualify(self):
+        previous = HERE / "evidence/review"
+        sha = read_report(previous / "amd64.q.json")["gates"]["amd64"]["native"]["artifact"]["sha256"]
+        for profile in ("smoke", "stalls"):
+            self.check_short_run(previous / f"amd64.{profile}.json", sha)
         q = read_report(HERE / "evidence/c10/amd64.q.json")
         sha = q["gates"]["amd64"]["native"]["artifact"]["sha256"]
         for name in ("smoke", "disk-smoke"):

@@ -1,0 +1,38 @@
+investigations/s3/schema.json: OK
+investigations/s3/golden/resource.json: OK
+investigations/s3/golden/store.json: OK
+investigations/s3/golden/auth.json: OK
+investigations/s3/inputs/resource.json: OK
+investigations/s3/inputs/store.json: OK
+investigations/s3/inputs/auth.json: OK
+libssl.a: OK
+libcrypto.a: OK
+/usr/bin/ld: /tmp/cce44Udl.o: in function `check_service':
+probe.c:(.text+0x6c): warning: Using 'getaddrinfo' in statically linked applications requires at runtime the shared libraries from the glibc version used for linking
+linux/amd64 sha256:3a98c2f4f4e0e4852da9cea54cc3b2af1e0ee493f06f59b8a4963dabc6434204 layout 8cdb5e624a671299b4edb9dd8a70783cf4ce4efe9b55809de1751eee5f8789e1
+ok: built bloodkube.main -> /tmp/tmp.X2algrFiI4/release/bloodkube
+C8 b1783d22a8680d96895f8458f97eff3688458699
+d4b8fdef300af6d0d4b190d573b9be355de2e6c3e4e8a7a89ec53a97d4a6ab64  bloodkube
+7ffd628ac2b3d03ca7eed61da2e1b2ac646d3b89e4cb55e29775fae24430c039  bkops.py
+install combined linux/amd64 red
+state   /tmp/home/.local/state/bloodkube
+release /tmp/home/.local/lib/bloodkube/27234a51a0a5e0f7
+unit    /tmp/home/.config/systemd/user/bloodkube.service (written)
+credentials are missing or invalid, enroll this node into /tmp/home/.local/state/bloodkube before starting
+next
+  systemctl --user daemon-reload
+  systemctl --user enable bloodkube.service
+  systemctl --user restart bloodkube.service
+  loginctl enable-linger        # once, so the node starts at boot without a login
+PASS enrolled node serves the packaged workload under the unit u3 123
+PASS C8 upgrade preserved WAL, Pod, revision and claim under guarded unit
+PASS repeated install left the node running, live backup refused
+PASS restarted after SIGKILL, same Pod, revision and claim, no orphans ('u3', 231, 'u3')
+PASS restarted after SIGTERM, same Pod, revision and claim, no orphans ('u3', 284, 'u3')
+PASS stop drained the workload with exit 37 and stayed stopped
+PASS a restored node without credentials fails once and is not retried
+PASS restored and enrolled node kept its Pod, revision and claim
+PASS a new user manager started the enabled node
+PASS missing, empty and swapped storage refused, returned storage started by itself
+PASS a boot before the storage was mounted waited for it
+PASS restored on a clean host with a new disk, and started again at the next boot

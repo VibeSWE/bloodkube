@@ -4,12 +4,36 @@
 and run the 72-hour persistent-storage profile on both architectures. Keep the C9 integration
 branch in place until the results have been reviewed.
 
-## Candidate and behavior
+## PR 10 after merging main
+
+The merged candidate includes lane D's bounded retention. Its amd64 SHA-256
+is `0a627652c8b54b255ac13df001d70a8d1c87473629b5c239bfe127e3427cf7ee`.
+The current portable source digest is
+`c4edc556bac563974a1628686f6e7bfa0b2b62261e6d0398674e09e83735c9f9`.
+The [merged archive](evidence/merged/) passed the native amd64 operations
+checker including five clean boots, six interrupted writes and recovery,
+upgrade, service management and lingering. The standalone WAL, enrollment
+and pressure fixtures use their own executables. The full scale matrix
+uses the merged controller sources.
+
+Two initial short runs failed because the harness expected an unbounded
+exit history. The updated check verifies the newest 32 generation names
+exactly for the embedded probe, including rejection of gaps and stale entries.
+The [Btrfs smoke](evidence/merged/amd64.smoke.json) on `/var/tmp` verified
+545 writes in 61.589 seconds. The [stalls profile](evidence/merged/amd64.stalls.json)
+on the home subvolume verified 792 writes in 90.623 seconds through four
+five-second freezes. Neither provides 72-hour evidence.
+
+The [controlled storage experiments](storage/README.md) reproduced startup
+and handshake failures. Both a delayed WAL sync and a stopped server can
+cause the same handshake failure. The original incident remains unattributed.
+
+## Historical pre-merge candidate and behavior
 
 Blood 0.0.30 build `0d6bc40c` produced the amd64 executable
 `44588bd9b6d9d58e7aba16d3657b5378fbe95b98a6068fe14b0e6c8166d0f6f3`.
 The portable input digest is `69eb3ba92e436bf9c631b1df2c3d422dc31dc234303e6ac762a2bcc4ce92b9b5`.
-The current checker pins this digest. Use `--require-c10` only for the
+This digest predates the current checker. Use `--require-c10` only for the
 [original archive](C10-C11.md).
 
 * The [supervisor](../../lanes/F/resilience/README.md) shares a monotonic
@@ -83,7 +107,7 @@ python3 -B -m unittest discover -s lanes/F/resilience
 python3 -B -m unittest discover -s integration/g1
 python3 -B -m unittest discover -s integration/c/endurance
 python3 -B -m unittest discover -s integration/c
-python3 -B integration/g1/check.py --reports integration/c/evidence/review --require-current --single amd64
+python3 -B integration/g1/check.py --reports integration/c/evidence/merged --require-current --single amd64
 ```
 
 To regenerate the short runs independently from the repository root, set
