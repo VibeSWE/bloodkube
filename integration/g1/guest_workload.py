@@ -52,7 +52,9 @@ class Workload:
                 current = None
                 for index, step in enumerate(expected):
                     line = stream.stdout.readline()
-                    require(line, "Pod watch ended before Ready")
+                    if not line:
+                        _, error = stream.communicate(timeout=5)
+                        raise ValueError(f"Pod watch ended before Ready at {step}: {error.strip()}")
                     event = json.loads(line)
                     obj = event["object"]
                     rv = obj["metadata"]["resourceVersion"]

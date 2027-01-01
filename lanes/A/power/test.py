@@ -9,14 +9,16 @@ import sys
 import threading
 
 from cache import Disk
+from kvm import Host
 
 work = Path(sys.argv[1])
-kernel = Path(sys.argv[2]).resolve(strict=True)
+host = Host()
 os.chdir(work)
 
 
 def build():
     subprocess.run(["blood", "build", "--offline", "-o", "provider"], check=True)
+    host.native("provider")
     # Only the second staged copy has hooks. Recovery after power loss uses stock.
     io = Path("io.c")
     source = io.read_text()
@@ -84,28 +86,28 @@ int bk_a_write(''')
         source = source.replace(statement, statement + f'\n    cut("{point}");')
     io.write_text(source)
     subprocess.run(["blood", "build", "--offline", "-o", "instrumented"], check=True)
-    for name in ["dev", "proc", "data", "lib64", "usr/lib"]:
-        Path(name).mkdir(parents=True)
-    files = ["dev", "proc", "data", "init", "provider", "instrumented", "lib64", "usr", "usr/lib"]
+    files = ["dev", "proc", "data", "init", "provider", "instrumented"]
+    for name in files[:3]:
+        Path(name).mkdir()
+    files += host.modules(".")
     for line in subprocess.check_output(["ldd", "./provider"], text=True).splitlines():
         for token in line.split():
             if token.startswith("/"):
                 target = Path(token[1:])
                 target.parent.mkdir(exist_ok=True, parents=True)
                 shutil.copy(token, target)
+                # cpio needs each parent directory before its contents.
+                files += [str(p) for p in reversed(target.parents) if p != Path(".")]
                 files.append(str(target))
-    return files
+    return list(dict.fromkeys(files))
 
 
 def boot(image, batch, point, expected_image=None):
     path = work / "disk.sock"
     path.unlink(missing_ok=True)
     disk = Disk(image, path)
-    cmd = ["qemu-system-x86_64", "-accel", "kvm", "-cpu", "host", "-m", "512", "-nodefaults",
-           "-display", "none", "-no-reboot", "-nic", "none", "-serial", "stdio",
-           "-kernel", kernel, "-initrd", "ramfs",
-           "-append", f"console=ttyS0 quiet panic=-1 -- /{batch} {point}",
-           "-drive", f"file=nbd:unix:{path},format=raw,if=virtio,cache=writeback"]
+    cmd = host.qemu(512, "ramfs", f"-- /{batch} {point}",
+                    [("state", f"file=nbd:unix:{path},cache=writeback")])
     replies = []
     log = []
     marker = "DONE" if point == "recover" else f"CUT {point}"
@@ -129,6 +131,7 @@ def boot(image, batch, point, expected_image=None):
             vm.kill()
             status = vm.wait()
     assert status == -9
+    host.booted(log)
     if expected_image:
         assert f"IMAGE {expected_image}" in log, (point, expected_image, log[:3])
     disk.finish()
@@ -217,8 +220,8 @@ def exercise(rotation):
               "volatile writes", dirty, "retry", retry["outcome"]["code"], flush=True)
 
 
-print("kernel", kernel, "host", platform.release(), flush=True)
+print("arch", host.arch, "kernel", host.kernel, "guest", host.release, "host", platform.release(), flush=True)
 files = build()
 exercise(False)
 exercise(True)
-print("18 VM cuts + 18 recovery boots passed")
+print("18 VM cuts + 18 recovery boots passed on native", host.arch)

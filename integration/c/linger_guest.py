@@ -4,10 +4,12 @@ import os
 from pathlib import Path
 import subprocess as sp
 import sys
+import time
 
 home = Path("/home/bk")
 state = home / ".local/state/bloodkube"
-phase = Path("/proc/cmdline").read_text().split("bk.phase=")[1].split()[0]
+cmdline = Path("/proc/cmdline").read_text()
+phase = cmdline.split("bk.phase=")[1].split()[0]
 ready = home / "ready"
 
 
@@ -21,14 +23,28 @@ def ops(*args):
     return user("python3", "-IB", "/bkops.py", *args)
 
 
+def disk(name):
+    # Probe order differs between PCI and MMIO. Select disks by serial.
+    for _ in range(100):
+        for serial in Path("/sys/block").glob("vd*/serial"):
+            if serial.read_text().strip() == name:
+                return "/dev/" + serial.parent.name
+        time.sleep(0.02)
+    raise SystemExit("missing disk " + name)
+
+
 def prepare():
+    # Some ARM kernels have no built-in RTC. Certificates need real time.
+    time.clock_settime(time.CLOCK_REALTIME, int(cmdline.split("bk.time=")[1].split()[0]))
     for name in ("dev", "proc", "sys", "run", "home", "backup"):
         fs = {"dev": "devtmpfs", "sys": "sysfs", "run": "tmpfs"}.get(name, name)
         if name in ("home", "backup"):
-            sp.run(["mount", "-t", "ext4", "/dev/vd" + ("a" if name == "home" else "b"),
-                    "/" + name], check=True)
+            sp.run(["mount", "-t", "ext4", disk(name), "/" + name], check=True)
         elif name != "proc":
             sp.run(["mount", "-t", fs, fs, "/" + name], check=True)
+        if name == "sys":
+            for module in sorted(Path("/").glob("module-*.ko"), key=lambda p: int(p.stem[7:])):
+                sp.run(["insmod", module], check=True)
     sp.run(["mount", "-t", "cgroup2", "none", "/sys/fs/cgroup"], check=True)
     if phase != "restart":
         home.mkdir(mode=0o700)
@@ -82,6 +98,7 @@ def verify():
         for src, dst in [("identity", "identity"), ("api/store.wal", "wal")]:
             Path("/backup", dst).write_bytes((state / src).read_bytes())
     os.sync()
+    print("GUEST", os.uname().machine, os.uname().release, flush=True)
     print("PASS linger", phase, Path("/proc/sys/kernel/random/boot_id").read_text().strip(), flush=True)
     sp.run(["systemctl", "--force", "--force", "poweroff"], check=True)
 

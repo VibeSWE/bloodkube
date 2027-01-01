@@ -28,7 +28,7 @@ DEPLOYMENTS = '/apis/apps/v1/namespaces/ns/deployments'
 SERVICES = '/api/v1/namespaces/ns/services'
 
 
-def outer(binary):
+def outer(binary, previous=None):
     """Run the inner half in a child cgroup of this process's own cgroup."""
     line = Path('/proc/self/cgroup').read_text().strip()
     assert line.startswith('0::/'), 'cgroup v2 is required'
@@ -46,6 +46,9 @@ def outer(binary):
                     '--setenv', 'HOME', '/tmp/home', '--setenv', 'XDG_RUNTIME_DIR', '/tmp/home/run',
                     '--setenv', 'PATH', '/usr/bin', '--chdir', '/tmp/home',
                     PYTHON, '-Bu', '/tmp/repo/lanes/F/ops/test_live.py', 'inner']
+            if previous is not None:
+                index = args.index(PYTHON)
+                args[index:index] = ['--ro-bind', str(previous), '/tmp/previous']
             return sp.run(args, timeout=180, preexec_fn=lambda: (group/'cgroup.procs').write_text('0')).returncode
         finally:
             (group/'cgroup.kill').write_text('1')
@@ -270,7 +273,12 @@ def clean_host(process, expected, before):
 def inner():
     disks()
     process = manager()
-    assert 'enroll this node' in install()
+    upgrading = Path('/tmp/previous').is_dir()
+    if upgrading:
+        sp.run([PYTHON, '-B', '/tmp/previous/bkops.py', 'install',
+                '/tmp/previous/bloodkube', 'red', 'n1', 'combined'], check=True)
+    else:
+        assert 'enroll this node' in install()
     enroll('init-ca', ISSUER, 'red')
     enroll('enroll', ISSUER, STATE)
     ADMIN.mkdir(mode=0o700)
@@ -285,6 +293,21 @@ def inner():
     uid, sandbox, marker = serving()
     until(lambda: LOG.read_text().count('ready worker') >= 3, 'routed worker')
     print('PASS enrolled node serves the packaged workload under the unit', uid, sandbox)
+
+    if upgrading:
+        before = revision()
+        systemctl('stop', UNIT)
+        wal = (STATE/'api/store.wal').read_bytes()
+        assert wal and not (STATE/'storage.id').exists()
+        install()
+        assert (STATE/'storage.id').exists()
+        systemctl('daemon-reload')
+        systemctl('start', UNIT)
+        new = serving()
+        assert new[::2] == (uid, marker) and revision() == before
+        assert (STATE/'api/store.wal').read_bytes() == wal
+        sandbox = new[1]
+        print('PASS C8 upgrade preserved WAL, Pod, revision and claim under guarded unit')
 
     main = show('MainPID')
     assert '(unchanged)' in install() and show('MainPID') == main and dropin.exists()
@@ -352,4 +375,5 @@ if __name__ == '__main__':
     else:
         missing = [name for name in ('bwrap', 'nsenter', 'systemctl', 'openssl') if not shutil.which(name)]
         assert not missing, f'missing {missing}'
-        sys.exit(outer(Path(sys.argv[1]).resolve()))
+        previous = Path(sys.argv[2]).resolve(strict=True) if len(sys.argv) == 3 else None
+        sys.exit(outer(Path(sys.argv[1]).resolve(), previous))

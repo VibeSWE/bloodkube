@@ -19,4 +19,5 @@ int main(int c, char **v) {
 C
 cc -I"$work/vendor/include" "$work/loader.c" ../tls.c -L"$work/vendor/lib" \
     -Wl,-rpath,"$work/vendor/lib" -lfhssl -lfhcrypto -ldl -lpthread -o "$work/loader"
+(cd "$work" && sha256sum bk loader)
 BK=$work/bk BK_LOADER=$work/loader python3 test_enroll.py -v

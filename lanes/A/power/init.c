@@ -4,6 +4,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mount.h>
+#include <sys/syscall.h>
+#include <sys/utsname.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -36,9 +38,22 @@ static void batch(const char *name, const char *input) {
 int main(int argc, char **argv) {
     if (getpid() != 1 || argc != 3) return 1;
     check(!mount("devtmpfs", "/dev", "devtmpfs", 0, NULL), "devtmpfs");
-    int serial = open("/dev/ttyS0", O_RDWR);
+    int serial = open("/dev/console", O_RDWR);
     for (int i = 0; i < 3; i++) check(dup2(serial, i) == i, "serial");
     check(!mount("proc", "/proc", "proc", 0, NULL), "proc");
+    struct utsname host;
+    check(!uname(&host), "uname");
+    dprintf(1, "GUEST %s %s\n", host.machine, host.release);
+    for (int i = 0; ; i++) {
+        char name[32];
+        snprintf(name, sizeof name, "/module-%d.ko", i);
+        int fd = open(name, O_RDONLY | O_CLOEXEC);
+        if (fd < 0) break;
+        check(!syscall(SYS_finit_module, fd, "", 0), name);
+        close(fd);
+    }
+    // A transport module can publish the disk after its load returns.
+    for (int i = 0; i < 100 && access("/dev/vda", F_OK); i++) usleep(20000);
     check(!mount("/dev/vda", "/data", "ext4", 0, "errors=remount-ro"), "mount ext4");
     if (!strcmp(argv[2], "recover")) {
         int wal = open("/data/store.wal", O_RDONLY);

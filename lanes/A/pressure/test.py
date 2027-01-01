@@ -241,6 +241,70 @@ def unavailable():
     print("unavailable: missing, denied, read-only, unpopulated and symlinked stores failed closed")
 
 
+def sustained(db, wal, free, fill):
+    """One store across five real rotations, full disks, retries and an epoch change."""
+    import time
+    begin = time.monotonic()
+    high = commits = rev = rotations = failures = 0
+    first = last = None
+    sizes = []
+    for batch in range(100):
+        # Compact each batch so checkpoint growth reflects the retry window,
+        # not an ever-increasing history. Each invocation is a new process.
+        ops = []
+        for j in range(15):
+            q = put(rev + j, str(rev + j + 1).zfill(65000), f"put-{rev+j}")
+            ops.append(q)
+        ops.append(cmd("compact", rev + 15, request=f"floor-{rev+15}"))
+        for j, q in enumerate(ops):
+            epoch = (commits + j) // 1024
+            if epoch:
+                q["op"] += f"@{epoch}"
+
+        inode = wal.stat().st_ino if last else None
+        if rotations > failures // 3 and (-wal.stat().st_size) % os.sysconf("SC_PAGE_SIZE") < 65000:
+            # Churn while completely full. Nothing after the failed proposal
+            # may escape and recovery must reclaim exactly the torn suffix.
+            image = wal.read_bytes()
+            room = free()
+            fill(0)
+            for _ in range(3):
+                bad(db, *ops[:2])
+                dup, snap = good(db, last, LIST)
+                assert code(dup) == "duplicate" and snap["cursor"] == rev
+                assert snap["events"][0]["value"] == last["value"]
+                assert wal.read_bytes() == image and free() == 0
+                failures += 1
+            (db.parent / "ballast").unlink()
+            assert free() == room
+
+        replies = good(db, *ops)
+        assert all(code(r) == "ok" for r in replies)
+        assert [r["cursor"] for r in replies] == [*range(rev+1, rev+16), rev+15]
+        commits += len(ops)
+        rev += 15
+        first = first or ops[0]
+        last = ops[-2]
+        high = max(high, wal.stat().st_size)
+        if inode is not None and inode != wal.stat().st_ino:
+            rotations += 1
+            with wal.open("rb") as stream:
+                assert stream.read(8) == b"BKAPACK2"
+            sizes.append(wal.stat().st_size)
+            assert not (db / "store.wal.next").exists()
+        if rotations == 5 and failures == 15:
+            break
+    assert rotations == 5 and failures == 15 and commits > 1024
+    old, recent, snap, watch = good(db, first, last, LIST, cmd("watch", rev - 1))
+    assert [code(old), code(recent), code(watch)] == ["stale", "duplicate", "expired"]
+    assert snap["cursor"] == rev and len(snap["events"]) == 1
+    assert snap["events"][0]["value"] == last["value"]
+    assert high < 20 << 20 and max(sizes) < 4 << 20, (high, sizes)
+    print(f"PASS sustained rotations={rotations} full_retries={failures} commits={commits} "
+          f"revision={rev} peak_batch_bytes={high} post_rotation_bytes={sizes} "
+          f"seconds={time.monotonic()-begin:.3f}")
+
+
 def volume():
     mount = work / "volume"
     mount.mkdir()
@@ -254,17 +318,18 @@ def volume():
 
     def fill(leave):
         """Consume the private tmpfs, never the host, except for leave bytes."""
-        assert os.path.ismount(mount) and os.statvfs(mount).f_blocks * 4096 <= 18 << 20
+        assert os.path.ismount(mount) and os.statvfs(mount).f_blocks * page <= 24 << 20
         with open(mount / "ballast", "wb") as f:
             f.write(b"\0" * (free() - leave))
         assert free() == leave, free()
 
-    assert os.sysconf("SC_PAGE_SIZE") == 4096
+    page = os.sysconf("SC_PAGE_SIZE")
+    assert page in (4096, 16384, 65536)
     sh("mount", "-t", "tmpfs", "-o", "size=1m,nr_inodes=8,mode=700", "bk-pressure", str(mount))
     db = mount / "db"
     db.mkdir()
     wal = db / "store.wal"
-    a, b = put(0, "first", "a"), put(1, "z" * 60000, "b")
+    a, b = put(0, "a" * (page - 1024), "a"), put(1, "z" * 60000, "b")
     small = put(1, "s" * 5000, "s")
     tiny = put(1, "t", "t")
 
@@ -276,13 +341,17 @@ def volume():
     good(db, a)
     image, seen = wal.read_bytes(), good(db, LIST, WATCH)
 
-    for leave, op in [(0, b), (4096, b), (32768, b), (0, small)]:
+    # Leave under one page of space within the seed. A proposal can
+    # never exceed 64 KiB including its header, even on 64 KiB ARM.
+    assert page - 1024 < len(image) < page - 256
+    for leave, op in [(0, b), (page if page < 60000 else 0, b),
+                      (32768 if page <= 32768 else 0, b), (0, small)]:
         fill(leave)
         for _ in range(3):
             bad(db, op, tiny)
             torn = wal.stat().st_size
             # The kernel accepted a genuine short write into the last pages.
-            assert torn == 4096 + leave, (leave, torn)
+            assert torn == page + leave, (leave, torn)
             assert good(db, LIST, WATCH) == seen and wal.read_bytes() == image
             assert free() == leave  # recovery returned the torn pages
             assert code(good(db, a)[0]) == "duplicate"
@@ -291,7 +360,7 @@ def volume():
         assert good(db, LIST)[0]["events"][0]["value"] == op["value"]
         wal.write_bytes(image)
     # A batch acknowledges only what fit before the volume filled.
-    fill(8192)
+    fill(0)
     bad(db, tiny, put(2, "z" * 60000, "late"), put(2, "no", "no"), acks=1)
     assert good(db, LIST)[0]["cursor"] == 2 and code(good(db, tiny)[0]) == "duplicate"
     print("tmpfs: 13 genuine ENOSPC appends, full-volume reads and retry after space returned")
@@ -339,6 +408,9 @@ def volume():
     sh("mount", "--options-mode", "ignore", "-o", "remount,size=32m", str(mount))
     assert code(good(db, ops[257])[0]) == "ok" and wal.stat().st_size < len(image) // 2
     assert code(good(db, ops[257])[0]) == "duplicate" and good(db, LIST)[0]["cursor"] == 258
+    wal.unlink()
+    sh("mount", "--options-mode", "ignore", "-o", "remount,size=24m", str(mount))
+    sustained(db, wal, free, fill)
     sh("umount", str(mount))
     print("tmpfs: 3 genuine ENOSPC rotations kept the old WAL, rotation passed after growth")
 

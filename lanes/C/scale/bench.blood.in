@@ -1,0 +1,362 @@
+namespace bloodkube
+
+// Synthetic API driver for the unmodified control.blood and projection.blood.
+// It supplies watch events and timing. Every decision comes from the controller.
+
+@derive(std.Json)
+struct Dist { count: u64, p50_ns: u64, p95_ns: u64, p99_ns: u64, max_ns: u64, mean_ns: u64 }
+
+@derive(std.Json)
+struct Phase { wall_ns: u64, cpu_ns: u64, events: u64, pods: u64, allocs: u64 }
+
+@derive(std.Json)
+struct Sample { cycle: u64, rss_pages: u64, cursors_before: u64, cursors: u64, rows_before: u64, rows: u64, bindings: u64 }
+
+@derive(std.Json)
+struct Report {
+    pods: u64, workloads: u64, replicas: u64, nodes: u64, node_capacity: u64, cycles: u64, ops: u64,
+    create: Phase, noop: Phase, restore: Phase, churn: Phase, cleanup: Phase,
+    create_latency: Dist, replace: Dist, scale: Dist, recreate: Dist, remove: Dist, readd: Dist,
+    snapshot_bytes: u64, base_rss_pages: u64, loaded_rss_pages: u64, samples: Vec<Sample>,
+    creates: u64, binds: u64, duplicates_rejected: u64, stale_rejected: u64, checks: u64, final_residue: u64, peak_rss_kib: u64
+}
+
+struct Load {
+    c: Controller, replicas: u64, dep_rev: u64, res_rev: u64, lives: u64,
+    want: u64, creates: u64, events: u64, duplicates: u64, stale: u64, checks: u64
+}
+
+fn nodes_for(pods: u64) -> u64 { (pods + 99) / 100 + 1 }
+
+fn load_new(pods: u64, replicas: u64) -> Load {
+    let c = controller()
+    for i in 0..nodes_for(pods) {
+        c.cluster.nodes.push(Node { name: "n${100000 + i}", ready: true, capacity: 110, volumes: [] })
+    }
+    Load { c: move c, replicas: replicas, dep_rev: 0, res_rev: 0, lives: 0,
+        want: 0, creates: 0, events: 0, duplicates: 0, stale: 0, checks: 0 }
+}
+
+// Independent O(Pods) audit. Returns an empty string when converged.
+fn audit(c: Controller, want: u64, creates: u64) -> str {
+    if c.fifo.len() != 0 || c.pending.len() != 0 { return "queue not empty" }
+    if c.index.len() != c.rows.len() { return "index size" }
+    let uids = Set.new<str>()
+    let usage = Map.new<str,u64>()
+    for i in 0..c.rows.len() {
+        let w = c.rows[i]
+        if (c.index.get(w.desired.key) ?? c.rows.len()) != i { return "index entry" }
+        if w.desired.deleting {
+            if !w.finalized || w.pods.len() != 0 || w.slice.routes.len() != 0
+                || w.slice.ready.len() != 0 || w.slice.revisions.len() != 0 { return "deleted residue" }
+            continue
+        }
+        if w.pods.len() != w.desired.replicas { return "replica count" }
+        if w.slice.routes.len() != w.pods.len() || w.slice.ready.len() != w.pods.len()
+            || w.slice.revisions.len() != w.pods.len() { return "endpoint count" }
+        let slots = Set.new<u64>()
+        for p in w.pods {
+            if p.removed || p.slot >= w.desired.replicas || !slots.insert(p.slot) { return "duplicate slot" }
+            if p.owner != "${w.desired.uid}/rs" { return "owner" }
+            if !uids.insert(p.uid.clone()) { return "duplicate uid" }
+            if (w.slice.routes.get(p.uid) ?? "") != "pod-${p.uid}" { return "route" }
+            let node = c.cluster.bindings.get(p.uid) ?? ""
+            if node.is_empty() { return "unbound" }
+            usage.insert(node.clone(),(usage.get(node) ?? 0) + 1)
+        }
+    }
+    if uids.len() != want { return "pod total" }
+    if c.cluster.bindings.len() != want { return "leaked binding" }
+    if c.cluster.usage.len() != usage.len() { return "usage entries" }
+    let total: u64 = 0
+    for n in c.cluster.nodes {
+        let used = usage.get(n.name) ?? 0
+        total += used
+        if used > n.capacity { return "capacity" }
+        if (c.cluster.usage.get(n.name) ?? 0) != used { return "usage count" }
+    }
+    if total != want { return "unknown node" }
+    if c.cluster.creates != creates || c.cluster.binds != creates { return "extra create or bind" }
+    ""
+}
+
+fn must(ok: bool, what: str) {
+    if !ok { dbg_fail(what) }
+}
+
+fn dbg_fail(what: str) {
+    assert what == "converged"
+}
+
+fn verify(mut l: Load) {
+    let bad = audit(l.c,l.want,l.creates)
+    if !bad.is_empty() { dbg_fail(bad) }
+    l.checks += 1
+}
+
+fn declare(mut l: Load, key: str, uid: str, replicas: u64, deleting: bool) {
+    l.dep_rev += 1
+    l.events += 1
+    must(control_watch(mut l.c,Deployment { key: key.clone(), service: key.clone(), uid: uid.clone(),
+        revision: l.dep_rev, replicas: replicas, volume: "", deleting: deleting }),"deployment accepted")
+}
+
+// Node agent side. Confirm each new binding, report ready and replay both
+// deliveries. A duplicate must be rejected without another effect.
+fn settle(mut l: Load, key: str) {
+    drain(mut l.c)
+    let i = l.c.index.get(key) ?? 0
+    let fresh = Vec.new<Pod>()
+    for p in l.c.rows[i].pods {
+        if !l.c.rows[i].slice.ready.contains(p.uid) { fresh.push(p.clone()) }
+    }
+    for p in fresh {
+        let node = l.c.cluster.bindings.get(p.uid) ?? ""
+        must(!node.is_empty(),"scheduled")
+        l.res_rev += 1
+        let a = S3ResourceV0 { op: "assign", key: "${key}-${p.slot}", uid: p.uid.clone(), revision: l.res_rev, value: node }
+        must(resource(mut l.c,key,a).code == "ok","assign")
+        must(resource(mut l.c,key,a).code == "duplicate","assign replay")
+        let e = S3EndpointV0 { service: key.clone(), uid: p.uid.clone(), address: "pod-${p.uid}", revision: 1, state: "ready" }
+        must(endpoint(mut l.c,key,e).code == "ok","ready")
+        must(endpoint(mut l.c,key,e).code == "duplicate","ready replay")
+        l.events += 4
+        l.duplicates += 2
+    }
+    drain(mut l.c)
+    must(l.c.rows[i].slice.routes.len() == l.c.rows[i].desired.replicas,"workload converged")
+}
+
+fn bring_up(mut l: Load, key: str) {
+    l.lives += 1
+    let uid = "d${l.lives}"
+    declare(mut l,key,uid,l.replicas,false)
+    l.want += l.replicas
+    l.creates += l.replicas
+    settle(mut l,key)
+}
+
+fn tear_down(mut l: Load, key: str) {
+    let i = l.c.index.get(key) ?? 0
+    let uid = l.c.rows[i].desired.uid.clone()
+    declare(mut l,key,uid,l.c.rows[i].desired.replicas,true)
+    l.want -= l.replicas
+    drain(mut l.c)
+    must(l.c.rows[i].finalized,"finalized")
+}
+
+fn replace_one(mut l: Load, key: str, slot: u64) {
+    let i = l.c.index.get(key) ?? 0
+    let at = slot % l.replicas
+    let old = l.c.rows[i].pods[at].clone()
+    l.res_rev += 1
+    let gone = S3ResourceV0 { op: "delete", key: "${key}-${old.slot}", uid: old.uid.clone(), revision: l.res_rev, value: "" }
+    must(resource(mut l.c,key,gone).code == "ok","delete")
+    must(resource(mut l.c,key,gone).code == "duplicate","delete replay")
+    l.creates += 1
+    settle(mut l,key)
+    // A newer delivery for the retired UID must not resurrect it.
+    l.res_rev += 1
+    let late = S3ResourceV0 { op: "assign", key: "${key}-${old.slot}", uid: old.uid.clone(), revision: l.res_rev, value: "n100000" }
+    must(resource(mut l.c,key,late).code == "stale","late assign")
+    l.events += 3
+    l.duplicates += 1
+    l.stale += 1
+}
+
+fn rescale(mut l: Load, key: str) {
+    let i = l.c.index.get(key) ?? 0
+    let uid = l.c.rows[i].desired.uid.clone()
+    let cut = (l.replicas + 4) / 5
+    declare(mut l,key,uid,l.replicas - cut,false)
+    drain(mut l.c)
+    must(l.c.rows[i].pods.len() == l.replicas - cut,"scaled down")
+    declare(mut l,key,uid,l.replicas,false)
+    l.creates += cut
+    settle(mut l,key)
+}
+
+fn rss_pages() -> u64 needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.Overflow } {
+    field(std.sys.Fs.read_text("/proc/self/statm")?,1)?
+}
+
+// The kernel high-water mark for this address space, reset by exec.
+fn peak_kib() -> u64 needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.Overflow } {
+    for line in std.sys.Fs.read_text("/proc/self/status")?.split("\n") {
+        if line.starts_with("VmHWM:") {
+            let kib: u64 = 0
+            for i in 0..line.len() {
+                let b = line.byte(i)
+                if b >= 48 && b <= 57 { kib = kib * 10 + (b - 48).to_u64() }
+            }
+            return kib
+        }
+    }
+    fail std.Malformed { at: 0 }
+}
+
+// Scheduler runtime for this thread, excluding time spent off CPU.
+fn cpu_ns() -> u64 needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.Overflow } {
+    field(std.sys.Fs.read_text("/proc/thread-self/schedstat")?,0)?
+}
+
+fn field(line: str, at: u64) -> u64 fails { std.Malformed, std.Overflow } {
+    let parts = line.split(" ")
+    std.num.parse_u64(parts[at])?
+}
+
+fn dist(mut v: Vec<u64>) -> Dist {
+    if v.len() == 0 { return Dist { count: 0, p50_ns: 0, p95_ns: 0, p99_ns: 0, max_ns: 0, mean_ns: 0 } }
+    v.sort()
+    let sum: u64 = 0
+    for x in v { sum += x }
+    let n = v.len()
+    Dist { count: n, p50_ns: v[(n * 50 + 99) / 100 - 1], p95_ns: v[(n * 95 + 99) / 100 - 1],
+        p99_ns: v[(n * 99 + 99) / 100 - 1], max_ns: v[n - 1], mean_ns: sum / n }
+}
+
+// Touch result storage before the baseline so RSS growth during churn belongs
+// to the controller and allocator, not to latency samples.
+fn room(n: u64) -> Vec<u64> {
+    let v = Vec.with_capacity<u64>(n)
+    for _ in 0..n { v.push(1) }
+    v.clear()
+    v
+}
+
+struct Mark { wall: u64, cpu: u64, events: u64, creates: u64, allocs: u64 }
+
+fn mark(l: Load) -> Mark needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.Overflow } {
+    Mark { cpu: cpu_ns()?, events: l.events, creates: l.creates, allocs: std.perf.heap_allocs(), wall: std.perf.now_ns() }
+}
+
+fn since(l: Load, m: Mark) -> Phase needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.Overflow } {
+    let wall = std.perf.now_ns() - m.wall
+    Phase { wall_ns: wall, allocs: std.perf.heap_allocs() - m.allocs, cpu_ns: cpu_ns()? - m.cpu,
+        events: l.events - m.events, pods: l.creates - m.creates }
+}
+
+fn grow(mut a: Phase, b: Phase) {
+    a.wall_ns += b.wall_ns
+    a.cpu_ns += b.cpu_ns
+    a.events += b.events
+    a.pods += b.pods
+    a.allocs += b.allocs
+}
+
+fn exercise(pods: u64, replicas: u64, cycles: u64, ops: u64) -> Report needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.Overflow, std.json.Bad } {
+    let each = cycles * (ops / 4 + 1)
+    let replace = room(each)
+    let scale = room(each)
+    let recreate = room(each)
+    let remove = room(each)
+    let readd = room(each)
+    let samples = Vec.new<Sample>()
+    let every = (cycles + 49) / 50
+    let base = rss_pages()?
+    let l = load_new(pods,replicas)
+    let workloads = pods / replicas
+    must(workloads * replicas == pods,"divisible")
+
+    // One workload at a time, from Deployment event to all routes published.
+    let lat = Vec.with_capacity<u64>(workloads)
+    let m = mark(l)?
+    for i in 0..workloads {
+        let t = std.perf.now_ns()
+        bring_up(mut l,"app${i}")
+        lat.push(std.perf.now_ns() - t)
+    }
+    let create = since(l,m)?
+    verify(mut l)
+    let loaded = rss_pages()?
+
+    m = mark(l)?
+    resync(mut l.c)
+    drain(mut l.c)
+    let noop = since(l,m)?
+    verify(mut l)
+
+    m = mark(l)?
+    let text = std.json.encode(Snapshot { rows: l.c.rows, cluster: l.c.cluster })
+    l.c = control_restore(text)?
+    drain(mut l.c)
+    let restore = since(l,m)?
+    let bytes = text.len()
+    text = ""
+    verify(mut l)
+
+    let churn = Phase { wall_ns: 0, cpu_ns: 0, events: 0, pods: 0, allocs: 0 }
+    let pick: u64 = 0
+    for cycle in 0..cycles {
+        let absent = Vec.new<str>()
+        m = mark(l)?
+        for op in 0..ops {
+            // Stride coprime to the decimal workload counts visits every key.
+            pick = (pick + 37) % workloads
+            let key = "app${pick}"
+            let kind = (op + cycle) % 4
+            if !l.c.index.contains(key) { continue }
+            if (l.c.rows[l.c.index.get(key) ?? 0].finalized) { continue }
+            let t = std.perf.now_ns()
+            if kind == 0 {
+                replace_one(mut l,key,cycle * ops + op)
+                replace.push(std.perf.now_ns() - t)
+            } else if kind == 1 {
+                rescale(mut l,key)
+                scale.push(std.perf.now_ns() - t)
+            } else if kind == 2 {
+                tear_down(mut l,key)
+                bring_up(mut l,key)
+                recreate.push(std.perf.now_ns() - t)
+            } else {
+                tear_down(mut l,key)
+                remove.push(std.perf.now_ns() - t)
+                absent.push(move key)
+            }
+        }
+        // This driver delivers in order, so it can certify both boundaries.
+        let cursors = l.c.cluster.cursors.len()
+        let rows = l.c.rows.len()
+        must(collect_tombstones(mut l.c,l.dep_rev,l.res_rev),"collected")
+        must(l.c.cluster.cursors.len() == l.want && l.c.rows.len() == workloads - absent.len(),"compacted")
+        grow(mut churn,since(l,m)?)
+        verify(mut l)
+        m = mark(l)?
+        for key in absent {
+            let t = std.perf.now_ns()
+            bring_up(mut l,key)
+            readd.push(std.perf.now_ns() - t)
+        }
+        grow(mut churn,since(l,m)?)
+        verify(mut l)
+        must(l.want == pods,"inventory restored")
+        if (cycle + 1) % every != 0 { continue }
+        samples.push(Sample { cycle: cycle, rss_pages: rss_pages()?, cursors_before: cursors,
+            cursors: l.c.cluster.cursors.len(), rows_before: rows, rows: l.c.rows.len(),
+            bindings: l.c.cluster.bindings.len() })
+    }
+
+    m = mark(l)?
+    for i in 0..workloads { tear_down(mut l,"app${i}") }
+    must(collect_tombstones(mut l.c,l.dep_rev,l.res_rev),"final collection")
+    let cleanup = since(l,m)?
+    verify(mut l)
+    let residue = l.c.rows.len() + l.c.index.len() + l.c.cluster.bindings.len() + l.c.cluster.usage.len()
+        + l.c.cluster.cursors.len() + l.c.cluster.pins.len() + l.c.pending.len() + l.c.fifo.len()
+    must(residue == 0,"clean")
+    Report { pods: pods, workloads: workloads, replicas: replicas, nodes: nodes_for(pods), node_capacity: 110,
+        cycles: cycles, ops: ops, create: move create, noop: move noop, restore: move restore, churn: move churn,
+        cleanup: move cleanup, create_latency: dist(mut lat), replace: dist(mut replace), scale: dist(mut scale),
+        recreate: dist(mut recreate), remove: dist(mut remove), readd: dist(mut readd), snapshot_bytes: bytes,
+        base_rss_pages: base, loaded_rss_pages: loaded, samples: move samples, creates: l.c.cluster.creates,
+        binds: l.c.cluster.binds, duplicates_rejected: l.duplicates, stale_rejected: l.stale,
+        checks: l.checks, final_residue: residue, peak_rss_kib: peak_kib()? }
+}
+
+pub fn main() fails { std.sys.IoError, std.Malformed, std.Overflow, std.json.Bad } {
+    provide { std.sys.Host } {
+        let a = std.os.args()
+        let r = exercise(std.num.parse_u64(a[0])?,std.num.parse_u64(a[1])?,std.num.parse_u64(a[2])?,std.num.parse_u64(a[3])?)?
+        std.sys.Stdio.write_out(std.json.encode(r))?
+    }
+}

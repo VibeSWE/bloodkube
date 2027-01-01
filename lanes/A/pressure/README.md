@@ -1,4 +1,4 @@
-# C9 disk-full and unavailable storage
+# Disk-full and unavailable storage
 
 These tests run the actual lane A provider (Blood state machine plus `io.c`)
 through its normal stdin/stdout driver. Run from the repository root on Linux
@@ -8,14 +8,14 @@ with Blood, a C compiler, Python 3, util-linux and unprivileged user namespaces.
 sh lanes/A/pressure/run.sh
 ```
 
-It takes about 30 seconds. Any failed part makes the command exit nonzero. An
+Any failed part makes the command exit nonzero. An
 unavailable user namespace is a failure, not a skip. Run as an ordinary user.
 
 ## Host safety
 
 Everything is built and written under one `mktemp -d` directory, removed on
 exit. Real exhaustion happens only on tmpfs
-mounts capped at 1 MiB and 18 MiB (later grown to 32 MiB) inside a private user
+mounts capped at 1 MiB and 18 MiB (resized to 32 MiB and then 24 MiB) inside a private user
 and mount namespace. The fill helper asserts that its target is that capped
 mount. No sudo, host mount, block device, network or external service is used.
 The UID 0 inside the namespace maps to the calling user.
@@ -85,6 +85,21 @@ succeeds. The old and new images represent the same committed prefix.
 
 See the [power-cut fixture](../README.md#vm-power-cuts) for the synthetic
 clean-cache overlay and its fsync-only negative control.
+
+## C11 sustained pressure
+
+The same runner now exercises one 24 MiB tmpfs store through five inode
+changes. Each batch writes 15 distinct values to a hot key and compacts
+history. On each rotation the test fills the remaining space and requires
+three failed appends to leave the exact acknowledged prefix intact. It
+then releases space and continues on that store. It checks the epoch change,
+rejection of an old retry, recognition of a recent retry and watch expiry.
+The bounded seed adapts to 4, 16 and 64 KiB pages. Only 4 KiB ran locally.
+
+[amd64 log](../../../integration/c/evidence/c10/amd64.pressure.log) records
+1,392 committed commands, 1,305 revisions, 15 failed appends and five
+checkpoint replacements. Peak size is sampled at batch boundaries. The
+maximum size immediately after a rotation batch was 1,215,848 bytes.
 
 ## Boundaries
 

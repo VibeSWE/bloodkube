@@ -1,5 +1,7 @@
 # I1 · API-driven reconciliation
 
+See [C10 and C11](C10-C11.md) for the current native and endurance gates.
+
 See [C9](C9.md) for failed-writeback recovery, operational tests and native acceptance. [C8](C8.md) describes the original power-cut matrix.
 The [C7 handoff](../../lanes/C/README.md#c7-shared-integration) covers the current
 shared controller, supervisor-loss checks and the [amd64 workload reboot](evidence/c7/amd64.json).

@@ -170,10 +170,16 @@ ELF files were produced. Only x86-64 ran.
 
 ## VM power cuts
 
-Run from the root with access to /dev/kvm, QEMU x86-64, mkfs.ext4, cpio,
+Run from the root with access to /dev/kvm, native QEMU, mkfs.ext4, cpio,
 ldd, Python 3 and a static C toolchain for the guest init. Supply a local
 x86-64 kernel with initramfs, devtmpfs, serial console, virtio PCI/block
 and ext4 built in. The default is the kernel used below.
+
+On arm64 the [C10 fixture](../../integration/c/C10-C11.md) uses native
+KVM with the virt machine, ttyAMA0, virtio MMIO and the running kernel
+by default. Supply KERNEL_RELEASE for paths outside the modules tree.
+Install kmod and matching drivers. VIRTIO_MMIO_MODULE selects one explicit
+module when all other drivers are built in. Only amd64 has run locally.
 
 ```sh
 KERNEL=/usr/lib/modules/7.2.11-arch1-1/vmlinuz bash lanes/A/power/run.sh

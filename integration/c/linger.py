@@ -6,13 +6,15 @@ import shutil
 import subprocess as sp
 import sys
 import tempfile
+import time
 
 HERE = Path(__file__).resolve().parent
 F = HERE.parents[1] / "lanes/F"
-KERNEL = os.environ.get("KERNEL", "/usr/lib/modules/7.2.11-arch1-1/vmlinuz")
+sys.path.append(str(HERE.parents[1] / "lanes/A/power"))
+from kvm import Host
 
 
-def build(root, binary):
+def build(root, binary, host):
     def write(name, data):
         path = root / name
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -55,6 +57,9 @@ def build(root, binary):
     programs += [lib / "security/pam_permit.so", lib / "security/pam_systemd.so"]
     for src in programs:
         copy(src)
+    if host.modules(root):
+        programs.append(Path("/usr/bin/insmod"))
+        copy(programs[-1])
     # Only packaged libraries and tools. No host accounts, keys or environment.
     libs = sp.check_output(["ldd", binary, *programs, *std.glob("lib-dynload/*.so")], text=True)
     for path in set(re.findall(r"\s(/\S+) \(0x", libs)):
@@ -79,7 +84,7 @@ ExecStart=/usr/bin/dbus-daemon --nofork --nopidfile --config-file=/etc/dbus.conf
 Requires=verify.service
 FailureAction=poweroff-force
 """)
-    write("etc/systemd/system/verify.service", """[Unit]
+    write("etc/systemd/system/verify.service", f"""[Unit]
 Requires=systemd-logind.service dbus.service
 FailureAction=poweroff-force
 After=systemd-logind.service dbus.service
@@ -88,26 +93,24 @@ Type=oneshot
 ExecStart=/usr/bin/python3 -IB /guest.py verify
 StandardOutput=tty
 StandardError=tty
-TTYPath=/dev/ttyS0
+TTYPath=/dev/{host.console}
 """)
     with (root.parent / "initrd").open("wb") as out:
         sp.run(["cpio", "--quiet", "-o", "-H", "newc", "-R", "0:0"], cwd=root, check=True,
                input="".join(str(p.relative_to(root))+"\n" for p in root.rglob("*")), text=True, stdout=out)
 
 
-def main(binary, work):
-    build(work / "root", binary)
+def main(binary, work, host):
+    host.native(binary)
+    build(work / "root", binary, host)
     for disk in ["origin", "clean", "backup"]:
         sp.run(["mkfs.ext4", "-qF", disk, "128M"], cwd=work, check=True)
     boots = set()
     for phase in ["install", "restart", "restore"]:
         disk = "clean" if phase == "restore" else "origin"
-        args = ["qemu-system-x86_64", "-nodefaults", "-nic", "none", "-display", "none",
-                "-no-reboot", "-accel", "kvm", "-cpu", "host", "-m", "1024", "-serial", "stdio",
-                "-kernel", KERNEL, "-initrd", "initrd", "-append",
-                f"console=ttyS0 quiet panic=-1 systemd.log_target=console systemd.log_level=warning systemd.crash_action=poweroff bk.phase={phase}",
-                "-drive", f"file={disk},format=raw,if=virtio",
-                "-drive", "file=backup,format=raw,if=virtio"]
+        args = host.qemu(1024, "initrd", "systemd.log_target=console systemd.log_level=warning "
+                         f"systemd.crash_action=poweroff bk.phase={phase} bk.time={int(time.time())}",
+                         [("home", f"file={disk}"), ("backup", "file=backup")])
         try:
             log = sp.check_output(args, cwd=work, stdin=sp.DEVNULL, stderr=sp.STDOUT, timeout=90)
         except (sp.TimeoutExpired, sp.CalledProcessError) as e:
@@ -117,12 +120,15 @@ def main(binary, work):
         match = re.search(f"PASS linger {phase} ([a-f0-9-]{{36}})", lines)
         if not match or match[1] in boots:
             raise SystemExit(lines[-6500:])
+        host.booted(lines.splitlines())
         print(match[0], flush=True)
         boots.add(match[1])
 
 
 if __name__ == "__main__":
-    if os.geteuid() == 0 or not __debug__ or os.uname().machine != "x86_64":
-        raise SystemExit("ordinary amd64 user and Python assertions required")
+    if os.geteuid() == 0 or not __debug__:
+        raise SystemExit("ordinary user and Python assertions required")
+    host = Host()
+    print(f"{host.arch} kernel {host.kernel} guest {host.release}", file=sys.stderr, flush=True)
     with tempfile.TemporaryDirectory() as tmp:
-        main(Path(sys.argv[1]).resolve(strict=True), Path(tmp))
+        main(Path(sys.argv[1]).resolve(strict=True), Path(tmp), host)

@@ -1,4 +1,6 @@
-# C1–C9 control loops
+# C1–C11 control loops
+
+See [C10 and C11](../../integration/c/C10-C11.md) for native qualification, upgrade evidence, controller scaling and the 72-hour acceptance procedure.
 
 See the [C9 qualification report](../../integration/c/C9.md) for WAL recovery after failed writeback, storage identity checks, boot without login and the native acceptance commands.
 

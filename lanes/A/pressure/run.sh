@@ -44,6 +44,7 @@ build() {
     cd "$work/$1"
     blood check
     blood build --offline --opt 1 -o provider
+    echo "$1 $(sha256sum provider)"
 }
 jobs=
 start build-stock build stock
