@@ -191,11 +191,22 @@ with tempfile.TemporaryDirectory() as tmp:
         assert adopted != replacement
         assert json.loads(run(root, *get, "ns/p", str(port)))["kind"] == "Pod"
     assert run(root, "status").endswith("server stopped\nworker stopped")
-    assert saved == snapshot(root)
+    def check_restart():
+        current = snapshot(root)
+        if integrated:
+            # Recovery intentionally re-dirties the validated last frame.
+            # Permit only the WAL mtime to change across a server restart.
+            wal = Path("api/store.wal")
+            inode, _, data = saved[wal]
+            assert current[wal][0] == inode and current[wal][2] == data
+            current[wal] = saved[wal]
+        assert saved == current
+
+    check_restart()
     with group(root) as p:
         ready(p, "server")
         ready(p, "worker")
-    assert saved == snapshot(root)
+    check_restart()
     print("F3 local GET, status, doctor, preflight, targeted restart and crash recovery passed")
 
 with tempfile.TemporaryDirectory() as tmp:

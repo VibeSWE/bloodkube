@@ -12,6 +12,9 @@ lanes/C/run
 lanes/C/live
 lanes/C/live crash
 integration/run operations
+lanes/F/ops/run.sh
+lanes/F/enrollment/run.sh
+sh lanes/A/run.sh
 sh lanes/A/pressure/run.sh
 blood check
 BLOOD_NO_VERDICT_CACHE=1 blood test

@@ -14,7 +14,9 @@ import json
 import os
 from pathlib import Path
 import platform
+import pwd
 import re
+import secrets
 import select
 import shutil
 import socket
@@ -31,7 +33,9 @@ PYTHON = '/usr/bin/python3'
 MARK = '# Managed by bkops. Put local changes in a drop-in (systemctl --user edit).\n'
 MANIFEST = 'MANIFEST.json'
 # Recreated on every start, or left over from an interrupted write.
-TRANSIENT = ('workload/root', 'workload/pending', 'api/store.wal.next')
+TRANSIENT = ('workload/root', 'workload/pending', 'api/store.wal.next', 'storage.id.new')
+# Random name of this state directory. Archives keep it, so a restore is accepted.
+MARKER = 'storage.id'
 # Layout owned by lanes/F/enrollment/enroll.py. Its keys stay out of archives.
 STORE = 'credentials'
 PEMS = ('ca.pem', *(f'{n}.{s}' for n in ('server', 'worker', 'admin') for s in ('pem', 'key')))
@@ -86,6 +90,121 @@ def checked(binary, state, *args, stdin=b''):
     return done.stdout.decode(errors='replace').strip()
 
 
+# --- storage identity -----------------------------------------------------
+
+# Filesystems whose statfs ID is stable for the life of the filesystem and can
+# be read without privileges. btrfs also mixes in the subvolume. tmpfs draws a
+# new one for each mount.
+FSID = ('btrfs', 'ext2', 'ext3', 'ext4', 'overlay', 'tmpfs', 'zfs')
+FS_IOC_GETFSUUID = 0x80111500       # Linux 6.9
+
+
+def mounted(fd):
+    """Mount ID, mount point and filesystem type of an open directory."""
+    info = Path(f'/proc/self/fdinfo/{fd}').read_text()
+    number = re.search(r'^mnt_id:\s*(\d+)$', info, re.M)[1]
+    for line in Path('/proc/self/mountinfo').read_text().splitlines():
+        fields = line.split(' ')
+        if fields[0] == number:
+            point = re.sub(r'\\([0-7]{3})', lambda m: chr(int(m[1], 8)), fields[4])
+            return number, point, fields[fields.index('-')+1]
+    raise Fail(BUSY, 'the storage is no longer mounted')
+
+
+def filesystem(fd):
+    """Name the filesystem by its own identity, never by device or mount point."""
+    kind, value = mounted(fd)[2], ''
+    if kind in FSID:
+        number = os.fstatvfs(fd).f_fsid
+        value = f'{number:016x}' if number else ''
+    else:
+        reply = bytearray(17)
+        try:
+            fcntl.ioctl(fd, FS_IOC_GETFSUUID, reply)
+            value = bytes(reply[1:1+reply[0]]).hex()
+        except OSError:     # older kernel, ask udev
+            device = os.fstat(fd).st_dev
+            with contextlib.suppress(OSError):
+                for link in Path('/dev/disk/by-uuid').iterdir():
+                    if link.stat().st_rdev == device:
+                        value = link.name.replace('-', '').lower()
+    require(re.fullmatch('[0-9a-f]+', value), UNSUPPORTED, f'cannot identify the {kind} filesystem of the state')
+    return f'{kind}:{value}'
+
+
+def marker(fd):
+    """The name stored in a state directory, or None if it has none."""
+    try:
+        file = os.open(MARKER, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=fd)
+    except FileNotFoundError:
+        return None
+    with open(file, 'rb') as source:
+        st, text = os.fstat(file), source.read(64)
+    require(stat.S_ISREG(st.st_mode) and st.st_uid == os.geteuid() and re.fullmatch(rb'[0-9a-f]{32}\n', text),
+            CONFLICT, f'{MARKER} is damaged')
+    return text.decode().strip()
+
+
+@contextlib.contextmanager
+def opened(path):
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    try:
+        yield fd
+    finally:
+        os.close(fd)
+
+
+def usable(fd):
+    """One writable filesystem must hold the whole state.
+
+    The identity below covers only that filesystem. A separate mount further
+    down could go missing unnoticed and leave an empty directory behind.
+    """
+    require(not os.fstatvfs(fd).f_flag & os.ST_RDONLY, BUSY, 'the state storage is read-only')
+    top = mounted(fd)[0]
+    for name in ('api', 'workload', 'workload/claim'):
+        try:
+            part = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=fd)
+        except FileNotFoundError:
+            continue
+        try:
+            require(mounted(part)[0] == top, CONFLICT, f'{name} is a separate mount, mount the whole state instead')
+        finally:
+            os.close(part)
+
+
+def guard(fd, expected):
+    """Refuse any directory except the recorded one on its recorded filesystem.
+
+    BUSY means that the storage is not here now, so the service tries again.
+    The filesystem goes first because an old copy may lie under the mount point.
+    """
+    name, _, kind = expected.partition(':')
+    found = filesystem(fd)
+    require(found == kind, BUSY, f'the state storage is missing or swapped: expected {kind}, found {found}')
+    actual = marker(fd)
+    require(actual, BUSY, f'the state storage is missing: no {MARKER} in this directory')
+    require(actual == name, CONFLICT, f'another state directory is mounted here: expected {name}, found {actual}')
+    usable(fd)
+
+
+def label(state):
+    """Return the recorded identity of a state directory, naming it if needed."""
+    with opened(state) as fd:
+        usable(fd)
+        kind = filesystem(fd)
+        if not marker(fd):
+            temp = state/f'{MARKER}.new'
+            temp.unlink(missing_ok=True)
+            with open(temp, 'x') as file:
+                file.write(secrets.token_hex(16)+'\n')
+                file.flush()
+                os.fsync(file.fileno())
+            os.rename(temp, state/MARKER)
+            os.fsync(fd)
+        return f'{marker(fd)}:{kind}'
+
+
 # --- installation ---------------------------------------------------------
 
 def xdg(name, fallback):
@@ -93,7 +212,21 @@ def xdg(name, fallback):
     return Path(value) if value.startswith('/') else Path.home()/fallback
 
 
-def unit_text(release, state, mode):
+def make(path):
+    """Create private directories, and make each one durable."""
+    if not path.is_dir():
+        make(path.parent)
+        path.mkdir(mode=0o700, exist_ok=True)
+        sync(path.parent)
+
+
+def recorded(text):
+    """The storage identity in a unit. None for units that predate it."""
+    found = re.search(r'^ExecStart=.* run --storage (\S+) ', text, re.M)
+    return found and found[1]
+
+
+def unit_text(release, state, mode, storage):
     tool = f'{PYTHON} -I -B {release}/bkops.py'
     return f'''{MARK}[Unit]
 Description=BloodKube node
@@ -106,13 +239,14 @@ WorkingDirectory={state}
 RuntimeDirectory=%N
 RuntimeDirectoryMode=0700
 UMask=0077
-ExecStart={tool} run {release}/bloodkube {mode}
+ExecStart={tool} run --storage {storage} {release}/bloodkube {mode}
 ExecStop={tool} stop
 # The supervisor does not handle SIGTERM, so systemd counts losing it that way
 # as a clean exit. Only "always" restarts it. systemctl stop still stops it.
 Restart=always
 RestartSec=2
 # Usage, identity conflict, unsupported host and bad credentials need a person.
+# Missing storage (75) is retried, because it may be mounted later.
 RestartPreventExitStatus={USAGE} {CONFLICT} {UNSUPPORTED} {DENIED}
 # After a lost supervisor, clear its children before the next one starts.
 KillMode=control-group
@@ -129,7 +263,9 @@ def publish(path, text):
     """Replace a file atomically. Leave identical content untouched."""
     if path.exists() and path.read_text() == text:
         return False
-    fd, temp = tempfile.mkstemp(prefix=f'.{path.name}.', dir=path.parent)
+    for stale in path.parent.glob(f'.bkops-{path.name}.*'):
+        stale.unlink()      # left by an interrupted install, the caller holds the lock
+    fd, temp = tempfile.mkstemp(prefix=f'.bkops-{path.name}.', dir=path.parent)
     try:
         with open(fd, 'w') as file:
             file.write(text)
@@ -144,39 +280,42 @@ def publish(path, text):
     return True
 
 
+@contextlib.contextmanager
+def changing(library):
+    """Allow one installation at a time."""
+    make(library)
+    with opened(library.resolve()) as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
 def add_release(library, binary):
     """Copy the binary and this tool into a directory named by their content.
 
     A running node keeps its own release because upgrades never touch it.
     """
     sources = {'bloodkube': Path(binary), 'bkops.py': Path(__file__)}
-    library.mkdir(parents=True, exist_ok=True, mode=0o700)
-    lock = os.open(library, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+    for stale in library.glob('.new-*'):
+        shutil.rmtree(stale)
+    staging = Path(tempfile.mkdtemp(prefix='.new-', dir=library))
     try:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        for stale in library.glob('.new-*'):
-            shutil.rmtree(stale)
-        staging = Path(tempfile.mkdtemp(prefix='.new-', dir=library))
-        try:
-            hashes = []
-            for name, source in sources.items():
-                shutil.copyfile(source, staging/name)
-                os.chmod(staging/name, 0o500)
-                sync(staging/name)
-                hashes.append(digest(staging/name))
-            release = library/hashlib.sha256(' '.join(hashes).encode()).hexdigest()[:16]
-            if release.exists():
-                require([digest(release/name) for name in sources] == hashes, CONFLICT,
-                        f'{release} was modified, move it aside and install again')
-                return release
-            sync(staging)
-            os.rename(staging, release)
-            sync(library)
+        hashes = []
+        for name, source in sources.items():
+            shutil.copyfile(source, staging/name)
+            os.chmod(staging/name, 0o500)
+            sync(staging/name)
+            hashes.append(digest(staging/name))
+        release = library/hashlib.sha256(' '.join(hashes).encode()).hexdigest()[:16]
+        if release.exists():
+            require([digest(release/name) for name in sources] == hashes, CONFLICT,
+                    f'{release} was modified, move it aside and install again')
             return release
-        finally:
-            shutil.rmtree(staging, ignore_errors=True)
+        sync(staging)
+        os.rename(staging, release)
+        sync(library)
+        return release
     finally:
-        os.close(lock)
+        shutil.rmtree(staging, ignore_errors=True)
 
 
 def install(a):
@@ -207,19 +346,35 @@ def install(a):
         require(old.startswith(MARK), CONFLICT, f'{unit} was not written by bkops')
         require(f'\nWorkingDirectory={state}\n' in old, CONFLICT, f'{unit} uses another state directory')
         require(f'/bloodkube {mode}\n' in old, CONFLICT, f'{unit} uses another profile')
+        # The unit is written last, so its state was complete. Never start over
+        # in whatever directory is left when the storage is away.
+        require(os.path.lexists(state/'identity'), BUSY, f'{state} is not initialized, is its storage mounted?')
+        if recorded(old) and not a.accept_storage:
+            with opened(state) as fd:
+                guard(fd, recorded(old))
+    if a.mount:
+        # Find the nearest existing directory without creating any.
+        nearest = next(path for path in (state, *state.parents) if os.path.lexists(path))
+        with opened(nearest.resolve()) as fd:
+            point = mounted(fd)[1]
+        require(point == os.path.abspath(a.mount), BUSY,
+                f'{state} would be stored on the mount {point}, not {a.mount}')
 
-    if not os.path.lexists(state):
-        state.mkdir(parents=True, mode=0o700)
-        sync(state.parent)
+    make(state)
     private(state)
+    with opened(state) as fd:
+        usable(fd)
+        filesystem(fd)
     identity = (a.cluster, a.node, a.role, target)
     checked(binary, state, 'plan', *identity)
-    release = add_release(library, binary)
-    print(checked(release/'bloodkube', state, 'apply', *identity))
-    units.mkdir(parents=True, exist_ok=True)
-    changed = publish(unit, unit_text(release, state, mode))
+    with changing(library):
+        release = add_release(library, binary)
+        print(checked(release/'bloodkube', state, 'apply', *identity))
+        storage = label(state)
+        make(units)
+        changed = publish(unit, unit_text(release, state, mode, storage))
 
-    print(f'state   {state}\nrelease {release}\nunit    {unit} ({"written" if changed else "unchanged"})')
+    print(f'state   {state}\nstorage {storage}\nrelease {release}\nunit    {unit} ({"written" if changed else "unchanged"})')
     ready = call(release/'bloodkube', state, 'doctor').returncode == 0
     if not ready:
         print(f'credentials are missing or invalid, enroll this node into {state} before starting')
@@ -227,8 +382,56 @@ def install(a):
   systemctl --user daemon-reload
   systemctl --user enable {a.unit}.service
   systemctl --user restart {a.unit}.service
-  loginctl enable-linger        # once, so the node starts at boot without a login''')
+  loginctl enable-linger        # once, so the node starts at boot without a login
+  {PYTHON} -I -B {release}/bkops.py boot-check --unit {a.unit}''')
 
+
+def boot_check(a):
+    """Read what decides whether the node starts at boot. Changes nothing."""
+    require(re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_-]{0,63}', a.unit), USAGE, 'invalid unit name')
+    units = xdg('XDG_CONFIG_HOME', '.config')/'systemd/user'
+    unit = units/f'{a.unit}.service'
+    user = pwd.getpwuid(os.geteuid()).pw_name
+    found = {}
+
+    def installed():
+        text = unit.read_text()
+        require(text.startswith(MARK) and recorded(text), CONFLICT, f'{unit} has no storage guard, install again')
+        found['state'] = Path(re.search(r'^WorkingDirectory=(.*)$', text, re.M)[1])
+        found['storage'] = recorded(text)
+        found['binary'] = Path(re.search(r'^ExecStart=.* (/\S+/bloodkube) ', text, re.M)[1])
+
+    def release():
+        folder = found['binary'].parent
+        hashes = ' '.join(digest(folder/name) for name in ('bloodkube', 'bkops.py'))
+        require(hashlib.sha256(hashes.encode()).hexdigest()[:16] == folder.name, CONFLICT, f'{folder} was modified')
+
+    def storage():
+        private(found['state'])
+        with opened(found['state']) as fd:
+            guard(fd, found['storage'])
+
+    def credentials():
+        checked(found['binary'], found['state'], 'doctor')
+
+    def enabled():
+        link = units/'default.target.wants'/unit.name
+        require(link.is_symlink() and link.resolve() == unit.resolve(), BUSY, f'run systemctl --user enable {unit.name}')
+
+    def lingering():
+        require(Path('/var/lib/systemd/linger', user).exists(), BUSY, 'run loginctl enable-linger')
+
+    failed = False
+    for check in (installed, release, storage, credentials, enabled, lingering):
+        try:
+            check()
+            print(f'ok      {check.__name__}')
+        except (Fail, OSError) as e:
+            failed = True
+            print(f'failed  {check.__name__}: {e}')
+            if check is installed:
+                break
+    require(not failed, BUSY, 'the node is not ready to start at boot')
 
 # --- service entry points -------------------------------------------------
 
@@ -263,6 +466,10 @@ def run(a):
     """Become the supervisor. exec keeps the PID, so systemd watches it directly."""
     require(os.geteuid() != 0, USAGE, 'run as an ordinary user')
     private('.')
+    # The node uses only this working directory, which exec keeps. A later
+    # mount or unmount at its path cannot redirect it.
+    with opened('.') as fd:
+        guard(fd, a.storage)
     control = control_path()
     control.unlink(missing_ok=True)
     os.mkfifo(control, 0o600)
@@ -533,7 +740,13 @@ def main():
     p.add_argument('--state', help='default ~/.local/state/bloodkube')
     p.add_argument('--library', help='default ~/.local/lib/bloodkube')
     p.add_argument('--unit', default='bloodkube', help='unit name, default bloodkube')
+    p.add_argument('--mount', metavar='DIR', help='refuse unless the state is stored on the mount at DIR')
+    p.add_argument('--accept-storage', action='store_true',
+                   help='record the current storage after moving the state on purpose')
     p.set_defaults(entry=install)
+    p = commands.add_parser('boot-check', help='check that an installed node can start at boot')
+    p.add_argument('--unit', default='bloodkube', help='unit name, default bloodkube')
+    p.set_defaults(entry=boot_check)
 
     p = commands.add_parser('backup', help='archive a stopped node')
     p.add_argument('state')
@@ -550,6 +763,7 @@ def main():
     p.set_defaults(entry=restore)
 
     p = commands.add_parser('run', help='used by the unit')
+    p.add_argument('--storage', required=True)
     p.add_argument('binary')
     p.add_argument('--controllers', action='store_true')
     p.add_argument('--plain', dest='controllers', action='store_false')

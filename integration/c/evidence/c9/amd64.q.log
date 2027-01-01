@@ -1,0 +1,608 @@
+Client Version: v1.37.1
+Kustomize Version: v5.8.1
+Linux 7.2.5-3-omarchy x86_64
+blood 0.0.30 (#325abf0a, store vintage #2e62482c)
+investigations/s3/schema.json: OK
+investigations/s3/golden/resource.json: OK
+investigations/s3/golden/store.json: OK
+investigations/s3/golden/auth.json: OK
+investigations/s3/inputs/resource.json: OK
+investigations/s3/inputs/store.json: OK
+investigations/s3/inputs/auth.json: OK
+libssl.a: OK
+libcrypto.a: OK
+/usr/bin/ld: /tmp/cc1zjK6x.o: in function `check_service':
+probe.c:(.text+0x6c): warning: Using 'getaddrinfo' in statically linked applications requires at runtime the shared libraries from the glibc version used for linking
+linux/amd64 sha256:3a98c2f4f4e0e4852da9cea54cc3b2af1e0ee493f06f59b8a4963dabc6434204 layout 8cdb5e624a671299b4edb9dd8a70783cf4ce4efe9b55809de1751eee5f8789e1
+ok: check
+ok listed=0 picked=17 executed=17 passed=17 failed=0 skipped=0 refused=0
+ok: built bloodkube.main -> bloodkube
+b1d00e7ab5610838be090149313c4e31ec0866014d568877bc21e64f1446dc40  bloodkube
+ 0x0000000000000001 (NEEDED)             Shared library: [libc.so.6]
+PASS embedded command validation, cluster and worker credential rejection
+ok: check
+ok listed=0 picked=3 executed=3 passed=3 failed=0 skipped=0 refused=0
+ok: built verification.main -> /tmp/tmp.DDYCNST1hT/model
+Q staged sources ccfa18e8da20fd8adc030ade9cef1665b1c4460a6eb21ea8e19682b40636241a
+Q_ACTION {"action": "plan", "value": true}
+Q_ACTION {"action": "install", "value": {"cluster": "red", "node": "n1"}}
+Q_ACTION {"action": "install", "value": {"cluster": "red", "node": "n1"}}
+pid=19 stdout=A
+worker=20 adopted=19 ready=1
+pid=19 samples=3
+pid=19 stdout=B
+pid=19 stdout=C
+pid=19 exit=37
+sandbox preflight pid=19 namespaces=user,pid,mnt,net samples=3 marker=verified logs=ABC exit=37 cleaned
+ready server 18 37803
+ready worker 27 0
+network lease {"request":{"op":"add","uid":"u3","attempt":1,"sandbox":"u3/1"},"pid":41} -> {"code":"ok","value":"10.0.0.1","effect":"bind u3/1=10.0.0.1","retry":"none"}
+pid1 marker created
+pid=41 stdout=A
+network endpoint {"service":"ns/svc","uid":"u3","address":"10.0.0.1","revision":4,"state":"deleted"} -> {"code":"ok","value":"","effect":"deleted u3@4","retry":"none"}
+network service {"key":"ns/svc","revision":4,"deleted":true,"headless":false,"clusterIP":"10.96.0.1","port":8081,"targetPort":8080} -> {"code":"ok","value":"","effect":"","retry":"none"}
+sandbox Pod IP TCP uid=u3
+worker=43 adopted=41 exec=ABC/37 marker=verified
+ready worker 43 0
+Q_ACTION {"action": "deployment", "value": true}
+PASS blocked claim kept Pod Pending, repaired slot scheduled the same UID without API traffic
+PASS API Deployment -> owned ReplicaSet -> bound Pod -> live sandbox ('u3', 41, 'net:[4026539660]', 130502202)
+network service {"key":"ns/svc","revision":8,"deleted":false,"headless":false,"clusterIP":"10.96.0.1","port":8081,"targetPort":8080} -> {"code":"ok","value":"","effect":"","retry":"none"}
+network endpoint {"service":"ns/svc","uid":"u3","address":"10.0.0.1","revision":8,"state":"ready"} -> {"code":"ok","value":"10.0.0.1","effect":"ready u3@8","retry":"none"}
+sandbox DNS svc.ns.svc.cluster.local -> 10.96.0.1:8081 TCP uid=u3
+worker=60 adopted=41 exec=ABC/37 marker=verified
+ready worker 60 0
+Q_ACTION {"action": "service", "value": true}
+Q_ACTION {"action": "ready", "value": {"pod": "u3", "container": "41/net:[4026539660]", "node": "n1"}}
+Q_ACTION {"action": "logs", "value": true}
+Q_ACTION {"action": "endpoint", "value": ["10.0.0.1"]}
+Q_ACTION {"action": "write", "value": "u3"}
+PASS Service selected the Ready Pod, one EndpointSlice and live sandbox DNS/TCP
+pid=103 stdout=A
+worker=104 adopted=103 ready=1
+pid=103 samples=3
+pid=103 stdout=B
+pid=103 stdout=C
+pid=103 exit=37
+sandbox preflight pid=103 namespaces=user,pid,mnt,net samples=3 marker=verified logs=ABC exit=37 cleaned
+ready server 102 42055
+network service {"key":"ns/svc","revision":8,"deleted":false,"headless":false,"clusterIP":"10.96.0.1","port":8081,"targetPort":8080} -> {"code":"duplicate","value":"","effect":"","retry":"none"}
+network endpoint {"service":"ns/svc","uid":"u3","address":"10.0.0.1","revision":8,"state":"ready"} -> {"code":"duplicate","value":"10.0.0.1","effect":"","retry":"none"}
+Q_ACTION {"action": "restart-api", "value": {"pod": "u3", "container": "41/net:[4026539660]", "node": "n1"}}
+sandbox DNS svc.ns.svc.cluster.local -> 10.96.0.1:8081 TCP uid=u3
+worker=112 adopted=41 exec=ABC/37 marker=verified
+ready worker 112 0
+Q_ACTION {"action": "restart-worker", "value": {"pod": "u3", "container": "41/net:[4026539660]", "node": "n1"}}
+PASS server relist and worker crash adoption, identical WAL, PID and Pod identity
+network endpoint {"service":"ns/svc","uid":"u3","address":"10.0.0.1","revision":10,"state":"deleted"} -> {"code":"ok","value":"","effect":"deleted u3@10","retry":"none"}
+network service {"key":"ns/svc","revision":10,"deleted":true,"headless":false,"clusterIP":"10.96.0.1","port":8081,"targetPort":8080} -> {"code":"ok","value":"","effect":"","retry":"none"}
+sandbox Pod IP TCP uid=u3
+worker=117 adopted=41 exec=ABC/37 marker=verified
+ready worker 117 0
+Q_ACTION {"action": "withdraw", "value": []}
+network service {"key":"ns/svc","revision":12,"deleted":false,"headless":false,"clusterIP":"10.96.0.1","port":8081,"targetPort":8080} -> {"code":"ok","value":"","effect":"","retry":"none"}
+network endpoint {"service":"ns/svc","uid":"u3","address":"10.0.0.1","revision":12,"state":"ready"} -> {"code":"ok","value":"10.0.0.1","effect":"ready u3@12","retry":"none"}
+sandbox DNS svc.ns.svc.cluster.local -> 10.96.0.1:8081 TCP uid=u3
+worker=144 adopted=41 exec=ABC/37 marker=verified
+ready worker 144 0
+PASS Service withdrawal and recreation without replacing the sandbox
+network endpoint {"service":"ns/svc","uid":"u3","address":"10.0.0.1","revision":13,"state":"deleted"} -> {"code":"ok","value":"","effect":"deleted u3@13","retry":"none"}
+pid=41 stdout=B
+network lease {"request":{"op":"delete","uid":"u3","attempt":1,"sandbox":"u3/1"},"pid":41} -> {"code":"ok","value":"","effect":"release u3/1=10.0.0.1","retry":"none"}
+pid=41 stdout=C
+pid=41 exit=37
+ready worker 148 0
+network lease {"request":{"op":"add","uid":"u16","attempt":1,"sandbox":"u16/1"},"pid":151} -> {"code":"ok","value":"10.0.0.1","effect":"bind u16/1=10.0.0.1","retry":"none"}
+pid1 marker retained
+pid=151 stdout=A
+network service {"key":"ns/svc","revision":12,"deleted":false,"headless":false,"clusterIP":"10.96.0.1","port":8081,"targetPort":8080} -> {"code":"ok","value":"","effect":"","retry":"none"}
+network endpoint {"service":"ns/svc","uid":"u16","address":"10.0.0.1","revision":12,"state":"ready"} -> {"code":"ok","value":"10.0.0.1","effect":"ready u16@12","retry":"none"}
+sandbox DNS svc.ns.svc.cluster.local -> 10.96.0.1:8081 TCP uid=u16
+worker=153 adopted=151 exec=ABC/37 marker=verified
+ready worker 153 0
+Q_ACTION {"action": "replace", "value": {"pod": "u16", "marker": "u3"}}
+Q_ACTION {"action": "replacement-endpoint", "value": ["10.0.0.1"]}
+PASS replacement with new UID, retained claim and stale delete fencing ('u16', 151, 'net:[4026539661]', 130502202)
+network endpoint {"service":"ns/svc","uid":"u16","address":"10.0.0.1","revision":13,"state":"deleted"} -> {"code":"ok","value":"","effect":"deleted u16@13","retry":"none"}
+pid=151 stdout=B
+network lease {"request":{"op":"delete","uid":"u16","attempt":1,"sandbox":"u16/1"},"pid":151} -> {"code":"ok","value":"","effect":"release u16/1=10.0.0.1","retry":"none"}
+pid=151 stdout=C
+pid=151 exit=37
+ready worker 169 0
+Q_ACTION {"action": "delete", "value": true}
+PASS cascading delete, withdrawal, two exit archives, clean network, no assignment fixtures
+network lease {"request":{"op":"add","uid":"u26","attempt":1,"sandbox":"u26/1"},"pid":195} -> {"code":"ok","value":"10.0.0.1","effect":"bind u26/1=10.0.0.1","retry":"none"}
+pid1 marker retained
+pid=195 stdout=A
+network service {"key":"ns/svc","revision":12,"deleted":false,"headless":false,"clusterIP":"10.96.0.1","port":8081,"targetPort":8080} -> {"code":"ok","value":"","effect":"","retry":"none"}
+network endpoint {"service":"ns/svc","uid":"u26","address":"10.0.0.1","revision":12,"state":"ready"} -> {"code":"ok","value":"10.0.0.1","effect":"ready u26@12","retry":"none"}
+sandbox DNS svc.ns.svc.cluster.local -> 10.96.0.1:8081 TCP uid=u26
+worker=197 adopted=195 exec=ABC/37 marker=verified
+ready worker 197 0
+network endpoint {"service":"ns/svc","uid":"u26","address":"10.0.0.1","revision":13,"state":"deleted"} -> {"code":"ok","value":"","effect":"deleted u26@13","retry":"none"}
+pid=195 stdout=B
+network lease {"request":{"op":"delete","uid":"u26","attempt":1,"sandbox":"u26/1"},"pid":195} -> {"code":"ok","value":"","effect":"release u26/1=10.0.0.1","retry":"none"}
+pid=195 stdout=C
+pid=195 exit=37
+pid=203 stdout=A
+worker=204 adopted=203 ready=1
+pid=203 samples=3
+pid=203 stdout=B
+pid=203 stdout=C
+pid=203 exit=37
+sandbox preflight pid=203 namespaces=user,pid,mnt,net samples=3 marker=verified logs=ABC exit=37 cleaned
+ready server 202 50473
+ready worker 211 0
+network lease {"request":{"op":"add","uid":"u26","attempt":1,"sandbox":"u26/1"},"pid":214} -> {"code":"ok","value":"10.0.0.1","effect":"bind u26/1=10.0.0.1","retry":"none"}
+pid1 marker retained
+pid=214 stdout=A
+network service {"key":"ns/svc","revision":12,"deleted":false,"headless":false,"clusterIP":"10.96.0.1","port":8081,"targetPort":8080} -> {"code":"ok","value":"","effect":"","retry":"none"}
+network endpoint {"service":"ns/svc","uid":"u26","address":"10.0.0.1","revision":12,"state":"ready"} -> {"code":"ok","value":"10.0.0.1","effect":"ready u26@12","retry":"none"}
+sandbox DNS svc.ns.svc.cluster.local -> 10.96.0.1:8081 TCP uid=u26
+worker=216 adopted=214 exec=ABC/37 marker=verified
+ready worker 216 0
+PASS supervisor loss 1 stale UID rejected
+network endpoint {"service":"ns/svc","uid":"u26","address":"10.0.0.1","revision":13,"state":"deleted"} -> {"code":"ok","value":"","effect":"deleted u26@13","retry":"none"}
+pid=214 stdout=B
+network lease {"request":{"op":"delete","uid":"u26","attempt":1,"sandbox":"u26/1"},"pid":214} -> {"code":"ok","value":"","effect":"release u26/1=10.0.0.1","retry":"none"}
+pid=214 stdout=C
+pid=214 exit=37
+pid=235 stdout=A
+worker=236 adopted=235 ready=1
+pid=235 samples=3
+pid=235 stdout=B
+pid=235 stdout=C
+pid=235 exit=37
+sandbox preflight pid=235 namespaces=user,pid,mnt,net samples=3 marker=verified logs=ABC exit=37 cleaned
+ready server 234 48959
+ready worker 243 0
+network lease {"request":{"op":"add","uid":"u26","attempt":1,"sandbox":"u26/1"},"pid":246} -> {"code":"ok","value":"10.0.0.1","effect":"bind u26/1=10.0.0.1","retry":"none"}
+pid1 marker retained
+pid=246 stdout=A
+network service {"key":"ns/svc","revision":12,"deleted":false,"headless":false,"clusterIP":"10.96.0.1","port":8081,"targetPort":8080} -> {"code":"ok","value":"","effect":"","retry":"none"}
+network endpoint {"service":"ns/svc","uid":"u26","address":"10.0.0.1","revision":12,"state":"ready"} -> {"code":"ok","value":"10.0.0.1","effect":"ready u26@12","retry":"none"}
+sandbox DNS svc.ns.svc.cluster.local -> 10.96.0.1:8081 TCP uid=u26
+worker=248 adopted=246 exec=ABC/37 marker=verified
+ready worker 248 0
+PASS supervisor loss 2 stale UID rejected
+network endpoint {"service":"ns/svc","uid":"u26","address":"10.0.0.1","revision":13,"state":"deleted"} -> {"code":"ok","value":"","effect":"deleted u26@13","retry":"none"}
+pid=246 stdout=B
+network lease {"request":{"op":"delete","uid":"u26","attempt":1,"sandbox":"u26/1"},"pid":246} -> {"code":"ok","value":"","effect":"release u26/1=10.0.0.1","retry":"none"}
+pid=246 stdout=C
+pid=246 exit=37
+pid=266 stdout=A
+worker=267 adopted=266 ready=1
+pid=266 samples=3
+pid=266 stdout=B
+pid=266 stdout=C
+pid=266 exit=37
+sandbox preflight pid=266 namespaces=user,pid,mnt,net samples=3 marker=verified logs=ABC exit=37 cleaned
+ready server 265 56395
+ready worker 274 0
+network lease {"request":{"op":"add","uid":"u26","attempt":1,"sandbox":"u26/1"},"pid":277} -> {"code":"ok","value":"10.0.0.1","effect":"bind u26/1=10.0.0.1","retry":"none"}
+pid1 marker retained
+pid=277 stdout=A
+network service {"key":"ns/svc","revision":12,"deleted":false,"headless":false,"clusterIP":"10.96.0.1","port":8081,"targetPort":8080} -> {"code":"ok","value":"","effect":"","retry":"none"}
+network endpoint {"service":"ns/svc","uid":"u26","address":"10.0.0.1","revision":12,"state":"ready"} -> {"code":"ok","value":"10.0.0.1","effect":"ready u26@12","retry":"none"}
+sandbox DNS svc.ns.svc.cluster.local -> 10.96.0.1:8081 TCP uid=u26
+worker=279 adopted=277 exec=ABC/37 marker=verified
+ready worker 279 0
+PASS supervisor loss 3 stale UID rejected
+PASS cold supervisor recovery preserved WAL, Pod, endpoint and claim
+network endpoint {"service":"ns/svc","uid":"u26","address":"10.0.0.1","revision":13,"state":"deleted"} -> {"code":"ok","value":"","effect":"deleted u26@13","retry":"none"}
+pid=277 stdout=B
+network lease {"request":{"op":"delete","uid":"u26","attempt":1,"sandbox":"u26/1"},"pid":277} -> {"code":"ok","value":"","effect":"release u26/1=10.0.0.1","retry":"none"}
+pid=277 stdout=C
+pid=277 exit=37
+ready worker 296 0
+PASS Deployment UID reuse fencing, Service-first creation and scale to zero
+install combined linux/amd64 red
+ready server 16 50817
+ready worker 17 0
+PASS stock kubectl create, discovery and typed GET plus built-in worker GET over mTLS
+ready server 42 41201
+PASS live JSON and Protobuf watches, 403 and 409 preserve WAL bytes and revision
+ready server 44 56065
+PASS server crash recovery, stock kubectl resume at 3, replay and live delivery through 5
+ready server 58 37075
+PASS 64-event retention, 410, relist, old live row, namespace/kind filtering, next revision 72
+ready server 86 46425
+PASS scoped API puts across commit 1024, recovered revision 1025 and scoped delete at 1026
+F1 build v0 3/3, read-only plan, recovery and corruption passed
+F2 auth v0 3/3, server isolation, mTLS rejection and substitution passed
+F3 local GET, status, doctor, preflight, targeted restart and crash recovery passed
+Worker-only role and crash budget passed
+ready server 20 56931
+PASS server role and clean shutdown
+network service {"key":"ns/svc","revision":1,"deleted":false,"headless":false,"clusterIP":"10.96.0.1","port":8081,"targetPort":8080} -> {"code":"ok","value":"","effect":"","retry":"none"}
+network lease {"request":{"op":"add","uid":"u1","attempt":1,"sandbox":"u1/1"},"pid":43} -> {"code":"ok","value":"10.0.0.1","effect":"bind u1/1=10.0.0.1","retry":"none"}
+pid1 marker created
+pid=43 stdout=A
+network endpoint {"service":"ns/svc","uid":"u1","address":"10.0.0.1","revision":2,"state":"ready"} -> {"code":"ok","value":"10.0.0.1","effect":"ready u1@2","retry":"none"}
+sandbox DNS svc.ns.svc.cluster.local -> 10.96.0.1:8081 TCP uid=u1
+worker=45 adopted=43 exec=ABC/37 marker=verified
+ready worker 45 0
+sandbox DNS svc.ns.svc.cluster.local -> 10.96.0.1:8081 TCP uid=u1
+worker=53 adopted=43 exec=ABC/37 marker=verified
+ready worker 53 0
+sandbox DNS svc.ns.svc.cluster.local -> 10.96.0.1:8081 TCP uid=u1
+worker=57 adopted=43 exec=ABC/37 marker=verified
+ready worker 57 0
+PASS stable sandbox PID, netns, interface and volume inode 43 net:[4026538277] 2 130503328
+pid=43 stdout=B
+network endpoint {"service":"ns/svc","uid":"u1","address":"10.0.0.1","revision":3,"state":"deleted"} -> {"code":"ok","value":"","effect":"deleted u1@3","retry":"none"}
+network lease {"request":{"op":"delete","uid":"u1","attempt":1,"sandbox":"u1/1"},"pid":43} -> {"code":"ok","value":"","effect":"release u1/1=10.0.0.1","retry":"none"}
+pid=43 stdout=C
+pid=43 exit=37
+PASS worker role and clean shutdown
+ready server 80 49239
+network service {"key":"ns/svc","revision":1,"deleted":false,"headless":false,"clusterIP":"10.96.0.1","port":8081,"targetPort":8080} -> {"code":"ok","value":"","effect":"","retry":"none"}
+network lease {"request":{"op":"add","uid":"u1","attempt":1,"sandbox":"u1/1"},"pid":83} -> {"code":"ok","value":"10.0.0.1","effect":"bind u1/1=10.0.0.1","retry":"none"}
+pid1 marker created
+pid=83 stdout=A
+network endpoint {"service":"ns/svc","uid":"u1","address":"10.0.0.1","revision":2,"state":"ready"} -> {"code":"ok","value":"10.0.0.1","effect":"ready u1@2","retry":"none"}
+sandbox DNS svc.ns.svc.cluster.local -> 10.96.0.1:8081 TCP uid=u1
+worker=85 adopted=83 exec=ABC/37 marker=verified
+ready worker 85 0
+sandbox DNS svc.ns.svc.cluster.local -> 10.96.0.1:8081 TCP uid=u1
+worker=94 adopted=83 exec=ABC/37 marker=verified
+ready worker 94 0
+sandbox DNS svc.ns.svc.cluster.local -> 10.96.0.1:8081 TCP uid=u1
+worker=98 adopted=83 exec=ABC/37 marker=verified
+ready worker 98 0
+ready server 103 60741
+PASS stable sandbox PID, netns, interface and volume inode 83 net:[4026538277] 3 130503419
+pid=83 stdout=B
+network endpoint {"service":"ns/svc","uid":"u1","address":"10.0.0.1","revision":3,"state":"deleted"} -> {"code":"ok","value":"","effect":"deleted u1@3","retry":"none"}
+network lease {"request":{"op":"delete","uid":"u1","attempt":1,"sandbox":"u1/1"},"pid":83} -> {"code":"ok","value":"","effect":"release u1/1=10.0.0.1","retry":"none"}
+pid=83 stdout=C
+pid=83 exit=37
+PASS combined role and clean shutdown
+PASS normal startup: one recorded assignment, one sandbox, no injected kill
+network service {"key":"ns/svc","revision":1,"deleted":false,"headless":false,"clusterIP":"10.96.0.1","port":8081,"targetPort":8080} -> {"code":"ok","value":"","effect":"","retry":"none"}
+network lease {"request":{"op":"add","uid":"u1","attempt":1,"sandbox":"u1/1"},"pid":21} -> {"code":"ok","value":"10.0.0.1","effect":"bind u1/1=10.0.0.1","retry":"none"}
+pid1 marker created
+pid=21 stdout=A
+network endpoint {"service":"ns/svc","uid":"u1","address":"10.0.0.1","revision":2,"state":"ready"} -> {"code":"ok","value":"10.0.0.1","effect":"ready u1@2","retry":"none"}
+sandbox DNS svc.ns.svc.cluster.local -> 10.96.0.1:8081 TCP uid=u1
+worker=23 adopted=21 exec=ABC/37 marker=verified
+worker=23 reaped SIGKILL
+network lease {"request":{"op":"add","uid":"u1","attempt":1,"sandbox":"u1/1"},"pid":21} -> {"code":"duplicate","value":"10.0.0.1","effect":"","retry":"none"}
+sandbox DNS svc.ns.svc.cluster.local -> 10.96.0.1:8081 TCP uid=u1
+worker=27 adopted=21 exec=ABC/37 marker=verified
+pid=21 stdout=B
+network endpoint {"service":"ns/svc","uid":"u1","address":"10.0.0.1","revision":3,"state":"deleted"} -> {"code":"ok","value":"","effect":"deleted u1@3","retry":"none"}
+network lease {"request":{"op":"delete","uid":"u1","attempt":1,"sandbox":"u1/1"},"pid":21} -> {"code":"ok","value":"","effect":"release u1/1=10.0.0.1","retry":"none"}
+pid=21 stdout=C
+pid=21 exit=37
+network lease {"request":{"op":"add","uid":"u1","attempt":2,"sandbox":"u1/2"},"pid":31} -> {"code":"ok","value":"10.0.0.1","effect":"bind u1/2=10.0.0.1","retry":"none"}
+pid1 marker retained
+pid=31 stdout=A
+network endpoint {"service":"ns/svc","uid":"u1","address":"10.0.0.1","revision":4,"state":"ready"} -> {"code":"ok","value":"10.0.0.1","effect":"ready u1@4","retry":"none"}
+sandbox DNS svc.ns.svc.cluster.local -> 10.96.0.1:8081 TCP uid=u1
+worker=33 adopted=31 exec=ABC/37 marker=verified
+pid=31 stdout=B
+network endpoint {"service":"ns/svc","uid":"u1","address":"10.0.0.1","revision":5,"state":"deleted"} -> {"code":"ok","value":"","effect":"deleted u1@5","retry":"none"}
+network lease {"request":{"op":"delete","uid":"u1","attempt":2,"sandbox":"u1/2"},"pid":31} -> {"code":"ok","value":"","effect":"release u1/2=10.0.0.1","retry":"none"}
+pid=31 stdout=C
+pid=31 exit=37
+network lease {"request":{"op":"add","uid":"u2","attempt":1,"sandbox":"u2/1"},"pid":37} -> {"code":"ok","value":"10.0.0.1","effect":"bind u2/1=10.0.0.1","retry":"none"}
+pid1 marker retained
+pid=37 stdout=A
+network endpoint {"service":"ns/svc","uid":"u2","address":"10.0.0.1","revision":8,"state":"ready"} -> {"code":"ok","value":"10.0.0.1","effect":"ready u2@8","retry":"none"}
+sandbox DNS svc.ns.svc.cluster.local -> 10.96.0.1:8081 TCP uid=u2
+worker=39 adopted=37 exec=ABC/37 marker=verified
+pid=37 stdout=B
+network endpoint {"service":"ns/svc","uid":"u2","address":"10.0.0.1","revision":9,"state":"deleted"} -> {"code":"ok","value":"","effect":"deleted u2@9","retry":"none"}
+network lease {"request":{"op":"delete","uid":"u2","attempt":1,"sandbox":"u2/1"},"pid":37} -> {"code":"ok","value":"","effect":"release u2/1=10.0.0.1","retry":"none"}
+pid=37 stdout=C
+pid=37 exit=37
+PASS D+E: one PID across worker SIGKILL, three sandboxes, four live DNS/TCP checks
+PASS volume retained, stale attempts fenced, logs archived, links/routes/rules/listeners restored
+PASS checkpoint repaired reader journal and replay fenced retired UID without relaunch
+E1 release after sandbox exit OK
+E1 failed bind rollback, live v0 replacement and stale delete OK
+E1 Pod IP echo and E2 denied TCP/8082, route restrictions OK
+A+E watch, CAS conflict, retry, UDP DNS and live forwarding passed
+Cleanup OK: both peers removed, baseline addresses, no routes or listeners
+E1 release after sandbox exit OK
+E1 failed bind rollback, live v0 replacement and stale delete OK
+E1 Pod IP echo and E2 denied TCP/8082, route restrictions OK
+A+E restart, expired watch, relist, TCP DNS, withdrawal and deletion passed
+Cleanup OK: both peers removed, baseline addresses, no routes or listeners
+PASS native controls amd64 missing endpoint seed=0 action=0 and both unfired faults rejected
+Q native amd64 passed b1d00e7ab5610838be090149313c4e31ec0866014d568877bc21e64f1446dc40
+boot install 9f3c99cb-d743-4a2c-9736-4a990b47a14a
+interfaces lo
+blank
+plan
+install v0 red n1 combined linux/amd64 0.0.28
+duplicate v0 red n1 combined linux/amd64 0.0.28
+complete install
+NET 1 connect 203.0.113.1 443
+NET 1 sendto 203.0.113.1 53
+NET end 2
+boot restart 584f4f73-9165-49c6-b53f-370520b1c3ce
+loopback up
+recovered v0 red n1 combined linux/amd64 0.0.28
+conflicting-node-denied
+interfaces lo eth0 192.0.2.2/30
+sandbox preflight pid=83 namespaces=user,pid,mnt,net samples=3 marker=verified logs=ABC exit=37 cleaned
+processes 81 82 91
+loopback 127.0.0.1:38561
+unassigned-denied
+local-only
+client connection refused
+stopped
+sandbox preflight pid=98 namespaces=user,pid,mnt,net samples=3 marker=verified logs=ABC exit=37 cleaned
+processes 96 97 106
+loopback 127.0.0.1:41483
+unassigned-denied
+test-link 192.0.2.2:6443
+client mTLS required, stock kubectl discovered pods and read revision 0
+deploy
+stock guard checks passed, created inputs and service, watched u6 Pending Bound Ready rv=8 logs=A exec=verified
+peer 10.0.0.2 pod=10.0.0.1 service=10.96.0.1 dns=svc.ns.svc.cluster.local uid=u6
+running pid=111 net=4026532236 marker=38
+sandbox preflight pid=124 namespaces=user,pid,mnt,net samples=3 marker=verified logs=ABC exit=37 cleaned
+restarted loopback 127.0.0.1:57501
+api-restarted
+stock api-restarted u6 inventory logs exec unchanged
+after-api pid=111 net=4026532236 marker=38
+worker-restarted
+stock worker-restarted u6 inventory logs exec unchanged
+after-worker pid=111 net=4026532236 marker=38
+replace
+stock watched u14 Pending Bound Ready rv=16 logs=A exec=verified marker=u6
+peer 10.0.0.2 pod=10.0.0.1 service=10.96.0.1 dns=svc.ns.svc.cluster.local uid=u14
+replacement pid=143 net=4026532286 marker=38
+cleanup
+stock cleanup inventory restored across seven resources
+sandboxes reaped marker=38 retained
+stopped
+link-closed
+client connection refused
+complete restart
+NET 1 connect 203.0.113.1 443
+NET 1 sendto 203.0.113.1 53
+NET 93 connect 127.0.0.1 38561
+NET 108 connect 127.0.0.1 41483
+NET 113 connect 10.0.0.1 8080
+NET 113 connect 10.96.0.1 8081
+NET 115 connect 10.0.0.1 8080
+NET 113 connect 10.0.0.254 53
+NET 110 sendto 10.0.0.2 55350
+NET 113 connect 10.96.0.1 8081
+NET 116 connect 10.0.0.1 8080
+NET 119 connect 10.0.0.254 53
+NET 110 sendto 10.0.0.1 59083
+NET 119 connect 10.96.0.1 8081
+NET 120 connect 10.0.0.1 8080
+NET 136 connect 10.0.0.254 53
+NET 110 sendto 10.0.0.1 34069
+NET 136 connect 10.96.0.1 8081
+NET 137 connect 10.0.0.1 8080
+NET 145 connect 10.0.0.1 8080
+NET 145 connect 10.96.0.1 8081
+NET 147 connect 10.0.0.1 8080
+NET 145 connect 10.0.0.254 53
+NET 142 sendto 10.0.0.2 33713
+NET 145 connect 10.96.0.1 8081
+NET 148 connect 10.0.0.1 8080
+NET 151 connect 10.0.0.254 53
+NET 142 sendto 10.0.0.1 42004
+NET 151 connect 10.96.0.1 8081
+NET 152 connect 10.0.0.1 8080
+NET end 30
+boot embedded 94e1084c-8168-4219-8f33-7e0e73a69297
+loopback up
+recovered v0 red n1 combined linux/amd64 0.0.28
+conflicting-node-denied
+interfaces lo
+sandbox preflight pid=84 namespaces=user,pid,mnt,net samples=3 marker=verified logs=ABC exit=37 cleaned
+processes 82 83 93
+loopback 127.0.0.1:33839
+unassigned-denied
+embedded deploy
+peer 10.0.0.2 pod=10.0.0.1 service=10.96.0.1 dns=svc.ns.svc.cluster.local uid=u6
+running pid=111 net=4026532207 marker=38
+sandbox preflight pid=135 namespaces=user,pid,mnt,net samples=3 marker=verified logs=ABC exit=37 cleaned
+restarted loopback 127.0.0.1:57633
+embedded api-restarted
+after-api pid=111 net=4026532207 marker=38
+embedded worker-restarted
+after-worker pid=111 net=4026532207 marker=38
+embedded replace
+peer 10.0.0.2 pod=10.0.0.1 service=10.96.0.1 dns=svc.ns.svc.cluster.local uid=u14
+replacement pid=174 net=4026532257 marker=38
+embedded cleanup
+sandboxes reaped marker=38 retained
+stopped
+complete embedded
+NET 1 connect 203.0.113.1 443
+NET 1 sendto 203.0.113.1 53
+NET 95 connect 127.0.0.1 33839
+NET 96 connect 127.0.0.1 33839
+NET 97 connect 127.0.0.1 33839
+NET 98 connect 127.0.0.1 33839
+NET 99 connect 127.0.0.1 33839
+NET 100 connect 127.0.0.1 33839
+NET 101 connect 127.0.0.1 33839
+NET 102 connect 127.0.0.1 33839
+NET 103 connect 127.0.0.1 33839
+NET 104 connect 127.0.0.1 33839
+NET 105 connect 127.0.0.1 33839
+NET 106 connect 127.0.0.1 33839
+NET 107 connect 127.0.0.1 33839
+NET 108 connect 127.0.0.1 33839
+NET 113 connect 10.0.0.1 8080
+NET 113 connect 10.96.0.1 8081
+NET 115 connect 10.0.0.1 8080
+NET 113 connect 10.0.0.254 53
+NET 110 sendto 10.0.0.2 53721
+NET 113 connect 10.96.0.1 8081
+NET 116 connect 10.0.0.1 8080
+NET 119 connect 10.0.0.254 53
+NET 110 sendto 10.0.0.1 38665
+NET 119 connect 10.96.0.1 8081
+NET 120 connect 10.0.0.1 8080
+NET 121 connect 127.0.0.1 33839
+NET 122 connect 127.0.0.1 33839
+NET 123 connect 127.0.0.1 33839
+NET 124 connect 127.0.0.1 33839
+NET 125 connect 127.0.0.1 33839
+NET 126 connect 127.0.0.1 33839
+NET 127 connect 127.0.0.1 33839
+NET 128 connect 127.0.0.1 33839
+NET 129 connect 127.0.0.1 33839
+NET 130 connect 127.0.0.1 33839
+NET 131 connect 127.0.0.1 33839
+NET 143 connect 127.0.0.1 57633
+NET 144 connect 127.0.0.1 57633
+NET 145 connect 127.0.0.1 57633
+NET 146 connect 127.0.0.1 57633
+NET 147 connect 127.0.0.1 57633
+NET 148 connect 127.0.0.1 57633
+NET 149 connect 127.0.0.1 57633
+NET 150 connect 127.0.0.1 57633
+NET 151 connect 127.0.0.1 57633
+NET 156 connect 10.0.0.254 53
+NET 110 sendto 10.0.0.1 51805
+NET 156 connect 10.96.0.1 8081
+NET 157 connect 10.0.0.1 8080
+NET 158 connect 127.0.0.1 57633
+NET 159 connect 127.0.0.1 57633
+NET 160 connect 127.0.0.1 57633
+NET 161 connect 127.0.0.1 57633
+NET 162 connect 127.0.0.1 57633
+NET 163 connect 127.0.0.1 57633
+NET 164 connect 127.0.0.1 57633
+NET 165 connect 127.0.0.1 57633
+NET 166 connect 127.0.0.1 57633
+NET 169 connect 127.0.0.1 57633
+NET 170 connect 127.0.0.1 57633
+NET 176 connect 10.0.0.1 8080
+NET 176 connect 10.96.0.1 8081
+NET 178 connect 10.0.0.1 8080
+NET 176 connect 10.0.0.254 53
+NET 173 sendto 10.0.0.2 49984
+NET 176 connect 10.96.0.1 8081
+NET 179 connect 10.0.0.1 8080
+NET 182 connect 10.0.0.254 53
+NET 173 sendto 10.0.0.1 50775
+NET 182 connect 10.96.0.1 8081
+NET 183 connect 10.0.0.1 8080
+NET 184 connect 127.0.0.1 57633
+NET 185 connect 127.0.0.1 57633
+NET 186 connect 127.0.0.1 57633
+NET 187 connect 127.0.0.1 57633
+NET 188 connect 127.0.0.1 57633
+NET 189 connect 127.0.0.1 57633
+NET 190 connect 127.0.0.1 57633
+NET 191 connect 127.0.0.1 57633
+NET 192 connect 127.0.0.1 57633
+NET 195 connect 127.0.0.1 57633
+NET 196 connect 127.0.0.1 57633
+NET 198 connect 127.0.0.1 57633
+NET 199 connect 127.0.0.1 57633
+NET 200 connect 127.0.0.1 57633
+NET 201 connect 127.0.0.1 57633
+NET 202 connect 127.0.0.1 57633
+NET 203 connect 127.0.0.1 57633
+NET 204 connect 127.0.0.1 57633
+NET 205 connect 127.0.0.1 57633
+NET 206 connect 127.0.0.1 57633
+NET end 93
+boot seed fa62bd18-c1ed-4347-a992-7af693a121a5
+loopback up
+recovered v0 red n1 combined linux/amd64 0.0.28
+conflicting-node-denied
+interfaces lo
+sandbox preflight pid=83 namespaces=user,pid,mnt,net samples=3 marker=verified logs=ABC exit=37 cleaned
+processes 81 82 92
+loopback 127.0.0.1:38499
+unassigned-denied
+embedded deploy
+peer 10.0.0.2 pod=10.0.0.1 service=10.96.0.1 dns=svc.ns.svc.cluster.local uid=u6
+persistent marker=38
+stopped
+complete seed
+NET 1 connect 203.0.113.1 443
+NET 1 sendto 203.0.113.1 53
+NET 94 connect 127.0.0.1 38499
+NET 95 connect 127.0.0.1 38499
+NET 96 connect 127.0.0.1 38499
+NET 97 connect 127.0.0.1 38499
+NET 98 connect 127.0.0.1 38499
+NET 99 connect 127.0.0.1 38499
+NET 100 connect 127.0.0.1 38499
+NET 101 connect 127.0.0.1 38499
+NET 102 connect 127.0.0.1 38499
+NET 103 connect 127.0.0.1 38499
+NET 104 connect 127.0.0.1 38499
+NET 105 connect 127.0.0.1 38499
+NET 106 connect 127.0.0.1 38499
+NET 107 connect 127.0.0.1 38499
+NET 112 connect 10.0.0.1 8080
+NET 112 connect 10.96.0.1 8081
+NET 114 connect 10.0.0.1 8080
+NET 112 connect 10.0.0.254 53
+NET 109 sendto 10.0.0.2 43340
+NET 112 connect 10.96.0.1 8081
+NET 115 connect 10.0.0.1 8080
+NET 118 connect 10.0.0.254 53
+NET 109 sendto 10.0.0.1 33884
+NET 118 connect 10.96.0.1 8081
+NET 119 connect 10.0.0.1 8080
+NET 120 connect 127.0.0.1 38499
+NET 121 connect 127.0.0.1 38499
+NET 122 connect 127.0.0.1 38499
+NET 123 connect 127.0.0.1 38499
+NET 124 connect 127.0.0.1 38499
+NET 125 connect 127.0.0.1 38499
+NET 126 connect 127.0.0.1 38499
+NET 127 connect 127.0.0.1 38499
+NET 128 connect 127.0.0.1 38499
+NET 129 connect 127.0.0.1 38499
+NET 130 connect 127.0.0.1 38499
+NET end 38
+boot resume 05a5d0c1-bdc9-442e-8d2f-815af59bae3e
+loopback up
+recovered v0 red n1 combined linux/amd64 0.0.28
+conflicting-node-denied
+interfaces lo
+sandbox preflight pid=83 namespaces=user,pid,mnt,net samples=3 marker=verified logs=ABC exit=37 cleaned
+peer 10.0.0.2 pod=10.0.0.1 service=10.96.0.1 dns=svc.ns.svc.cluster.local uid=u6
+processes 81 82 100
+loopback 127.0.0.1:41273
+unassigned-denied
+embedded resume
+persistent marker=38
+stopped
+complete resume
+NET 1 connect 203.0.113.1 443
+NET 1 sendto 203.0.113.1 53
+NET 96 connect 10.0.0.1 8080
+NET 96 connect 10.96.0.1 8081
+NET 98 connect 10.0.0.1 8080
+NET 96 connect 10.0.0.254 53
+NET 93 sendto 10.0.0.2 48946
+NET 96 connect 10.96.0.1 8081
+NET 99 connect 10.0.0.1 8080
+NET 102 connect 10.0.0.254 53
+NET 93 sendto 10.0.0.1 45643
+NET 102 connect 10.96.0.1 8081
+NET 103 connect 10.0.0.1 8080
+NET 105 connect 127.0.0.1 41273
+NET 106 connect 127.0.0.1 41273
+NET 107 connect 127.0.0.1 41273
+NET 108 connect 127.0.0.1 41273
+NET 109 connect 127.0.0.1 41273
+NET 110 connect 127.0.0.1 41273
+NET 111 connect 127.0.0.1 41273
+NET 112 connect 127.0.0.1 41273
+NET 113 connect 127.0.0.1 41273
+NET 114 connect 127.0.0.1 41273
+NET end 23
+PASS cold reboot with bound Pod, identical API inventory and retained volume marker
+PASS G1 stock and embedded lifecycles amd64 b1d00e7ab5610838be090149313c4e31ec0866014d568877bc21e64f1446dc40

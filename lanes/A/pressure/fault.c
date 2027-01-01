@@ -76,6 +76,12 @@ ssize_t write(int fd, const void *p, size_t n) {
     if (f == FAIL) return -1;
     return REAL(write)(fd, p, f == HALF ? n / 2 : n);
 }
+ssize_t pwrite(int fd, const void *p, size_t n, off_t at) {
+    char buf[4096];
+    int f = fault("rewrite", of(fd, buf, sizeof buf));
+    if (f == FAIL) return -1;
+    return REAL(pwrite)(fd, p, f == HALF ? n / 2 : n, at);
+}
 ssize_t pread(int fd, void *p, size_t n, off_t at) {
     char buf[4096];
     return fault("read", of(fd, buf, sizeof buf)) ? -1 : REAL(pread)(fd, p, n, at);

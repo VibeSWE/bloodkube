@@ -1,4 +1,6 @@
-# C1–C8 control loops
+# C1–C9 control loops
+
+See the [C9 qualification report](../../integration/c/C9.md) for WAL recovery after failed writeback, storage identity checks, boot without login and the native acceptance commands.
 
 See the [C8 recovery report](../../integration/c/C8.md) for the six abrupt VM cuts, service installation, enrollment and native qualification status.
 Run from the repository root on a local Blood installation.

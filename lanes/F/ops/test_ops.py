@@ -257,7 +257,7 @@ class Ops(unittest.TestCase):
 
         restored = self.home/'restored'
         self.assertIn('enroll the node', self.ops('restore', BINARY, archive, restored))
-        self.assertEqual(sorted(p.name for p in restored.iterdir()), ['api', 'identity', 'intent'])
+        self.assertEqual(sorted(p.name for p in restored.iterdir()), ['api', 'identity', 'intent', 'storage.id'])
         self.assertEqual(sp.run([BINARY, 'doctor'], cwd=restored, capture_output=True).returncode, 77)
         self.enroll('enroll', issuer, restored)
         sp.run([BINARY, 'doctor'], cwd=restored, check=True, capture_output=True)

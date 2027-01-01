@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 suite=${1:-all}
-case "$suite" in ae|de|f|b|c|c-crash|operations|managed|g1|q|all) ;; *) echo "usage: $0 [ae|de|f|b|c|c-crash|operations|managed|g1|q|all] [--report FILE]" >&2; exit 2 ;; esac
+case "$suite" in ae|de|f|b|c|c-crash|operations|linger|managed|g1|q|all) ;; *) echo "usage: $0 [ae|de|f|b|c|c-crash|operations|linger|managed|g1|q|all] [--report FILE]" >&2; exit 2 ;; esac
 if (( $# )); then shift; fi
 if [[ $suite == g1 ]]; then
     if [[ $# != 2 || $1 != --report || -z $2 ]]; then
@@ -74,6 +74,8 @@ elif [[ $suite == g1 ]]; then
                 exit 1
             }
     fi
+elif [[ $suite == linger ]]; then
+    python3 -B "$repo/integration/c/linger.py" "$stage/bloodkube"
 elif [[ $suite == operations ]]; then
     python3 -B "$repo/integration/c/operations.py" "$stage/bloodkube"
 elif [[ $suite == managed ]]; then

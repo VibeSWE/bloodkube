@@ -198,9 +198,7 @@ It then checks the snapshot, compaction floor, tombstone, watch sequence,
 duplicate receipts and exactly one revision advance after retry.
 
 Local run on x86-64 Linux 7.2.5-3-omarchy, QEMU 11.1.1 KVM, guest Linux
-7.2.11-arch1-1, Blood 0.0.28 (#8f5d68d6). The compiler warned about a known
-Clang 23.1.3 loop-vectorization issue at -O2/-O3. The runner uses the default
-Blood build profile. All 14 VM cuts and 14 recovery boots passed.
+7.2.11-arch1-1, Blood 0.0.30 (#325abf0a). All 18 VM cuts and 18 recovery boots passed.
 
 | Synthetic cut | Runs | Target retry observed |
 | --- | ---: | --- |
@@ -210,6 +208,17 @@ Blood build profile. All 14 VM cuts and 14 recovery boots passed.
 | WAL fsync before acknowledgement, append and rotation | 2 | duplicate |
 | Acknowledgement, append and rotation | 2 | duplicate |
 | Checkpoint written, synced, renamed, directory synced | 4 | ok |
+| EIO, reopen, acknowledged duplicate, power loss | 2 | duplicate |
+| Same with rewrite disabled in the fixture | 2 | ok (expected loss) |
+
+The EIO cases place the target frame in a sparse initramfs file at WAL EOF
+instead of writing it to ext4. The first process reports a synthetic sync
+failure. A new process in the same VM reads that frame through the test
+overlay and replies duplicate. Power loss discards the overlay. With the
+rewrite disabled, the stock provider needs to apply the request again.
+With recovery enabled the receipt and mutation survive both cuts. This
+models clean cached data after failed writeback. It cannot establish the
+frequency of that failure on a physical device.
 
 The synced partial frame deliberately forces a torn suffix onto stable
 storage. The writeback case uses sync_file_range and requires at least one

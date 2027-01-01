@@ -1,5 +1,7 @@
 """Exercise enrollment with disposable issuers, keys and directories only."""
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, redirect_stderr, redirect_stdout
+from datetime import datetime, timedelta, timezone
 import fcntl
 import io
 import json
@@ -7,11 +9,13 @@ import os
 from pathlib import Path
 import select
 import shutil
+import signal
 import socket
 import ssl
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -21,6 +25,38 @@ HERE = Path(__file__).parent
 BK = os.environ.get("BK")
 LOADER = os.environ.get("BK_LOADER")
 ARCH = "arm64" if os.uname().machine == "aarch64" else "amd64"
+# Kill this process immediately before its Nth change to the filesystem, or
+# report how many changes a complete run makes when N is 0.
+CUT = """
+import os, signal, subprocess, sys, tempfile
+import enroll
+limit, seen, tempfile.tempdir = int(sys.argv[1]), 0, sys.argv[2]
+def cut(real, applies=lambda a: True):
+    def call(*args, **kwargs):
+        global seen
+        if applies(args):
+            seen += 1
+            if seen == limit:
+                os.kill(os.getpid(), signal.SIGKILL)
+        return real(*args, **kwargs)
+    return call
+for name in ("mkdir", "symlink", "replace", "fsync", "unlink", "rmdir"):
+    setattr(os, name, cut(getattr(os, name)))
+subprocess.run = cut(subprocess.run, lambda a: a[0][1] in ("genpkey", "req"))
+code = enroll.main(sys.argv[3:])
+print(seen)
+sys.exit(code)
+"""
+
+
+def resign(pem, issuer, start, end):
+    """Give a certificate another validity period. Needs OpenSSL 3.4 or later."""
+    signer = ["-signkey", issuer/"ca.key"] if pem.name == "ca.pem" else \
+        ["-CA", issuer/"ca.pem", "-CAkey", issuer/"ca.key"]
+    now = datetime.now(timezone.utc)
+    dates = [(now + timedelta(seconds=s)).strftime("%Y%m%d%H%M%SZ") for s in (start, end)]
+    subprocess.run(["openssl", "x509", "-in", pem, *signer, "-not_before", dates[0], "-not_after", dates[1],
+                    "-copy_extensions", "copyall", "-out", pem], check=True, capture_output=True)
 
 
 def snapshot(root):
@@ -47,6 +83,21 @@ class Case(unittest.TestCase):
         self.assertEqual(rc, code, (args, out.getvalue(), err.getvalue()))
         self.assertNotIn("PRIVATE KEY", out.getvalue() + err.getvalue())
         return out.getvalue() + err.getvalue()
+
+    def fingerprint(self, issuer):
+        return enroll.fingerprint(issuer/"ca.pem")
+
+    def replacement(self, name="new", cluster="red"):
+        """Create another issuer and return the arguments that select it."""
+        issuer = self.tmp/name
+        said = self.cli("init-ca", issuer, cluster)
+        self.assertIn(f"issuer sha256 {self.fingerprint(issuer)}\n", said)
+        return issuer, "--sha256", self.fingerprint(issuer)
+
+    def expire_issuer(self, root):
+        """Expire the issuer and the copy a node installed from it."""
+        resign(self.issuer/"ca.pem", self.issuer, -7200, -3600)
+        shutil.copyfile(self.issuer/"ca.pem", (root/"ca.pem").resolve())
 
     def node(self, name="node", role="combined", cluster="red", node="n1"):
         root = self.tmp/name
@@ -190,6 +241,130 @@ class Enrollment(Case):
             self.assertEqual(subprocess.run(loader, cwd=admin, timeout=10).returncode, 1)
 
 
+class Recovery(Case):
+    def test_expired_issuer_is_replaced(self):
+        self.cli("enroll", self.issuer, self.root)
+        self.expire_issuer(self.root)
+        for command in ("check", "renew"):
+            args = (self.root,) if command == "check" else (self.issuer, self.root)
+            self.assertIn("expired", self.refused(self.root, command, *args, code=77))
+        # The expired issuer itself can never be selected.
+        self.refused(self.root, "replace-ca", self.issuer, self.root,
+                     "--sha256", self.fingerprint(self.issuer), code=77)
+        new, *confirm = self.replacement()
+        self.cli("replace-ca", new, self.root, *confirm)
+        self.assertIn(confirm[1], self.cli("check", self.root))
+        self.assertEqual(len(list((self.root/"credentials").iterdir())), 2)
+        self.cli("renew", new, self.root)
+
+    def test_lost_issuer_is_replaced_and_a_backup_still_renews(self):
+        self.cli("enroll", self.issuer, self.root)
+        backup = self.tmp/"backup"
+        shutil.copytree(self.issuer, backup)
+        shutil.rmtree(self.issuer)
+        self.refused(self.root, "renew", self.issuer, self.root, code=75)
+        self.cli("renew", backup, self.root)
+        new, *confirm = self.replacement()
+        self.cli("replace-ca", new, self.root, *confirm)
+        self.refused(self.root, "renew", backup, self.root, code=65)
+        # Repeating a completed replacement, as after a lost result, is safe.
+        self.cli("replace-ca", new, self.root, *confirm)
+        self.cli("check", self.root)
+
+    def test_replacement_needs_the_confirmed_issuer(self):
+        new, *confirm = self.replacement()
+        self.refused(self.root, "replace-ca", new, self.root, *confirm, code=65)
+        self.cli("enroll", self.issuer, self.root)
+        self.refused(self.root, "replace-ca", new, self.root, code=64)
+        self.refused(self.root, "replace-ca", new, self.root, "--sha256", "00", code=64)
+        self.assertIn("--sha256", self.refused(self.root, "replace-ca", new, self.root, "--sha256",
+                                               self.fingerprint(self.issuer), code=65))
+        blue, *other = self.replacement("blue", "blue")
+        self.refused(self.root, "replace-ca", blue, self.root, *other, code=65)
+        fd = os.open(self.root, os.O_RDONLY)
+        fcntl.flock(fd, fcntl.LOCK_SH)
+        self.refused(self.root, "replace-ca", new, self.root, *confirm, code=75)
+        os.close(fd)
+        spaced = ":".join(confirm[1][i:i+2] for i in range(0, 64, 2)).upper()
+        self.cli("replace-ca", new, self.root, "--sha256", spaced)
+
+    def test_admin_moves_to_the_same_cluster_only(self):
+        admin = self.tmp/"admin"
+        admin.mkdir(mode=0o700)
+        self.cli("enroll", self.issuer, admin, "--admin")
+        self.expire_issuer(admin)
+        blue, *other = self.replacement("blue", "blue")
+        self.refused(admin, "replace-ca", blue, admin, "--admin", *other, code=65)
+        new, *confirm = self.replacement()
+        self.cli("replace-ca", new, admin, "--admin", *confirm)
+        self.cli("check", admin, "--admin")
+        if LOADER:
+            self.assertEqual(subprocess.run([LOADER, "2", "red", ""], cwd=admin, timeout=10).returncode, 0)
+
+    def test_kill_before_every_change(self):
+        """SIGKILL at each step leaves one complete set that F accepts, then retry succeeds."""
+        env = {**os.environ, "PYTHONPATH": str(HERE), "PYTHONDONTWRITEBYTECODE": "1"}
+        enrolled = self.node("enrolled")
+        self.cli("enroll", self.issuer, enrolled)
+        new, *confirm = self.replacement()
+
+        def run(limit, scratch, root, command):
+            issuer, extra = (new, confirm) if command == "replace-ca" else (self.issuer, ())
+            return subprocess.run([sys.executable, "-B", "-c", CUT, str(limit), scratch, command, issuer,
+                                   root, *extra], env=env, capture_output=True, text=True, timeout=60)
+
+        def state(root):
+            check = subprocess.run([sys.executable, "-B", HERE/"enroll.py", "check", root],
+                                   env=env, capture_output=True, text=True, timeout=60)
+            doctor = subprocess.run([BK, "doctor"], cwd=root, capture_output=True, timeout=10).returncode \
+                if BK else None
+            return check.returncode, doctor
+
+        def trial(job):
+            command, limit, clean = job
+            scratch = Path(tempfile.mkdtemp(dir=self.tmp))
+            root = scratch/"node"
+            shutil.copytree(clean, root, symlinks=True)
+            killed = run(limit, scratch, root, command)
+            self.assertEqual(killed.returncode, -9, (job, killed.stderr))
+            code, doctor = state(root)
+            names = enroll.files(enroll.SERVICES["combined"])
+            if code:
+                # Only a first enrollment may have nothing installed.
+                self.assertEqual((command, code, doctor), ("enroll", 65, 77 if BK else None), job)
+                changed = False
+            else:
+                self.assertEqual(doctor, 0 if BK else None, job)
+                old = [(clean/n).read_bytes() if (clean/n).exists() else None for n in names]
+                differs = [(root/n).read_bytes() != o for n, o in zip(names, old)]
+                changed = any(differs)
+                # Renewal keeps ca.pem. Everything else changes together.
+                self.assertEqual(differs, [changed and command != "renew"] + [changed]*4, job)
+            retry = "renew" if command == "enroll" and not code else command
+            again = run(0, scratch, root, retry)
+            self.assertEqual(again.returncode, 0, (job, again.stderr))
+            self.assertEqual(state(root), (0, 0 if BK else None), job)
+            self.assertEqual(len(list((root/"credentials").iterdir())), 2, job)
+            return changed
+
+        jobs = []
+        for command, clean in (("enroll", self.root), ("renew", enrolled), ("replace-ca", enrolled)):
+            scratch = Path(tempfile.mkdtemp(dir=self.tmp))
+            shutil.copytree(clean, scratch/"node", symlinks=True)
+            total = run(0, scratch, scratch/"node", command)
+            self.assertEqual(total.returncode, 0, total.stderr)
+            steps = int(total.stdout.splitlines()[-1])
+            self.assertGreater(steps, 12)
+            jobs += [(command, n, clean) for n in range(1, steps + 1)]
+        with ThreadPoolExecutor(min(6, os.cpu_count() or 1)) as pool:
+            outcomes = list(pool.map(trial, jobs))
+        for command in ("enroll", "renew", "replace-ca"):
+            seen = [changed for job, changed in zip(jobs, outcomes) if job[0] == command]
+            # One commit point, with cuts tested on both sides of it.
+            self.assertEqual(seen, sorted(seen), command)
+            self.assertEqual(set(seen), {False, True}, command)
+
+
 class Failures(Case):
     def test_failure_at_every_openssl_call(self):
         """Fail each provider invocation in turn for first and later issuance."""
@@ -238,6 +413,12 @@ class Failures(Case):
         self.assertTrue(old.is_dir())
         self.assertNotEqual(old, (self.root/"ca.pem").resolve().parent)
         self.cli("check", self.root)
+        # The old set may still be the durable one. Keep it until that is settled.
+        with mock.patch.object(enroll, "sync", broken):
+            self.refused(self.root, "renew", self.issuer, self.root, code=70)
+        self.assertTrue(old.is_dir())
+        self.cli("renew", self.issuer, self.root)
+        self.assertFalse(old.exists())
 
     def test_kill_around_commit(self):
         """Abrupt exit leaves the old or new complete generation, then retry succeeds."""
@@ -273,19 +454,19 @@ class Runtime(Case):
         return p.stdout
 
     @contextmanager
-    def running(self):
+    def running(self, code=0):
         p = subprocess.Popen([BK, "start"], cwd=self.root, stdin=subprocess.PIPE,
                              stdout=subprocess.PIPE, bufsize=0)
         try:
-            port = 0
+            port, self.supervisor, self.pids = 0, p, {}
             for role in ("server", "worker"):
                 self.assertTrue(select.select([p.stdout], [], [], 10)[0], "readiness timeout")
                 line = p.stdout.readline().decode().split()
                 self.assertEqual(line[:2], ["ready", role])
-                port = port or int(line[3])
+                port, self.pids[role] = port or int(line[3]), int(line[2])
             yield port
             p.stdin.close()
-            self.assertEqual(p.wait(10), 0)
+            self.assertEqual(p.wait(10), code)
         finally:
             if p.poll() is None:
                 p.kill()
@@ -293,14 +474,83 @@ class Runtime(Case):
             p.stdin.close()
             p.stdout.close()
 
-    def serial(self, port):
+    def serial(self, port, credentials=None, verify=True):
         ctx = ssl.create_default_context(cafile=self.root/"ca.pem")
-        ctx.load_cert_chain(self.root/"worker.pem", self.root/"worker.key")
+        if not verify:
+            ctx.check_hostname, ctx.verify_mode = False, ssl.CERT_NONE
+        credentials = credentials or self.root
+        ctx.load_cert_chain(credentials/"worker.pem", credentials/"worker.key")
         with socket.create_connection(("127.0.0.1", port), timeout=5) as raw:
             with ctx.wrap_socket(raw, server_hostname="red.bk.test") as client:
                 client.sendall(b"GET / HTTP/1.1\r\n\r\n")
                 self.assertTrue(client.recv(100).startswith(b"HTTP/1.1 403"))
-                return client.getpeercert()["serialNumber"]
+                return client.getpeercert().get("serialNumber")
+
+    def saved(self, name):
+        """Copy the installed credentials out of the node directory."""
+        return Path(shutil.copytree((self.root/"ca.pem").resolve().parent, self.tmp/name))
+
+    def rejected(self, port, **kwargs):
+        # A TLS 1.3 server refuses the client after the client's handshake
+        # completes, so this can surface as an alert, a reset or a broken pipe.
+        with self.assertRaises((ssl.SSLError, ConnectionResetError, BrokenPipeError)) as caught:
+            self.serial(port, **kwargs)
+        return str(caught.exception)
+
+    def test_expiry_while_running_then_renewal(self):
+        self.cli("enroll", self.issuer, self.root)
+        valid = self.saved("valid")
+        expiry = time.time() + 12
+        for name in ("server", "worker"):
+            resign((self.root/f"{name}.pem").resolve(), self.issuer, -60, 12)
+        with self.running(code=70) as port:
+            self.serial(port)
+            self.assertLess(time.time(), expiry, "too slow to observe the valid period")
+            time.sleep(max(0, expiry + 1.5 - time.time()))
+            # F refuses the expired client and clients refuse the expired server.
+            self.rejected(port, verify=False)
+            self.assertIn("expired", self.rejected(port, credentials=valid))
+            self.serial(port, credentials=valid, verify=False)
+            self.bk("doctor", code=77)
+            self.refused(self.root, "renew", self.issuer, self.root, code=75)
+            # A requested restart fails its preflight and keeps the old process.
+            self.supervisor.stdin.write(b"w")
+            self.assertFalse(select.select([self.supervisor.stdout], [], [], 1)[0])
+            os.kill(self.pids["worker"], 0)
+            # An unexpected exit cannot be recovered, so the whole node stops.
+            os.kill(self.pids["worker"], signal.SIGKILL)
+            self.assertEqual(self.supervisor.wait(20), 70)
+        self.bk("start", code=77)
+        self.cli("renew", self.issuer, self.root)
+        self.bk("doctor")
+        with self.running() as port:
+            self.serial(port)
+
+    def test_expired_issuer_then_replacement(self):
+        self.cli("enroll", self.issuer, self.root)
+        self.expire_issuer(self.root)
+        for command in ("doctor", "start"):
+            self.bk(command, code=77)
+        self.refused(self.root, "renew", self.issuer, self.root, code=77)
+        new, *confirm = self.replacement()
+        self.cli("replace-ca", new, self.root, *confirm)
+        self.bk("doctor")
+        with self.running() as port:
+            self.serial(port)
+
+    def test_replaced_issuer_is_no_longer_trusted(self):
+        self.cli("enroll", self.issuer, self.root)
+        old = self.saved("old")
+        with self.running() as port:
+            self.serial(port, credentials=old)
+        new, *confirm = self.replacement()
+        self.cli("replace-ca", new, self.root, *confirm)
+        with self.running() as port:
+            self.serial(port)
+            # Unexpired credentials from the old issuer fail in both directions.
+            self.rejected(port, credentials=old, verify=False)
+            self.assertEqual(self.bk("doctor").count("running"), 2)
+            self.serial(port)
 
     def test_enroll_serve_drain_renew_serve(self):
         for name in ("intent", "identity"):

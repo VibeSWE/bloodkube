@@ -17,11 +17,28 @@ os.chdir(work)
 
 def build():
     subprocess.run(["blood", "build", "--offline", "-o", "provider"], check=True)
-    # Add blocking serial markers only to a second copy in the staging area.
+    # Only the second staged copy has hooks. Recovery after power loss uses stock.
     io = Path("io.c")
     source = io.read_text()
+    # Model an error that left a clean readable page without durable data.
+    # A sparse initramfs file overlays EOF across processes in this boot only.
+    source = source.replace("    return done;", '''
+    if (done < n) {
+        int cache = open("/volatile", O_RDONLY);
+        if (cache >= 0) {
+            ssize_t extra = pread(cache, p + done, n - done, pos + done);
+            close(cache);
+            if (extra < 0) return -1;
+            done += extra;
+        }
+    }
+    return done;''')
+    source = source.replace("    int flags = fcntl(fd, F_GETFL);", '''
+    if (!strcmp(getenv("POWER_CUT"), "control") && !access("/volatile", F_OK))
+        return 0; // Negative control simulates the old fsync-only recovery.
+    int flags = fcntl(fd, F_GETFL);''')
+    source = source.replace("#include <stdio.h>", "#include <stdio.h>\n#include <stdlib.h>\n#include <errno.h>")
     source = source.replace("int bk_a_write(", '''
-#include <stdlib.h>
 static int pending;
 static void cut(const char *name) {
     if (!strcmp(name, getenv("POWER_CUT"))) {
@@ -31,6 +48,14 @@ static void cut(const char *name) {
 }
 int bk_a_write(''')
     source = source.replace("    return write(fd, p, n) == (ssize_t)n ? 0 : -1;", '''
+    if (!strcmp(getenv("POWER_CUT"), "failed") || !strcmp(getenv("POWER_CUT"), "control")) {
+        int cache = open("/volatile", O_CREAT | O_EXCL | O_WRONLY, 0600);
+        if (cache < 0 || pwrite(cache, p, n, lseek(fd, 0, SEEK_END)) != (ssize_t)n)
+            return -1;
+        close(cache);
+        pending = 2;
+        return 0;
+    }
     if (!strcmp(getenv("POWER_CUT"), "partial")) {
         if (write(fd, p, n/2) != (ssize_t)(n/2) || fsync(fd)) return -1;
         cut("partial");
@@ -45,6 +70,7 @@ int bk_a_write(''')
     }
     return 0;''')
     source = source.replace("return fsync(fd);", '''
+    if (pending == 2) { errno = EIO; return -1; }
     int rc = fsync(fd);
     if (pending && !rc) cut("synced");
     return rc;''')
@@ -148,6 +174,7 @@ def fixture(rotation):
 def exercise(rotation):
     image, base = fixture(rotation)
     points = ["cached", "partial", "written", "synced", "ack"]
+    points += ["failed", "control"]
     if rotation:
         points += ["copied", "stable", "renamed", "durable"]
     for point in points:
@@ -156,8 +183,11 @@ def exercise(rotation):
             assert dirty > 0, "expected volatile block writes before fsync"
         if point == "ack":
             assert out[-1]["outcome"]["value"] == str(base+3)
-        assert len(out) == 3 + (point == "ack") and all(
-            r["outcome"]["code"] == "ok" for r in out), (point, out)
+        retrying = point in ("failed", "control")
+        codes = ["ok"] * (3 + (point == "ack"))
+        if retrying:
+            codes.append("duplicate")
+        assert [r["outcome"]["code"] for r in out] == codes, (point, out)
         assert [r["cursor"] for r in out[:3]] == [base+1, base+2, base+2]
         # A rename before the directory barrier can expose either full image.
         expected = "legacy"
@@ -167,7 +197,7 @@ def exercise(rotation):
         snap, expired, replay, create, delete, compact, retry, final = replies
         committed = snap["cursor"] == base+3
         if point != "written":
-            assert committed == (point in ("synced", "ack")), (point, snap)
+            assert committed == (point in ("synced", "ack", "failed")), (point, snap)
         assert snap["cursor"] == base + 2 + committed
         assert expired["outcome"]["retry"] == "relist"
         assert [e["deleted"] for e in replay["events"]] == ([True, False] if committed else [True])
@@ -191,4 +221,4 @@ print("kernel", kernel, "host", platform.release(), flush=True)
 files = build()
 exercise(False)
 exercise(True)
-print("14 VM cuts + 14 recovery boots passed")
+print("18 VM cuts + 18 recovery boots passed")

@@ -41,6 +41,15 @@ int64_t bk_a_read(int fd, uint64_t pos, char *p, size_t n) {
     }
     return done;
 }
+// Linux pwrite honors O_APPEND. The open description is private under
+// the store lock. Restore its flags before allowing another proposal.
+int bk_a_rewrite(int fd, uint64_t pos, const char *p, size_t n) {
+    int flags = fcntl(fd, F_GETFL);
+    if (flags < 0 || fcntl(fd, F_SETFL, flags & ~O_APPEND)) return -1;
+    ssize_t written = pwrite(fd, p, n, pos);
+    if (fcntl(fd, F_SETFL, flags)) return -1;
+    return written == (ssize_t)n ? 0 : -1;
+}
 int bk_a_trim(int fd, uint64_t n) { return ftruncate(fd, n); }
 int bk_a_write(int fd, const char *p, size_t n) {
     return write(fd, p, n) == (ssize_t)n ? 0 : -1;

@@ -97,9 +97,12 @@ def check_power_log(power, lines):
     require(lines == expected, "power log differs from evidence")
 
 
-def check_candidate(power, guest, native):
-    require(native["artifact"]["source_sha256"] ==
-            "bab911c4c6f7b121eec44305a6a86a19293a0f39039237dec84452ffce162111", "not C7 staged sources")
+C7_SOURCE = "bab911c4c6f7b121eec44305a6a86a19293a0f39039237dec84452ffce162111"
+C9_SOURCE = "ccfa18e8da20fd8adc030ade9cef1665b1c4460a6eb21ea8e19682b40636241a"
+
+
+def check_candidate(power, guest, native, source=C7_SOURCE):
+    require(native["artifact"]["source_sha256"] == source, "wrong staged sources")
     require(power["artifact"]["sha256"] == guest["artifact"]["sha256"] == native["artifact"]["sha256"],
             "power run used a different candidate")
     require(power["arch"] == guest["arch"] and power["kernel_sha256"] == guest["kernel_sha256"],

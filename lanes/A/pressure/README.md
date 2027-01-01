@@ -1,4 +1,4 @@
-# C8 P1: disk-full and unavailable storage
+# C9 disk-full and unavailable storage
 
 These tests run the actual lane A provider (Blood state machine plus `io.c`)
 through its normal stdin/stdout driver. Run from the repository root on Linux
@@ -31,11 +31,11 @@ The UID 0 inside the namespace maps to the calling user.
 
 The shim only touches `store.wal`, `store.wal.next` and directory descriptors.
 Each injected case asserts that the fault fired. Recovery checks and retries run
-the stock binary without the shim, except the traced retry in the known gap.
+the stock binary without the shim, except the traced recovery retries.
 
 ## Results
 
-Local run on x86-64 Linux 7.2.5-3-omarchy, Blood 0.0.30 (#b8fdad4c). All passed.
+Local run on x86-64 Linux 7.2.5-3-omarchy, Blood 0.0.30 (#325abf0a). All passed.
 
 * **Append, 9 cases.** Failed write, short write or failed fsync, each with
   three errnos, on the second of three mutations. Only the first was
@@ -64,25 +64,27 @@ Negative controls were run by hand on private copies. Ignoring the append
 fsync result, ignoring the write result, and removing the poison flag each
 made this suite fail.
 
-## Known gap: retry after a failed fsync
+## Recovery after failed writeback
 
-No mutation was acknowledged by the session that saw the error. The next
-session is weaker. After a failed WAL fsync the complete entry can still be
-readable from the page cache. Recovery reads it, calls fsync once on a new
-descriptor and then acknowledges the retry as duplicate. The suite traces this:
-one successful fsync and no rewrite of the entry.
+A failed fsync may leave the last proposal readable in clean cache pages.
+The provider poisons the session before it attempts any append. There can
+be at most one uncertain proposal. On reopen under the exclusive lock,
+recovery validates the chain, truncates any incomplete suffix and rewrites
+the last complete proposal in place from its original JSON bytes and validated
+header fields. Checkpoint bytes are never treated as proposals. A full write
+and successful fsync are required before any read, duplicate or new proposal.
+Every restart with a proposal now writes at most 65,552 bytes and can advance
+the WAL mtime even with no logical change.
 
-On Linux a failed writeback can leave those pages marked clean, and an error
-already reported may not be reported again to a new descriptor. That fsync can
-then succeed without the entry reaching storage, and a later power loss could
-drop an acknowledged write. This applies to delayed ENOSPC (for example thin
-provisioning) as well as EIO. The loss itself was not reproduced here: the
-trace shows the missing rewrite, and the rest follows from kernel behaviour.
+For ENOSPC, EDQUOT and EIO the tests follow a failed append sync with two
+failed rewrites, a failed recovery sync and a short rewrite. All 12 reopen
+attempts return no result. The next retry must show rewrite then sync and
+return duplicate with identical WAL bytes. Six more directory sync errors
+after failed checkpoint publication block startup until the directory barrier
+succeeds. The old and new images represent the same committed prefix.
 
-A possible fix in lane A is to rewrite the final complete frame before the
-recovery fsync, so its pages are dirty again. That is outside this packet. The
-KNOWN GAP case asserts today's behaviour and must change with any fix.
-A failed directory fsync after rename deserves the same review.
+See the [power-cut fixture](../README.md#vm-power-cuts) for the synthetic
+clean-cache overlay and its fsync-only negative control.
 
 ## Boundaries
 
@@ -93,6 +95,6 @@ A failed directory fsync after rename deserves the same review.
   threshold every mutation fails, including delete and compact. Only external
   space recovers it.
 * If a data volume is not mounted but its mountpoint is writable, the provider
-  starts an empty store there. Keep the bare mountpoint unwritable.
+  starts an empty store there. Use the [installed service guard](../../F/ops/README.md) and keep the bare mountpoint unwritable.
 * The API server and other integration callers were not exercised.
 * Only x86-64 ran.

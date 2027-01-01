@@ -1,11 +1,13 @@
 """The unit under a real systemd user manager that exists only for this test.
 
 bwrap supplies private PID, network, IPC and cgroup namespaces, empty /run and
-/tmp and a temporary home. The host's service managers are never contacted.
+/tmp and a temporary home. The state lives on a tmpfs "disk" bound into it. The host's service managers are never contacted.
 """
+import ctypes
 import json
 import os
 from pathlib import Path
+import pwd
 import shutil
 import signal
 import subprocess as sp
@@ -38,6 +40,7 @@ def outer(binary):
             args = ['bwrap', '--unshare-user', '--unshare-pid', '--unshare-net', '--unshare-ipc', '--unshare-cgroup',
                     '--die-with-parent', '--clearenv', '--ro-bind', '/', '/', '--dev', '/dev', '--proc', '/proc',
                     '--tmpfs', '/tmp', '--tmpfs', '/run', '--dir', '/run/systemd/system',
+                    '--tmpfs', '/var/lib/systemd', '--dir', '/var/lib/systemd/linger', '--cap-add', 'CAP_SYS_ADMIN',
                     '--bind', temp, '/tmp/home', '--ro-bind', str(binary), '/tmp/bloodkube',
                     '--ro-bind', str(REPO), '/tmp/repo', '--bind', str(group), '/sys/fs/cgroup',
                     '--setenv', 'HOME', '/tmp/home', '--setenv', 'XDG_RUNTIME_DIR', '/tmp/home/run',
@@ -62,6 +65,33 @@ STATE = HOME/'.local/state/bloodkube'
 WORK = STATE/'workload'
 ADMIN, ISSUER, LOG = HOME/'admin', HOME/'issuer', HOME/'node.log'
 UNIT = 'bloodkube.service'
+DISKS = Path('/tmp/disks')
+LIBC = ctypes.CDLL(None, use_errno=True)
+
+
+def mount(source, target, kind=None, flags=0):
+    if LIBC.mount(os.fsencode(source), os.fsencode(target), kind, flags, None):
+        raise OSError(ctypes.get_errno(), f'mount {target}')
+
+
+def disks():
+    """Make three filesystems. Only this process keeps the right to mount."""
+    os.unshare(os.CLONE_NEWNS)
+    assert LIBC.prctl(47, 4, 0, 0, 0) == 0      # PR_CAP_AMBIENT_CLEAR_ALL
+    for name in ('main', 'swapped', 'new'):
+        (DISKS/name).mkdir(parents=True)
+        mount('disk', DISKS/name, b'tmpfs')
+    STATE.parent.mkdir(parents=True)
+    attach('main')
+
+
+def attach(name):
+    mount(DISKS/name, STATE.parent, flags=4096)     # MS_BIND
+
+
+def detach():
+    if LIBC.umount2(os.fsencode(STATE.parent), 0):
+        raise OSError(ctypes.get_errno(), 'umount')
 
 
 def systemctl(*args, check=True):
@@ -100,8 +130,8 @@ def enroll(*args):
     sp.run([PYTHON, '-B', LANE/'enrollment/enroll.py', *args], check=True, stdout=sp.DEVNULL, timeout=60)
 
 
-def install():
-    return ops('install', '/tmp/bloodkube', 'red', 'n1', 'combined')
+def install(*extra):
+    return ops('install', '/tmp/bloodkube', 'red', 'n1', 'combined', *extra)
 
 
 def inside(*command):
@@ -156,17 +186,96 @@ def members():
     return set(Path('/sys/fs/cgroup'+show('ControlGroup'), 'cgroup.procs').read_text().split())
 
 
+def log_to_file():
+    """A drop-in replaces the absent journal, and must survive reinstallation."""
+    dropin = HOME/f'.config/systemd/user/{UNIT}.d/log.conf'
+    dropin.parent.mkdir()
+    dropin.write_text(f'[Service]\nStandardOutput=append:{LOG}\nStandardError=inherit\n')
+    return dropin
+
+
+def leave(process):
+    systemctl('stop', UNIT)
+    systemctl('exit', check=False)
+    process.wait(timeout=60)
+
+
+def refusing():
+    """Wait until the service has been refused and has tried again."""
+    first = int(show('NRestarts'))
+    until(lambda: int(show('NRestarts')) > first+1 and show('ExecMainStatus') == '75', 'storage refusal')
+    assert not (STATE/'api/store.wal.next').exists() and not port()
+
+
+def storage(process, expected, before):
+    # Lost while stopped, with a writable empty directory in its place.
+    systemctl('stop', UNIT)
+    detach()
+    STATE.mkdir(mode=0o700)
+    systemctl('start', UNIT, check=False)
+    refusing()
+    assert not list(STATE.iterdir())
+    attach('swapped')
+    shutil.copytree(DISKS/'main/bloodkube', STATE, symlinks=True)
+    refusing()
+    detach()
+    attach('main')      # no start command follows
+    assert serving()[::2] == expected and revision() == before
+    print('PASS missing, empty and swapped storage refused, returned storage started by itself')
+
+    leave(process)
+    detach()
+    process = manager()
+    refusing()
+    assert not list(STATE.iterdir())
+    attach('main')
+    assert serving()[::2] == expected and revision() == before
+    print('PASS a boot before the storage was mounted waited for it')
+    return process
+
+
+def clean_host(process, expected, before):
+    """Keep only the archive, the issuer and the administrator's client."""
+    archive = HOME/'last.tar'
+    systemctl('stop', UNIT)
+    ops('backup', STATE, archive)
+    leave(process)
+    detach()
+    for name in ('.config', '.local'):
+        shutil.rmtree(HOME/name)
+    LOG.unlink()
+    STATE.parent.mkdir(parents=True)
+    attach('new')
+    process = manager()
+    assert show('LoadState') == 'not-found'
+    ops('restore', '/tmp/bloodkube', archive, STATE)
+    enroll('enroll', ISSUER, STATE)
+    assert 'enroll this node' not in install('--mount', STATE.parent)
+    log_to_file()
+    systemctl('daemon-reload')
+    systemctl('enable', UNIT)
+    systemctl('start', UNIT)
+    assert serving()[::2] == expected and revision() == before
+    linger = Path('/var/lib/systemd/linger', pwd.getpwuid(os.getuid()).pw_name)
+    assert 'failed  lingering' in ops('boot-check', code=75)
+    linger.touch()      # what loginctl enable-linger records
+    assert 'failed' not in ops('boot-check')
+    leave(process)
+    process = manager()
+    assert serving()[::2] == expected and revision() == before
+    print('PASS restored on a clean host with a new disk, and started again at the next boot')
+    return process
+
+
 def inner():
+    disks()
     process = manager()
     assert 'enroll this node' in install()
     enroll('init-ca', ISSUER, 'red')
     enroll('enroll', ISSUER, STATE)
     ADMIN.mkdir(mode=0o700)
     enroll('enroll', ISSUER, ADMIN, '--admin')
-    # A drop-in replaces the absent journal, and must survive reinstallation.
-    dropin = HOME/f'.config/systemd/user/{UNIT}.d/log.conf'
-    dropin.parent.mkdir()
-    dropin.write_text(f'[Service]\nStandardOutput=append:{LOG}\nStandardError=inherit\n')
+    dropin = log_to_file()
     sp.run(['systemd-analyze', '--user', 'verify', HOME/'.config/systemd/user'/UNIT], check=True)
     systemctl('daemon-reload')
     systemctl('enable', UNIT)
@@ -207,7 +316,7 @@ def inner():
     archive = HOME/'node.tar'
     ops('backup', STATE, archive)
     assert b'PRIVATE KEY' not in archive.read_bytes()
-    STATE.rename(HOME/'old')
+    STATE.rename(STATE.with_name('old'))
     ops('restore', '/tmp/bloodkube', archive, STATE)
     systemctl('start', UNIT, check=False)
     until(lambda: show('ActiveState') == 'failed', 'credential failure')
@@ -224,9 +333,8 @@ def inner():
     process = manager()     # no start command follows
     assert serving()[::2] == (uid, marker) and revision() == before
     print('PASS a new user manager started the enabled node')
-    systemctl('stop', UNIT)
-    systemctl('exit', check=False)
-    process.wait(timeout=60)
+    process = storage(process, (uid, marker), before)
+    leave(clean_host(process, (uid, marker), before))
 
 
 if __name__ == '__main__':

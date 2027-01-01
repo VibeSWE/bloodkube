@@ -14,7 +14,7 @@ static void check(int ok, const char *what) {
     }
 }
 
-static void batch(const char *name, const char *input) {
+static int batch_status(const char *name, const char *input) {
     int pid = fork();
     check(pid >= 0, "fork");
     if (!pid) {
@@ -25,6 +25,11 @@ static void batch(const char *name, const char *input) {
     }
     int status;
     check(waitpid(pid, &status, 0) == pid, "waitpid");
+    return status;
+}
+
+static void batch(const char *name, const char *input) {
+    int status = batch_status(name, input);
     if (status) { dprintf(2, "%s status %d\n", name, status); _exit(1); }
 }
 
@@ -46,6 +51,14 @@ int main(int argc, char **argv) {
     } else {
         batch("/provider", "/prefix");
         setenv("POWER_CUT", argv[2], 1);
+        if (!strcmp(argv[2], "failed") || !strcmp(argv[2], "control")) {
+            int status = batch_status("/instrumented", argv[1]);
+            check(WIFEXITED(status) && WEXITSTATUS(status) != 0, "expected sync error");
+            check(!access("/volatile", F_OK), "missing transient frame");
+            batch("/instrumented", argv[1]);
+            dprintf(1, "CUT %s\n", argv[2]);
+            for (;;) pause();
+        }
         batch(!strcmp(argv[2], "ack") ? "/provider" : "/instrumented", argv[1]);
         dprintf(1, "CUT ack\n");
     }

@@ -6,11 +6,13 @@ Requires the openssl 3 command. Uses no network and no elevated privilege.
 import argparse
 from contextlib import contextmanager
 import fcntl
+import hashlib
 import os
 from pathlib import Path
 import re
 import secrets
 import shutil
+import ssl
 import stat
 import subprocess
 import sys
@@ -108,6 +110,10 @@ def certificate(path):
     return openssl("x509", "-in", path, what=f"read {path}")
 
 
+def fingerprint(path):
+    return hashlib.sha256(ssl.PEM_cert_to_DER_cert(certificate(path))).hexdigest()
+
+
 def extension(path, name):
     return " ".join(openssl("x509", "-in", path, "-noout", "-ext", name, what=f"read {path}").split())
 
@@ -196,13 +202,14 @@ def init_ca(args):
               "basicConstraints=critical,CA:TRUE,pathlen:0\nkeyUsage=critical,keyCertSign,cRLSign\n")
         check_ca(stage/"ca.pem", args.cluster)
         key_matches(stage/"ca.pem", stage/"ca.key")
+        identity = fingerprint(stage/"ca.pem")
         for path in (stage/"ca.key", stage/"ca.pem", stage):
             sync(path)
         os.rename(stage, target)
         sync(target.parent)
     finally:
         shutil.rmtree(stage, ignore_errors=True)
-    print(f"issuer created for {args.cluster}: {target}")
+    print(f"issuer created for {args.cluster}: {target}\nissuer sha256 {identity}")
 
 
 def issuer_cluster(path):
@@ -266,11 +273,14 @@ def installed(root, names):
 
 
 def prune(store, keep):
-    for path in store.iterdir():
-        if path.name == PENDING:
-            path.unlink()
-        elif GENERATION.fullmatch(path.name) and path.name != keep:
-            shutil.rmtree(path)
+    (store/PENDING).unlink(missing_ok=True)
+    stale = [p for p in store.iterdir() if GENERATION.fullmatch(p.name) and p.name != keep]
+    if stale:
+        # A killed run may not have synced its commit. Power loss could then
+        # select the previous generation again, so confirm before deleting it.
+        sync(store)
+    for path in stale:
+        shutil.rmtree(path)
 
 
 def selected(store, stage):
@@ -319,14 +329,21 @@ def provision(args):
         cluster = owner
         check_ca(ca, cluster)
         key_matches(ca, key)
+        if args.command == "replace-ca":
+            require(fingerprint(ca) == args.sha256, CONFLICT, "issuer does not match --sha256")
         lasts(ca, args.days, "issuer expires before the requested certificate lifetime")
         current = installed(root, names)
         if args.command == "enroll":
             require(current is None, CONFLICT, "already enrolled. Use renew")
         else:
             require(current is not None, CONFLICT, "not enrolled. Use enroll")
-            require(certificate(current/"ca.pem") == certificate(ca), CONFLICT,
-                    "renewal requires the installed issuer")
+            if args.command == "renew":
+                require(certificate(current/"ca.pem") == certificate(ca), CONFLICT,
+                        "renewal requires the installed issuer")
+            elif args.admin:
+                # No identity names the cluster here. An expired issuer still does.
+                require(issuer_cluster(current/"ca.pem") == cluster, CONFLICT,
+                        "installed credentials belong to another cluster")
         store = root/STORE
         created = not store.exists()
         store.mkdir(mode=0o700, exist_ok=True)
@@ -376,6 +393,7 @@ def check(args):
             pem = current/f"{name}.pem"
             end = openssl("x509", "-in", pem, "-noout", "-enddate", what=f"read {pem}")
             print(f"{name} expires {end.strip().removeprefix('notAfter=')}", flush=True)
+        print(f"issuer sha256 {fingerprint(current/'ca.pem')}", flush=True)
         for name in ("ca", *names):
             lasts(current/f"{name}.pem", args.within, f"{name} expires within {args.within} days")
 
@@ -386,6 +404,13 @@ def days(low, high):
             raise argparse.ArgumentTypeError(f"expected {low} to {high} days")
         return int(text)
     return parse
+
+
+def digest(text):
+    value = text.replace(":", "").lower()
+    if not re.fullmatch(r"[0-9a-f]{64}", value):
+        raise argparse.ArgumentTypeError("expected a SHA-256 certificate fingerprint")
+    return value
 
 
 class Parser(argparse.ArgumentParser):
@@ -402,12 +427,16 @@ def main(argv=None):
     p.add_argument("cluster")
     p.add_argument("--days", type=days(1, 3650), default=3650)
     p.set_defaults(run=init_ca)
-    for name, text in (("enroll", "install first credentials"), ("renew", "replace keys and certificates")):
+    for name, text in (("enroll", "install first credentials"), ("renew", "replace keys and certificates"),
+                       ("replace-ca", "recover a stopped installation under another issuer")):
         p = commands.add_parser(name, help=text)
         p.add_argument("issuer", type=Path)
         p.add_argument("directory", type=Path)
         p.add_argument("--admin", action="store_true", help="use a separate admin client directory")
         p.add_argument("--days", type=days(1, 397), default=90)
+        if name == "replace-ca":
+            p.add_argument("--sha256", type=digest, required=True,
+                           help="fingerprint printed by init-ca, confirming the issuer to trust")
         p.set_defaults(run=provision)
     p = commands.add_parser("check", help="validate installed credentials")
     p.add_argument("directory", type=Path)

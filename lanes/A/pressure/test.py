@@ -148,17 +148,24 @@ def append():
     assert [code(r) for r in good(db, a, b)] == ["duplicate", "ok"]
     print("reply ENOSPC: committed without acknowledgement, retry was duplicate")
 
-    # Characterize a gap, see README. After a failed fsync, recovery relies on
-    # one later fsync of the new descriptor and never rewrites the last frame.
+    # A subsequent fsync alone cannot repair a failed writeback.
     for err in CODES:
         wal.write_bytes(after_a)
         bad(db, b, faults=f"fsync:store.wal:2:{err}")
+        uncertain = wal.read_bytes()  # b was proposed in a new leader term
+        assert uncertain.startswith(after_a) and len(uncertain) > len(after_a)
+        for rule in ["rewrite:store.wal:1", "rewrite:store.wal:1", "fsync:store.wal:1"]:
+            bad(db, b, LIST, faults=f"{rule}:{err}")
+            assert wal.read_bytes() == uncertain
+        bad(db, b, LIST, faults=f"rewrite:store.wal:1:{err}:half")
+        assert wal.read_bytes() == uncertain
         p = launch(db, b, faults="")
-        assert code(json.loads(p.stdout)) == "duplicate"
+        assert p.returncode == 0 and code(json.loads(p.stdout)) == "duplicate"
         calls = trace.read_text().splitlines()
-        assert calls.count("fsync store.wal ok") == 1
+        assert calls[-2:] == ["rewrite store.wal ok", "fsync store.wal ok"], calls
         assert not any(x.startswith(("write", "trim")) for x in calls), calls
-    print("KNOWN GAP: retry after failed fsync acknowledged with one fsync and no rewrite")
+        assert wal.read_bytes() == uncertain
+    print("retry: 3 failed syncs, 12 failed recoveries, exact rewrite and sync before duplicate")
 
 
 def rotation():
@@ -189,6 +196,10 @@ def rotation():
             else:
                 assert wal.read_bytes() == image, rule
             assert nxt.exists() == ("unlink" in rule), rule
+            if rule.startswith("fsync:dir:"):
+                for _ in range(2):
+                    bad(db, LIST, trigger, faults=f"fsync:dir:1:{err}")
+                    assert wal.read_bytes() == image
             done = image == rotated
             assert good(db, LIST, WATCH, cmd("watch", 250)) == (after if done else before), rule
             assert code(good(db, trigger)[0]) == ("duplicate" if done else "ok"), rule
