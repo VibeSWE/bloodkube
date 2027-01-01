@@ -21,7 +21,7 @@ pub fn main() fails { std.sys.IoError, std.Malformed, std.json.Bad } {
             if a[3] != "pending" && a[3] != "terminal" { std.os.exit(64) }
             dispatch_v0(a[1], a[2], "attempt", "${a[3]}-$cut")?
         } else if a.len() == 3 &&
-            (a[0] == "s3-guard" || a[0] == "s3-owner" || a[0] == "s3-attach" || a[0] == "s3-resume") {
+            (a[0] == "s4-guard" || a[0] == "s3-guard" || a[0] == "s3-owner" || a[0] == "s3-attach" || a[0] == "s3-resume") {
             if !(std.os.target() is .Linux) { std.os.exit(78) }
             owner_v0(a[0], a[1], a[2])?
         } else if a.len() == 4 && a[0] == "s3-v0" {

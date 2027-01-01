@@ -50,8 +50,9 @@ fn owner_v0(role: str, cluster: str, node: str)
     needs { std.sys.Fs, std.sys.Stdio, std.os.Libc, Linux }
     fails { std.sys.IoError, std.Malformed, std.json.Bad } {
     let a = owner_input(cluster, node)?
-    if role == "s3-owner" || role == "s3-guard" {
-        if role == "s3-guard" { Linux.guard() }
+    if role == "s3-owner" || role == "s3-guard" || role == "s4-guard" {
+        // s4-guard parks the active owner before the first gate byte.
+        if role != "s3-owner" { Linux.guard(if role == "s4-guard" { 1 } else { 0 }) }
         let record = owned_attempt(cluster, node, a)?
         Linux.owner_reply("$record\n")
         return

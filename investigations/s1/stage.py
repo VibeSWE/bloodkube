@@ -21,7 +21,7 @@ blood = replace_once(blood, """pub fn main() fails { std.sys.IoError, std.Malfor
     if std.os.target() is .Linux {""")
 # Extend the Linux service with owner.c and pause after the interrupted reader.
 blood = replace_once(blood, '    fn park() = "s2_park"\n', """    fn park() = "s2_park"
-    fn guard() = "s3_guard"
+    fn guard(cut: i32) = "s3_guard"
     fn adopted() -> i32 = "s3_adopted"
     fn owner_listen(pid: i32) = "s3_owner_listen"
     fn owner_serve(claim: [u8], record: [u8]) = "s3_owner_serve"
@@ -53,6 +53,11 @@ native = replace_once(native, "    CHECK(pipe2(output, O_CLOEXEC));", """    CHE
     extern int s3_standby(int input[2], int output[2]);
     probe = s3_standby(input, output);
     if (probe > 0) return probe;""")
+# An inert hook between the budget check and the first gate byte.
+launched = '    fprintf(stderr, "anchor=%d probe=%d %s\\n", getpid(), probe, DIGEST);\n'
+native = replace_once(native, launched, launched + """    extern void s3_launched(void);
+    s3_launched();
+""")
 (out / "native.c").write_text(replace_once(native, '"s2", arg,', '"sone", "oci-worker", arg,'))
 
 # Stage the shared version and DTOs without duplicating their definitions.

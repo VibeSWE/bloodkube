@@ -22,21 +22,63 @@
 
 #define CHECK(expr) do { if ((expr) < 0) err(1, "%s", #expr); } while (0)
 enum { PAUSE = 60, FINISH = 30, REPLY = 10, TERMINAL = 45, REQUEST_MS = 1000,
-       ATTACHED = 16, MESSAGE = 4096, UNRESOLVED = 75, PIDFD = 3 };
+       ABANDON = 5, ATTACHED = 16, MESSAGE = 4096, UNRESOLVED = 75, PIDFD = 3 };
 static const struct sockaddr_un address = { .sun_family = AF_UNIX, .sun_path = "owner.sock" };
 static volatile sig_atomic_t owner, bound;
 static int probe = -1, listener = -1, resumed = -1;
 
 // Opt-in standby. Fork before clone so the standby already has both pipes
 // and the locked Pod state. Only the active owner reads or writes the pipes.
-static int guarded, checkpoint = -1, adopted;
+static int guarded, launch_cut, checkpoint = -1, adopted;
+static void expired(int signal);
 
-void s3_guard(void) { guarded = 1; }
+// Only the s4-guard test command sets cut.
+void s3_guard(int32_t cut) {
+    guarded = 1;
+    launch_cut = cut;
+}
 int32_t s3_adopted(void) { return adopted; }
 
+// Called with SIGPIPE ignored. EPIPE means the standby is gone. This owner still
+// holds the Pod lock and both pipes, so it continues without takeover cover.
 static void mark(pid_t pid) {
-    if (checkpoint >= 0 && write(checkpoint, &pid, sizeof pid) != sizeof pid)
-        err(1, "owner checkpoint");
+    if (checkpoint < 0) return;
+    ssize_t n;
+    do { n = write(checkpoint, &pid, sizeof pid); } while (n < 0 && errno == EINTR);
+    if (n == sizeof pid) return;
+    if (n >= 0 || errno != EPIPE) err(1, "owner checkpoint");
+    close(checkpoint);
+    checkpoint = -1;
+}
+
+// Called from the staged launcher once the probe is budgeted but still gated.
+// The supervisor kills the parked active owner before it can send a byte.
+void s3_launched(void) {
+    extern void s2_park(void);
+    static const char text[] = "launched\n";
+    if (!launch_cut) return;
+    if (write(1, text, sizeof text - 1) != sizeof text - 1) err(1, "launch barrier");
+    s2_park();
+}
+
+// SIGKILL and reap everything the dead owner left to this subreaper. Our own
+// unreaped children cannot have recycled PIDs. Closing the gate has already told
+// the probe to exit, so an unreadable children file only costs the fast path.
+static int reap_adopted(void) {
+    int reaped = 0;
+    char path[64];
+    snprintf(path, sizeof path, "/proc/self/task/%d/children", getpid());
+    for (;;) {
+        FILE *children = fopen(path, "re");
+        if (children) {
+            int pid;
+            while (fscanf(children, "%d", &pid) == 1) kill(pid, SIGKILL);
+            fclose(children);
+        }
+        pid_t done = waitpid(-1, NULL, 0);
+        if (done > 0) reaped++;
+        else if (errno != EINTR) return reaped;
+    }
 }
 
 // Called once from the staged S2 launcher before it creates the probe.
@@ -45,6 +87,11 @@ int s3_standby(int input[2], int output[2]) {
     CHECK(prctl(PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0));
     int channel[2];
     CHECK(pipe2(channel, O_CLOEXEC));
+    // A probe that has not reached exec still holds the write end, so the owner's
+    // death alone does not produce EOF. Never wait for a marker.
+    int flags = fcntl(channel[0], F_GETFL);
+    CHECK(flags);
+    CHECK(fcntl(channel[0], F_SETFL, flags | O_NONBLOCK));
     pid_t active = fork();
     CHECK(active);
     if (!active) {
@@ -61,7 +108,8 @@ int s3_standby(int input[2], int output[2]) {
     pid_t done;
     do { done = waitpid(active, &status, 0); } while (done < 0 && errno == EINTR);
     CHECK(done);
-    if (WIFEXITED(status)) _exit(WEXITSTATUS(status));
+    if (WIFEXITED(status) && !WEXITSTATUS(status)) _exit(0);
+    int code = WIFEXITED(status) ? WEXITSTATUS(status) : UNRESOLVED;
 
     // Exactly one PID means the owner published A but never accepted resume.
     // A second marker invalidates takeover before the first irreversible step.
@@ -76,10 +124,22 @@ int s3_standby(int input[2], int output[2]) {
         alarm(15);
         return marks[0];
     }
-    // No verified pause. Closing the gate lets the fixture exit on EOF.
+    // No verified pause. Closing the gate lets the fixture exit on EOF. Keep the
+    // Pod lock until the probe is reaped, but never beyond the deadline.
+    if (signal(SIGALRM, expired) == SIG_ERR) err(1, "SIGALRM");
+    alarm(ABANDON);
     close(input[1]);
     close(output[0]);
-    _exit(UNRESOLVED);
+    int reaped = reap_adopted();
+    // These paths are ours while the attempt is unresolved. After an accepted
+    // resume with no child left, a later attempt could already own them.
+    if (reaped || n != sizeof marks) {
+        unlink(address.sun_path);
+        unlink("root/probe");
+        rmdir("root");
+    }
+    fprintf(stderr, "standby=%d unresolved owner=%d reaped=%d\n", getpid(), active, reaped);
+    _exit(code);
 }
 
 // Idempotent and async-signal-safe. The pidfd cannot name a recycled PID.

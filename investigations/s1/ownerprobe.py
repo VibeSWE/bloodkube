@@ -1,5 +1,7 @@
 """Verify independent live-attempt ownership, attach SIGKILL survival, and resume."""
 import argparse
+import ctypes
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -18,6 +20,8 @@ READY_TIMEOUT = 45.0
 STEP_TIMEOUT = 15.0
 FINISH_TIMEOUT = 50.0
 KILL_TIMEOUT = 5.0
+GUARD_TIMEOUT = 10.0
+PR_SET_CHILD_SUBREAPER = 36
 STATE_FILES = ("identity", "snapshot", "pod.json", "pod.next", "reaped")
 
 
@@ -146,6 +150,95 @@ def read_probe_identity(pid, owner_pid, leaf, expected_cgroup):
     return (pid, starttime, ppid, comm, nspid, cmdline, probe_cgroup, ns_pid)
 
 
+def pod_lock_held(directory):
+    # Blood locks this sidecar, because pod.json itself is replaced by rename.
+    with (directory / ".pod.json.lock").open("rb") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return True
+        return False
+
+
+def set_subreaper(enabled):
+    # Adopt the active owner when its guard dies, so its exit status is visible.
+    libc = ctypes.CDLL(None, use_errno=True)
+    if libc.prctl(PR_SET_CHILD_SUBREAPER, ctypes.c_ulong(enabled), ctypes.c_ulong(0),
+                  ctypes.c_ulong(0), ctypes.c_ulong(0)):
+        raise OSError(ctypes.get_errno(), "PR_SET_CHILD_SUBREAPER")
+
+
+def only_child(pid):
+    child, = Path(f"/proc/{pid}/task/{pid}/children").read_text().split()
+    return int(child)
+
+
+def launch_loss(trial, host, manifest, env, data, leaf, expected_cgroup, attempt_row, guard, reader):
+    """Kill the active owner after clone and budgeting, before the first gate byte."""
+    line = reader.readline(READY_TIMEOUT)
+    require(line == b"launched\n", f"expected launch barrier, got {line!r}")
+    active = only_child(guard.pid)
+    probe, = (int(pid) for pid in (leaf / "cgroup.procs").read_text().split())
+    require(only_child(active) == probe, "probe is not the active owner's child")
+    require(Path(f"/proc/{probe}/cgroup").read_text().strip() == expected_cgroup,
+            "probe outside its leaf")
+    # Still the host image, so it has not run close_range or exec.
+    require(Path(f"/proc/{probe}/cmdline").read_bytes() ==
+            Path(f"/proc/{active}/cmdline").read_bytes(), "probe already executed")
+    before = state_files(data)
+    pending = json.loads((data / "pod.json").read_text())
+    require(set(before) == {"identity", "pod.json"} and pending["starting"] is True and
+            pending["attempt"] == 1 and not pending["observed"],
+            f"unexpected state at the launch barrier: {before}")
+    require((data / "root" / "probe").exists(), "launcher files missing at the barrier")
+    require(pod_lock_held(data), "Pod lock free before owner death")
+
+    active_fd = os.pidfd_open(active)
+    try:
+        probe_fd = os.pidfd_open(probe)
+        try:
+            require(only_child(guard.pid) == active, "owner changed")
+            signal.pidfd_send_signal(active_fd, signal.SIGKILL)
+            require(guard.wait(timeout=GUARD_TIMEOUT) == 75, f"guard exit {guard.returncode}")
+            require(select.select([active_fd], [], [], 0)[0], "owner survived SIGKILL")
+            require(select.select([probe_fd], [], [], 0)[0], "probe outlived its guard")
+        finally:
+            os.close(probe_fd)
+    finally:
+        os.close(active_fd)
+
+    def check_released(when):
+        require(not (leaf / "cgroup.procs").read_text(), f"probe leaf occupied {when}")
+        require((leaf / "pids.current").read_text().strip() == "0", f"PID charge remains {when}")
+        require(not any((data / name).exists() for name in ("root", "owner.sock")),
+                f"root or socket left behind {when}")
+        require(state_files(data) == before, f"durable state changed {when}")
+        require(not pod_lock_held(data), f"Pod lock still held {when}")
+
+    check_released("after guard exit")
+    require(not reader.buf and guard.stdout.read() == b"", "unexpected guard stdout")
+    log = guard.stderr.read().decode(errors="replace")
+    require(re.findall(r"anchor=(\d+) probe=(\d+) (\S+)", log) == [(str(active), str(probe), manifest)],
+            f"expected a single launch:\n{log}")
+    require(log.count(f"budget verified: pid={probe} pids.current=1 pids.max=1") == 1,
+            f"missing single budget verification:\n{log}")
+    require(f"standby={guard.pid} unresolved owner={active} reaped=1\n" in log and
+            "stdout=" not in log and "adopted probe" not in log,
+            f"guard did not reap one unreleased probe:\n{log}")
+
+    retries = (("s3-v0", "red", "n1", "attempt"), ("s3-owner", "red", "n1"),
+               ("s3-guard", "red", "n1"))
+    for command in retries:
+        denied = subprocess.run([host, *command], env=env, cwd=data, input=json.dumps(attempt_row),
+                                text=True, capture_output=True, timeout=STEP_TIMEOUT)
+        require(denied.returncode == 75 and not denied.stdout and "anchor=" not in denied.stderr,
+                f"retry not refused: {denied}")
+        check_released(f"after {command[0]} retry")
+    print(f"launch-loss trial {trial}: SIGKILL owner={active} before first gate byte, "
+          f"guard={guard.pid} exit=75 reaped probe={probe} lock=free leaf=empty", flush=True)
+    return f"guard=75 reaped=1 refused={len(retries)} launches=1 lock=free leaf=empty"
+
+
 def open_pidfd(pid):
     if hasattr(os, "pidfd_open"):
         return os.pidfd_open(pid, 0)
@@ -200,13 +293,23 @@ def run_trial(mode, trial, host, manifest, env, leaf, expected_cgroup,
         attach = None
         resume = None
         pidfd = None
+        orphan = None  # pidfd of the active owner once its guard is dead
+
+        def owner_alive():
+            if orphan is None:
+                return owner.poll() is None
+            return not select.select([orphan], [], [], 0)[0]
+
         try:
-            role = "s3-owner" if mode == "direct" else "s3-guard"
+            role = {"direct": "s3-owner", "launch-loss": "s4-guard"}.get(mode, "s3-guard")
             owner = subprocess.Popen([host, role, "red", "n1"], env=env, cwd=data,
                                      stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                      stderr=subprocess.PIPE, bufsize=0)
             send_json_eof(owner, attempt_row)
             owner_reader = LineReader(owner.stdout)
+            if mode == "launch-loss":
+                return launch_loss(trial, host, manifest, env, data, leaf, expected_cgroup,
+                                   attempt_row, owner, owner_reader)
             ready = owner_reader.readline(READY_TIMEOUT)
             require(ready == b"ready\n", f"expected ready\\n from s3-owner, got {ready!r}")
             require(owner.poll() is None, f"s3-owner exited after ready: {owner.returncode}")
@@ -224,9 +327,7 @@ def run_trial(mode, trial, host, manifest, env, leaf, expected_cgroup,
             pidfd = open_pidfd(probe_pid)
             active = owner.pid
             if mode != "direct":
-                children = Path(f"/proc/{owner.pid}/task/{owner.pid}/children")
-                child, = children.read_text().split()
-                active = int(child)
+                active = only_child(owner.pid)
             initial_identity = read_probe_identity(probe_pid, active, leaf, expected_cgroup)
             parent = active
             if pidfd is not None:
@@ -273,7 +374,7 @@ def run_trial(mode, trial, host, manifest, env, leaf, expected_cgroup,
                 before = state_files(data)
                 fd = os.pidfd_open(active)
                 try:
-                    require(children.read_text().split() == [str(active)], "owner changed")
+                    require(only_child(owner.pid) == active, "owner changed")
                     signal.pidfd_send_signal(fd, signal.SIGKILL)
                     require(select.select([fd], [], [], KILL_TIMEOUT)[0], "owner survived SIGKILL")
                 finally:
@@ -284,9 +385,28 @@ def run_trial(mode, trial, host, manifest, env, leaf, expected_cgroup,
                 require(adopted == (*initial_identity[:2], parent, *initial_identity[3:]),
                         "adopted a different probe")
                 require(state_files(data) == before, "takeover rewrote pending state")
+                require(pod_lock_held(data), "takeover lost the Pod lock")
                 initial_identity = adopted
                 print(f"SIGKILL owner={active} standby={parent} live probe={probe_pid} "
                       f"starttime={adopted[1]} unchanged", flush=True)
+
+            if mode == "guard-loss":
+                before = state_files(data)
+                set_subreaper(True)
+                orphan = os.pidfd_open(active)
+                require(only_child(owner.pid) == active, "owner changed")
+                owner.kill()
+                require(owner.wait(timeout=KILL_TIMEOUT) == -signal.SIGKILL,
+                        f"expected SIGKILL on guard, got {owner.returncode}")
+                require(owner_alive(), "active owner died with its guard")
+                status = Path(f"/proc/{active}/status").read_text()
+                require(f"\nPPid:\t{os.getpid()}\n" in status, "active owner not reparented")
+                require(read_probe_identity(probe_pid, active, leaf, expected_cgroup) ==
+                        initial_identity, "probe identity changed after guard SIGKILL")
+                require(state_files(data) == before, "guard death changed pending state")
+                require(pod_lock_held(data), "guard death released the Pod lock")
+                print(f"SIGKILL guard={owner.pid} live owner={active} probe={probe_pid} unchanged",
+                      flush=True)
 
             mismatches = [
                 ("s3-owner", "second-owner", "red", "n1", attempt_row),
@@ -308,7 +428,7 @@ def run_trial(mode, trial, host, manifest, env, leaf, expected_cgroup,
                         "anchor=" not in denied.stderr,
                         f"expected denied {role} ({label}), got {denied}")
 
-            require(owner.poll() is None, f"s3-owner exited after denied attaches: {owner.returncode}")
+            require(owner_alive(), "s3-owner exited after denied attaches")
             if pidfd is not None:
                 require(not select.select([pidfd], [], [], 0)[0],
                         "probe exited after denied attaches")
@@ -335,8 +455,15 @@ def run_trial(mode, trial, host, manifest, env, leaf, expected_cgroup,
             close_proc_streams(resume)
             resume = None
 
-            require(owner.wait(timeout=FINISH_TIMEOUT) == 0,
-                    f"s3-owner nonzero exit: {owner.returncode}")
+            if orphan is None:
+                owner_rc = owner.wait(timeout=FINISH_TIMEOUT)
+            else:
+                require(select.select([orphan], [], [], FINISH_TIMEOUT)[0], "active owner hung")
+                owner_rc = os.waitstatus_to_exitcode(os.waitpid(active, 0)[1])
+                os.close(orphan)
+                orphan = None
+            require(owner_rc == 0, f"s3-owner nonzero exit: {owner_rc}")
+            require(not pod_lock_held(data), "Pod lock still held after terminal completion")
             require(not owner_reader.buf and owner.stdout.read() == b"",
                     "unexpected extra stdout from s3-owner")
             owner_err = owner.stderr.read().decode(errors="replace")
@@ -425,6 +552,19 @@ def run_trial(mode, trial, host, manifest, env, leaf, expected_cgroup,
         finally:
             if pidfd is not None:
                 os.close(pidfd)
+            if orphan is not None:
+                try:
+                    signal.pidfd_send_signal(orphan, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                if select.select([orphan], [], [], KILL_TIMEOUT)[0]:
+                    try:
+                        os.waitpid(active, 0)
+                    except ChildProcessError:
+                        pass
+                os.close(orphan)
+            if mode == "guard-loss":
+                set_subreaper(False)
             for proc in (attach, resume, owner):
                 if proc is not None:
                     if proc.poll() is None:
@@ -460,7 +600,7 @@ def main():
     env = {"HOME": "/absent", "PATH": "/absent", "S2_TEST_LEAF": str(leaf)}
 
     os.umask(0o077)
-    for mode in ("direct", "guarded", "takeover"):
+    for mode in ("direct", "guarded", "takeover", "guard-loss", "launch-loss"):
         outcomes = [
             run_trial(mode, trial, host, args.manifest, env, leaf, expected_cgroup,
                       resource_row, attempt_row, auth_row)

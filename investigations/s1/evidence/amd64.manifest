@@ -1,4 +1,4 @@
-linux/amd64 | translated host-only on OrbStack, native Intel i7-10700 Linux 7.2.8-9-omarchy glibc 2.44 tmpfs /dev/shm, evidence/amd64.owner.log
+linux/amd64 | translated on arm64 OrbStack Linux VM, Ubuntu container; native Intel i7-10700 on Linux 7.2.8-9-omarchy, glibc 2.44, Btrfs, evidence/amd64.owner.log
 build: macOS 26.6.2 arm64, Homebrew clang and ld.lld 23.1.7
 compiler SHA256 b08e3888f5d24aa9f7974c3585361fc6866b51a3793bbb1fc89dbab342969eef
 sysroot and harness image sha256:69deb0bfb1a22637af0af917ab48b0c09a702b520fd186cb283edc18cc0c60ed
@@ -16,21 +16,21 @@ linux/amd64 sha256:7c631a589ed27d442b9282498b98bf00026ff555d06941459d8f6806d710b
 ok: check
 ok: built sone.main -> .blood/work/amd64-host
 .blood/work/amd64-host: ELF 64-bit LSB pie executable, x86-64, version 1 (SYSV), dynamically linked, interpreter /lib64/ld-linux-x86-64.so.2, for GNU/Linux 3.2.0, stripped
-b29c5828c7a0b528f559bf2134f1b47d4ffbb095d4d5abc3094cb9dc485de4f8  .blood/work/amd64-host
+679c1b097c9b068469668ad8b1d3d1827c899dad208691697a882ea7934daf2e  .blood/work/amd64-host
 761587983d34de467b74d74a412dbbde0de3f09d456faed5c30155adff7c9967  vendor/lib/libs1crypto.a
 74b9d742bea21d758dedf1e1b112999dd0abeee54fcc452603a03adee8b470f8  vendor/lib/libs1ssl.a
 llvm-readelf -dV .blood/work/amd64-host (NEEDED and version requirements)
   0x0000000000000001 (NEEDED)       Shared library: [libc.so.6]
   0x0010:   Name: GLIBC_2.2.5  Flags: none  Version: 3
-  0x0020:   Name: GLIBC_2.3  Flags: none  Version: 15
+  0x0020:   Name: GLIBC_2.3  Flags: none  Version: 16
   0x0030:   Name: GLIBC_2.3.2  Flags: none  Version: 17
-  0x0040:   Name: GLIBC_2.3.4  Flags: none  Version: 13
+  0x0040:   Name: GLIBC_2.3.4  Flags: none  Version: 14
   0x0050:   Name: GLIBC_2.4  Flags: none  Version: 9
-  0x0060:   Name: GLIBC_2.7  Flags: none  Version: 16
+  0x0060:   Name: GLIBC_2.7  Flags: none  Version: 12
   0x0070:   Name: GLIBC_2.9  Flags: none  Version: 11
-  0x0080:   Name: GLIBC_2.10  Flags: none  Version: 12
+  0x0080:   Name: GLIBC_2.10  Flags: none  Version: 13
   0x0090:   Name: GLIBC_2.14  Flags: none  Version: 4
-  0x00a0:   Name: GLIBC_2.15  Flags: none  Version: 14
+  0x00a0:   Name: GLIBC_2.15  Flags: none  Version: 15
   0x00b0:   Name: GLIBC_2.16  Flags: none  Version: 5
   0x00c0:   Name: GLIBC_2.17  Flags: none  Version: 7
   0x00d0:   Name: GLIBC_2.25  Flags: none  Version: 10

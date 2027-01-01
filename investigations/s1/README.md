@@ -6,7 +6,7 @@
 |---|---|---|
 | macOS cross-build, two matching builds each | [manifest](evidence/arm64.manifest), GLIBC through 2.38 | [manifest](evidence/amd64.manifest), GLIBC through 2.34 |
 | Linux 6.17.8 OrbStack VM on Apple silicon | [native ISA](evidence/arm64.log) | [translated](evidence/amd64.log) |
-| Offline syscall traces | [Ubuntu container](evidence/arm64.strace) | [Native Intel i7-10700, tmpfs](evidence/amd64.strace) |
+| Offline syscall traces | [Ubuntu container](evidence/arm64.strace) | [Native Intel i7-10700, Btrfs](evidence/amd64.strace) |
 | Native cgroup v2 PID budget | [Linux MacBook Air](evidence/arm64.budget.log) | [Mini PC 03](evidence/amd64.budget.log) |
 
 Version requirements come from ELF symbol versions. Older distributions and musl remain untested. The VM used tmpfs. A process restart here does not establish persistence over power loss, filesystem failure or reboot.
@@ -31,20 +31,26 @@ cgroup. Use a private working directory and trusted inputs. Each owner
 handles one assignment. No service installation or registration is required.
 
 Mini PC 03 passed the [focused check](evidence/amd64.owner-focused.log)
-and [full suite](evidence/amd64.owner.log) on Linux amd64. Each run exercised
-three modes twice, including two SIGKILL takeovers. All four takeovers
-kept the original probe PID, start time and namespace identity while its
-parent changed. Every trial checked one launch and reap, ten refused
-requests, ABC output, exit 37 and a duplicate retry with no file changes.
-Two builds matched byte for byte.
+and [full suite](evidence/amd64.owner.log) on Linux amd64 on Btrfs. Each
+run exercised all five modes twice: direct, guarded, takeover, guard-loss
+and launch-loss. All four owner-SIGKILL takeovers kept the original probe
+PID, start time, namespace identity and Pod lock while its parent changed.
+All four guard-loss trials kept the active owner and probe alive through
+resume, ABC and exit 37. All four launch-loss trials exited 75 within the
+bound after reaping the gated probe, removing root and releasing the Pod
+lock, then refused three retries without a second launch. Every completion
+trial checked one launch and reap, ten refused requests, ABC output, exit
+37 and a duplicate retry with no file changes. Two builds matched byte for
+byte.
 
-The home filesystem had no space for the archive. Both runs used a private
-directory under /dev/shm with TMPDIR set there. This verifies process
-recovery on tmpfs. On-disk persistence of the guarded build remains
-untested. The [previous build](evidence/amd64.pre-guard.manifest) covered
-requester recovery on Btrfs before the standby was added.
-The [syscall trace](evidence/amd64.strace) covers the S1/S2 lifetime run.
-The new socket path is covered by the native owner tests.
+Both runs used a private scratch directory on the Btrfs home filesystem
+with TMPDIR set there. The first combined `--contracts` attempt hit the
+unchanged 15-second S2 alarm in `s3probe.py` after reaping the probe
+during a slow Btrfs fsync; the retry with the identical ELF passed. The
+[previous build](evidence/amd64.pre-guard.manifest) covered requester
+recovery on Btrfs before the standby was added. The
+[syscall trace](evidence/amd64.strace) covers the S1/S2 lifetime run on
+Btrfs. The new socket path is covered by the native owner tests.
 
 The previous build’s [expiry check](evidence/amd64.owner-expiry.log) used the same
 budget controls and a scratch driver. To repeat it, prepare the directory
@@ -98,11 +104,24 @@ live child and checks the exact snapshot before reopening the socket.
 Wait for a second `ready` before requesting resume. The guard can then
 read B and C, reap the original child and publish one terminal receipt.
 The caller never supplies a PID. The guard cannot restart after its own
-death, recover after reboot or safely replay an accepted resume.
+death, recover after reboot or safely replay an accepted resume. Losing
+only the guard leaves the active owner and probe running. The attempt
+can still resume and finish, without takeover cover.
 
-The focused command above runs the direct owner, the guarded control
-and an owner SIGKILL twice each. The takeover case also kills the
-attached requester. It checks that only the probe's parent changes,
+If the active owner dies without a valid checkpoint, the guard closes the
+gate, kills and reaps any adopted child, removes root and owner.sock and
+exits 75. The attempt stays pending and the Pod lock is released. A
+five-second deadline bounds this cleanup. If it expires, the guard still
+exits 75 but may leave files behind.
+
+The focused command above runs the direct owner, the guarded control,
+an owner SIGKILL, a guard SIGKILL and an owner SIGKILL before the first
+record twice each. The last case uses the test entry point
+`HOST s4-guard red n1`. It behaves like s3-guard but prints `launched` and
+parks the active owner after the probe enters its leaf and before the
+first gate byte.
+
+The takeover case also kills the attached requester. It checks that only the probe's parent changes,
 the original pidfd stays live, and no second launch occurs. A missing
 checkpoint, stale snapshot or uncertain outcome cannot authorize a new
 launch. Inspect pending state manually if the guard fails.

@@ -1,119 +1,87 @@
-tmpfs
-b29c5828c7a0b528f559bf2134f1b47d4ffbb095d4d5abc3094cb9dc485de4f8  .blood/work/amd64-host
 Linux 7.2.8-9-omarchy x86_64 PATH HOME cache modules absent
-before 3921599 after 3921599
-ready alpha pid 3921600 inode 906536
-ready alpha pid 3921601 inode 906538
+before 3982418 after 3982418
+ready alpha pid 3982419 inode 4627640
+ready alpha pid 3982420 inode 4627642
 SIGKILL/restart replaced inode, mismatch x2 unchanged (65)
 BLOCKED budget: S2_TEST_LEAF unset
-anchor=3921605 probe=3921606 sha256:7c631a589ed27d442b9282498b98bf00026ff555d06941459d8f6806d710bad2
-probe=3921606 stdout=A
-worker=3921607 request=pod/2 reply=pod/2|3921606|A|running
-worker=3921607 reaped SIGKILL
-probe=3921606 stdout=B
-worker=3921608 request=pod/1 reply=stale
-worker=3921609 request=pod/2 reply=pod/2|3921606|AB|running
-probe=3921606 stdout=C
-reaped probe=3921606 status=37
-worker=3921610 request=pod/2 reply=pod/2|3921606|ABC|37
+anchor=3982424 probe=3982425 sha256:7c631a589ed27d442b9282498b98bf00026ff555d06941459d8f6806d710bad2
+probe=3982425 stdout=A
+worker=3982426 request=pod/2 reply=pod/2|3982425|A|running
+worker=3982426 reaped SIGKILL
+probe=3982425 stdout=B
+worker=3982427 request=pod/1 reply=stale
+worker=3982428 request=pod/2 reply=pod/2|3982425|AB|running
+probe=3982425 stdout=C
+reaped probe=3982425 status=37
+worker=3982429 request=pod/2 reply=pod/2|3982425|ABC|37
 OCI recovery, exit and cleanup passed
 trusted TLSv1.3
 rejected wrong-name SSLV3_ALERT_BAD_CERTIFICATE client exit 66
 rejected tls TLSV1_ALERT_UNKNOWN_CA client exit 67
-pid 3921599
-execve("<scratch>/amd64-host", ["<scratch>/amd64-host", "exec"], 0x7fb1ca5f4c30 /* 5 vars */) = 0
-newfstatat(AT_FDCWD, "/etc/ld.so.cache", {st_mode=S_IFREG|0600, st_size=0, ...}, 0) = 0
+pid 3982418
+execve("<scratch>/amd64-host", ["<scratch>/amd64-host", "exec"], 0x7f363145eaf0 /* 5 vars */) = 0
+newfstatat(AT_FDCWD, "/etc/ld.so.cache", {st_mode=S_IFREG|0644, st_size=150987, ...}, 0) = 0
 openat(AT_FDCWD, "/etc/ld.so.cache", O_RDONLY|O_CLOEXEC) = 3
 close(3)                                = 0
 access("/etc/ld.so.preload", R_OK)      = -1 ENOENT (No such file or directory)
-newfstatat(AT_FDCWD, "/etc/ld.so.cache", {st_mode=S_IFREG|0600, st_size=0, ...}, 0) = 0
-openat(AT_FDCWD, "/etc/ld.so.cache", O_RDONLY|O_CLOEXEC) = 3
-close(3)                                = 0
-openat(AT_FDCWD, "/usr/lib/glibc-hwcaps/x86-64-v3/libc.so.6", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)
-newfstatat(AT_FDCWD, "/usr/lib/glibc-hwcaps/x86-64-v3/", 0x7ffcf4fbc750, 0) = -1 ENOENT (No such file or directory)
-openat(AT_FDCWD, "/usr/lib/glibc-hwcaps/x86-64-v2/libc.so.6", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)
-newfstatat(AT_FDCWD, "/usr/lib/glibc-hwcaps/x86-64-v2/", 0x7ffcf4fbc750, 0) = -1 ENOENT (No such file or directory)
+newfstatat(AT_FDCWD, "/etc/ld.so.cache", {st_mode=S_IFREG|0644, st_size=150987, ...}, 0) = 0
 openat(AT_FDCWD, "/usr/lib/libc.so.6", O_RDONLY|O_CLOEXEC) = 3
 close(3)                                = 0
-execve("/proc/self/exe", ["/proc/self/exe", "child"], 0x7ffcf4fbdaa0 /* 5 vars */) = 0
-newfstatat(AT_FDCWD, "/etc/ld.so.cache", {st_mode=S_IFREG|0600, st_size=0, ...}, 0) = 0
+execve("/proc/self/exe", ["/proc/self/exe", "child"], 0x7fff82a6ae30 /* 5 vars */) = 0
+newfstatat(AT_FDCWD, "/etc/ld.so.cache", {st_mode=S_IFREG|0644, st_size=150987, ...}, 0) = 0
 openat(AT_FDCWD, "/etc/ld.so.cache", O_RDONLY|O_CLOEXEC) = 3
 close(3)                                = 0
 access("/etc/ld.so.preload", R_OK)      = -1 ENOENT (No such file or directory)
-newfstatat(AT_FDCWD, "/etc/ld.so.cache", {st_mode=S_IFREG|0600, st_size=0, ...}, 0) = 0
-openat(AT_FDCWD, "/etc/ld.so.cache", O_RDONLY|O_CLOEXEC) = 3
-close(3)                                = 0
-openat(AT_FDCWD, "/usr/lib/glibc-hwcaps/x86-64-v3/libc.so.6", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)
-newfstatat(AT_FDCWD, "/usr/lib/glibc-hwcaps/x86-64-v3/", 0x7ffdd503bce0, 0) = -1 ENOENT (No such file or directory)
-openat(AT_FDCWD, "/usr/lib/glibc-hwcaps/x86-64-v2/libc.so.6", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)
-newfstatat(AT_FDCWD, "/usr/lib/glibc-hwcaps/x86-64-v2/", 0x7ffdd503bce0, 0) = -1 ENOENT (No such file or directory)
+newfstatat(AT_FDCWD, "/etc/ld.so.cache", {st_mode=S_IFREG|0644, st_size=150987, ...}, 0) = 0
 openat(AT_FDCWD, "/usr/lib/libc.so.6", O_RDONLY|O_CLOEXEC) = 3
 close(3)                                = 0
 exit_group(0)                           = ?
 +++ exited with 0 +++
-pid 3921600
-execve("<scratch>/amd64-host", ["<scratch>/amd64-host", "start", "alpha"], 0x7fb1ca5f4c30 /* 5 vars */) = 0
-newfstatat(AT_FDCWD, "/etc/ld.so.cache", {st_mode=S_IFREG|0600, st_size=0, ...}, 0) = 0
+pid 3982419
+execve("<scratch>/amd64-host", ["<scratch>/amd64-host", "start", "alpha"], 0x7f363145eaf0 /* 5 vars */) = 0
+newfstatat(AT_FDCWD, "/etc/ld.so.cache", {st_mode=S_IFREG|0644, st_size=150987, ...}, 0) = 0
 openat(AT_FDCWD, "/etc/ld.so.cache", O_RDONLY|O_CLOEXEC) = 3
 close(3)                                = 0
 access("/etc/ld.so.preload", R_OK)      = -1 ENOENT (No such file or directory)
-newfstatat(AT_FDCWD, "/etc/ld.so.cache", {st_mode=S_IFREG|0600, st_size=0, ...}, 0) = 0
-openat(AT_FDCWD, "/etc/ld.so.cache", O_RDONLY|O_CLOEXEC) = 3
-close(3)                                = 0
-openat(AT_FDCWD, "/usr/lib/glibc-hwcaps/x86-64-v3/libc.so.6", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)
-newfstatat(AT_FDCWD, "/usr/lib/glibc-hwcaps/x86-64-v3/", 0x7ffcf07c93d0, 0) = -1 ENOENT (No such file or directory)
-openat(AT_FDCWD, "/usr/lib/glibc-hwcaps/x86-64-v2/libc.so.6", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)
-newfstatat(AT_FDCWD, "/usr/lib/glibc-hwcaps/x86-64-v2/", 0x7ffcf07c93d0, 0) = -1 ENOENT (No such file or directory)
+newfstatat(AT_FDCWD, "/etc/ld.so.cache", {st_mode=S_IFREG|0644, st_size=150987, ...}, 0) = 0
 openat(AT_FDCWD, "/usr/lib/libc.so.6", O_RDONLY|O_CLOEXEC) = 3
 close(3)                                = 0
-newfstatat(AT_FDCWD, "identity", 0x7ffcf07c9e50, AT_SYMLINK_NOFOLLOW) = -1 ENOENT (No such file or directory)
-openat(AT_FDCWD, ".identity.blood-tmp-3921600-3614207161667935167", O_WRONLY|O_CREAT|O_EXCL|O_CLOEXEC, 0644) = 3
+newfstatat(AT_FDCWD, "identity", 0x7ffc4623a170, AT_SYMLINK_NOFOLLOW) = -1 ENOENT (No such file or directory)
+openat(AT_FDCWD, ".identity.blood-tmp-3982419-9276594346180607004", O_WRONLY|O_CREAT|O_EXCL|O_CLOEXEC, 0644) = 3
 fsync(3)                                = 0
 close(3)                                = 0
-renameat(AT_FDCWD, ".identity.blood-tmp-3921600-3614207161667935167", AT_FDCWD, "identity") = 0
+renameat(AT_FDCWD, ".identity.blood-tmp-3982419-9276594346180607004", AT_FDCWD, "identity") = 0
 openat(AT_FDCWD, ".", O_RDONLY|O_CLOEXEC|O_DIRECTORY) = 3
 fsync(3)                                = 0
 close(3)                                = 0
 +++ killed by SIGKILL +++
-pid 3921601
-execve("<scratch>/amd64-host", ["<scratch>/amd64-host", "start", "alpha"], 0x7fb1ca5f7f30 /* 5 vars */) = 0
-newfstatat(AT_FDCWD, "/etc/ld.so.cache", {st_mode=S_IFREG|0600, st_size=0, ...}, 0) = 0
+pid 3982420
+execve("<scratch>/amd64-host", ["<scratch>/amd64-host", "start", "alpha"], 0x7f363145d560 /* 5 vars */) = 0
+newfstatat(AT_FDCWD, "/etc/ld.so.cache", {st_mode=S_IFREG|0644, st_size=150987, ...}, 0) = 0
 openat(AT_FDCWD, "/etc/ld.so.cache", O_RDONLY|O_CLOEXEC) = 3
 close(3)                                = 0
 access("/etc/ld.so.preload", R_OK)      = -1 ENOENT (No such file or directory)
-newfstatat(AT_FDCWD, "/etc/ld.so.cache", {st_mode=S_IFREG|0600, st_size=0, ...}, 0) = 0
-openat(AT_FDCWD, "/etc/ld.so.cache", O_RDONLY|O_CLOEXEC) = 3
-close(3)                                = 0
-openat(AT_FDCWD, "/usr/lib/glibc-hwcaps/x86-64-v3/libc.so.6", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)
-newfstatat(AT_FDCWD, "/usr/lib/glibc-hwcaps/x86-64-v3/", 0x7ffc4be7a6d0, 0) = -1 ENOENT (No such file or directory)
-openat(AT_FDCWD, "/usr/lib/glibc-hwcaps/x86-64-v2/libc.so.6", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)
-newfstatat(AT_FDCWD, "/usr/lib/glibc-hwcaps/x86-64-v2/", 0x7ffc4be7a6d0, 0) = -1 ENOENT (No such file or directory)
+newfstatat(AT_FDCWD, "/etc/ld.so.cache", {st_mode=S_IFREG|0644, st_size=150987, ...}, 0) = 0
 openat(AT_FDCWD, "/usr/lib/libc.so.6", O_RDONLY|O_CLOEXEC) = 3
 close(3)                                = 0
 newfstatat(AT_FDCWD, "identity", {st_mode=S_IFREG|0600, st_size=5, ...}, AT_SYMLINK_NOFOLLOW) = 0
 openat(AT_FDCWD, "identity", O_RDONLY|O_CLOEXEC) = 3
 close(3)                                = 0
-openat(AT_FDCWD, ".identity.blood-tmp-3921601-7785138392538621703", O_WRONLY|O_CREAT|O_EXCL|O_CLOEXEC, 0644) = 3
+openat(AT_FDCWD, ".identity.blood-tmp-3982420-2799600488548567339", O_WRONLY|O_CREAT|O_EXCL|O_CLOEXEC, 0644) = 3
 fsync(3)                                = 0
 close(3)                                = 0
-renameat(AT_FDCWD, ".identity.blood-tmp-3921601-7785138392538621703", AT_FDCWD, "identity") = 0
+renameat(AT_FDCWD, ".identity.blood-tmp-3982420-2799600488548567339", AT_FDCWD, "identity") = 0
 openat(AT_FDCWD, ".", O_RDONLY|O_CLOEXEC|O_DIRECTORY) = 3
 fsync(3)                                = 0
 close(3)                                = 0
 +++ killed by SIGKILL +++
-pid 3921602
-execve("<scratch>/amd64-host", ["<scratch>/amd64-host", "start", "beta"], 0x7fb1ca447d50 /* 5 vars */) = 0
-newfstatat(AT_FDCWD, "/etc/ld.so.cache", {st_mode=S_IFREG|0600, st_size=0, ...}, 0) = 0
+pid 3982421
+execve("<scratch>/amd64-host", ["<scratch>/amd64-host", "start", "beta"], 0x7f36314a5ec0 /* 5 vars */) = 0
+newfstatat(AT_FDCWD, "/etc/ld.so.cache", {st_mode=S_IFREG|0644, st_size=150987, ...}, 0) = 0
 openat(AT_FDCWD, "/etc/ld.so.cache", O_RDONLY|O_CLOEXEC) = 3
 close(3)                                = 0
 access("/etc/ld.so.preload", R_OK)      = -1 ENOENT (No such file or directory)
-newfstatat(AT_FDCWD, "/etc/ld.so.cache", {st_mode=S_IFREG|0600, st_size=0, ...}, 0) = 0
-openat(AT_FDCWD, "/etc/ld.so.cache", O_RDONLY|O_CLOEXEC) = 3
-close(3)                                = 0
-openat(AT_FDCWD, "/usr/lib/glibc-hwcaps/x86-64-v3/libc.so.6", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)
-newfstatat(AT_FDCWD, "/usr/lib/glibc-hwcaps/x86-64-v3/", 0x7ffdc8144720, 0) = -1 ENOENT (No such file or directory)
-openat(AT_FDCWD, "/usr/lib/glibc-hwcaps/x86-64-v2/libc.so.6", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)
-newfstatat(AT_FDCWD, "/usr/lib/glibc-hwcaps/x86-64-v2/", 0x7ffdc8144720, 0) = -1 ENOENT (No such file or directory)
+newfstatat(AT_FDCWD, "/etc/ld.so.cache", {st_mode=S_IFREG|0644, st_size=150987, ...}, 0) = 0
 openat(AT_FDCWD, "/usr/lib/libc.so.6", O_RDONLY|O_CLOEXEC) = 3
 close(3)                                = 0
 newfstatat(AT_FDCWD, "identity", {st_mode=S_IFREG|0600, st_size=5, ...}, AT_SYMLINK_NOFOLLOW) = 0
@@ -121,19 +89,13 @@ openat(AT_FDCWD, "identity", O_RDONLY|O_CLOEXEC) = 3
 close(3)                                = 0
 exit_group(65)                          = ?
 +++ exited with 65 +++
-pid 3921603
-execve("<scratch>/amd64-host", ["<scratch>/amd64-host", "start", "beta"], 0x7fb1ca447d50 /* 5 vars */) = 0
-newfstatat(AT_FDCWD, "/etc/ld.so.cache", {st_mode=S_IFREG|0600, st_size=0, ...}, 0) = 0
+pid 3982422
+execve("<scratch>/amd64-host", ["<scratch>/amd64-host", "start", "beta"], 0x7f36314a5ec0 /* 5 vars */) = 0
+newfstatat(AT_FDCWD, "/etc/ld.so.cache", {st_mode=S_IFREG|0644, st_size=150987, ...}, 0) = 0
 openat(AT_FDCWD, "/etc/ld.so.cache", O_RDONLY|O_CLOEXEC) = 3
 close(3)                                = 0
 access("/etc/ld.so.preload", R_OK)      = -1 ENOENT (No such file or directory)
-newfstatat(AT_FDCWD, "/etc/ld.so.cache", {st_mode=S_IFREG|0600, st_size=0, ...}, 0) = 0
-openat(AT_FDCWD, "/etc/ld.so.cache", O_RDONLY|O_CLOEXEC) = 3
-close(3)                                = 0
-openat(AT_FDCWD, "/usr/lib/glibc-hwcaps/x86-64-v3/libc.so.6", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)
-newfstatat(AT_FDCWD, "/usr/lib/glibc-hwcaps/x86-64-v3/", 0x7ffd3d2616e0, 0) = -1 ENOENT (No such file or directory)
-openat(AT_FDCWD, "/usr/lib/glibc-hwcaps/x86-64-v2/libc.so.6", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)
-newfstatat(AT_FDCWD, "/usr/lib/glibc-hwcaps/x86-64-v2/", 0x7ffd3d2616e0, 0) = -1 ENOENT (No such file or directory)
+newfstatat(AT_FDCWD, "/etc/ld.so.cache", {st_mode=S_IFREG|0644, st_size=150987, ...}, 0) = 0
 openat(AT_FDCWD, "/usr/lib/libc.so.6", O_RDONLY|O_CLOEXEC) = 3
 close(3)                                = 0
 newfstatat(AT_FDCWD, "identity", {st_mode=S_IFREG|0600, st_size=5, ...}, AT_SYMLINK_NOFOLLOW) = 0
@@ -141,19 +103,13 @@ openat(AT_FDCWD, "identity", O_RDONLY|O_CLOEXEC) = 3
 close(3)                                = 0
 exit_group(65)                          = ?
 +++ exited with 65 +++
-pid 3921604
-execve("<scratch>/amd64-host", ["<scratch>/amd64-host", "oci", "beta"], 0x7fb1ca445e00 /* 5 vars */) = 0
-newfstatat(AT_FDCWD, "/etc/ld.so.cache", {st_mode=S_IFREG|0600, st_size=0, ...}, 0) = 0
+pid 3982423
+execve("<scratch>/amd64-host", ["<scratch>/amd64-host", "oci", "beta"], 0x7f36314a5ec0 /* 5 vars */) = 0
+newfstatat(AT_FDCWD, "/etc/ld.so.cache", {st_mode=S_IFREG|0644, st_size=150987, ...}, 0) = 0
 openat(AT_FDCWD, "/etc/ld.so.cache", O_RDONLY|O_CLOEXEC) = 3
 close(3)                                = 0
 access("/etc/ld.so.preload", R_OK)      = -1 ENOENT (No such file or directory)
-newfstatat(AT_FDCWD, "/etc/ld.so.cache", {st_mode=S_IFREG|0600, st_size=0, ...}, 0) = 0
-openat(AT_FDCWD, "/etc/ld.so.cache", O_RDONLY|O_CLOEXEC) = 3
-close(3)                                = 0
-openat(AT_FDCWD, "/usr/lib/glibc-hwcaps/x86-64-v3/libc.so.6", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)
-newfstatat(AT_FDCWD, "/usr/lib/glibc-hwcaps/x86-64-v3/", 0x7ffc1c7c7ec0, 0) = -1 ENOENT (No such file or directory)
-openat(AT_FDCWD, "/usr/lib/glibc-hwcaps/x86-64-v2/libc.so.6", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)
-newfstatat(AT_FDCWD, "/usr/lib/glibc-hwcaps/x86-64-v2/", 0x7ffc1c7c7ec0, 0) = -1 ENOENT (No such file or directory)
+newfstatat(AT_FDCWD, "/etc/ld.so.cache", {st_mode=S_IFREG|0644, st_size=150987, ...}, 0) = 0
 openat(AT_FDCWD, "/usr/lib/libc.so.6", O_RDONLY|O_CLOEXEC) = 3
 close(3)                                = 0
 newfstatat(AT_FDCWD, "identity", {st_mode=S_IFREG|0600, st_size=5, ...}, AT_SYMLINK_NOFOLLOW) = 0
@@ -161,38 +117,32 @@ openat(AT_FDCWD, "identity", O_RDONLY|O_CLOEXEC) = 3
 close(3)                                = 0
 exit_group(65)                          = ?
 +++ exited with 65 +++
-pid 3921605
-execve("<scratch>/amd64-host", ["<scratch>/amd64-host", "oci", "alpha"], 0x7fb1ca445da0 /* 5 vars */) = 0
-newfstatat(AT_FDCWD, "/etc/ld.so.cache", {st_mode=S_IFREG|0600, st_size=0, ...}, 0) = 0
+pid 3982424
+execve("<scratch>/amd64-host", ["<scratch>/amd64-host", "oci", "alpha"], 0x7f36314a5fb0 /* 5 vars */) = 0
+newfstatat(AT_FDCWD, "/etc/ld.so.cache", {st_mode=S_IFREG|0644, st_size=150987, ...}, 0) = 0
 openat(AT_FDCWD, "/etc/ld.so.cache", O_RDONLY|O_CLOEXEC) = 3
 close(3)                                = 0
 access("/etc/ld.so.preload", R_OK)      = -1 ENOENT (No such file or directory)
-newfstatat(AT_FDCWD, "/etc/ld.so.cache", {st_mode=S_IFREG|0600, st_size=0, ...}, 0) = 0
-openat(AT_FDCWD, "/etc/ld.so.cache", O_RDONLY|O_CLOEXEC) = 3
-close(3)                                = 0
-openat(AT_FDCWD, "/usr/lib/glibc-hwcaps/x86-64-v3/libc.so.6", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)
-newfstatat(AT_FDCWD, "/usr/lib/glibc-hwcaps/x86-64-v3/", 0x7ffcb0a75890, 0) = -1 ENOENT (No such file or directory)
-openat(AT_FDCWD, "/usr/lib/glibc-hwcaps/x86-64-v2/libc.so.6", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)
-newfstatat(AT_FDCWD, "/usr/lib/glibc-hwcaps/x86-64-v2/", 0x7ffcb0a75890, 0) = -1 ENOENT (No such file or directory)
+newfstatat(AT_FDCWD, "/etc/ld.so.cache", {st_mode=S_IFREG|0644, st_size=150987, ...}, 0) = 0
 openat(AT_FDCWD, "/usr/lib/libc.so.6", O_RDONLY|O_CLOEXEC) = 3
 close(3)                                = 0
 newfstatat(AT_FDCWD, "identity", {st_mode=S_IFREG|0600, st_size=5, ...}, AT_SYMLINK_NOFOLLOW) = 0
 openat(AT_FDCWD, "identity", O_RDONLY|O_CLOEXEC) = 3
 close(3)                                = 0
-openat(AT_FDCWD, ".identity.blood-tmp-3921605-3108422009935320390", O_WRONLY|O_CREAT|O_EXCL|O_CLOEXEC, 0644) = 3
+openat(AT_FDCWD, ".identity.blood-tmp-3982424-12238954272818683450", O_WRONLY|O_CREAT|O_EXCL|O_CLOEXEC, 0644) = 3
 fsync(3)                                = 0
 close(3)                                = 0
-renameat(AT_FDCWD, ".identity.blood-tmp-3921605-3108422009935320390", AT_FDCWD, "identity") = 0
+renameat(AT_FDCWD, ".identity.blood-tmp-3982424-12238954272818683450", AT_FDCWD, "identity") = 0
 openat(AT_FDCWD, ".", O_RDONLY|O_CLOEXEC|O_DIRECTORY) = 3
 fsync(3)                                = 0
 close(3)                                = 0
 mkdir("root", 0700)                     = 0
 openat(AT_FDCWD, "root/probe", O_WRONLY|O_CREAT|O_EXCL, 0700) = 3
 close(3)                                = 0
-clone(child_stack=0x559b5cd35440, flags=CLONE_NEWNS|CLONE_NEWUSER|CLONE_NEWPID|SIGCHLD) = 3921606
+clone(child_stack=0x55cee07fd440, flags=CLONE_NEWNS|CLONE_NEWUSER|CLONE_NEWPID|SIGCHLD) = 3982425
 close(3)                                = 0
 close(6)                                = 0
-openat(AT_FDCWD, "/proc/3921606", O_RDONLY|O_CLOEXEC|O_DIRECTORY) = 3
+openat(AT_FDCWD, "/proc/3982425", O_RDONLY|O_CLOEXEC|O_DIRECTORY) = 3
 openat(3, "setgroups", O_WRONLY|O_CLOEXEC) = 6
 close(6)                                = 0
 openat(3, "uid_map", O_WRONLY|O_CLOEXEC) = 6
@@ -200,215 +150,173 @@ close(6)                                = 0
 openat(3, "gid_map", O_WRONLY|O_CLOEXEC) = 6
 close(6)                                = 0
 close(3)                                = 0
-wait4(3921606, 0x7ffcb0a75f7c, WNOHANG, NULL) = 0
-newfstatat(AT_FDCWD, "snapshot", 0x7ffcb0a75d60, AT_SYMLINK_NOFOLLOW) = -1 ENOENT (No such file or directory)
-openat(AT_FDCWD, ".snapshot.blood-tmp-3921605-6653722138908444665", O_WRONLY|O_CREAT|O_EXCL|O_CLOEXEC, 0600) = 3
+wait4(3982425, 0x7ffc74d6485c, WNOHANG, NULL) = 0
+newfstatat(AT_FDCWD, "snapshot", 0x7ffc74d64640, AT_SYMLINK_NOFOLLOW) = -1 ENOENT (No such file or directory)
+openat(AT_FDCWD, ".snapshot.blood-tmp-3982424-3882437305637363368", O_WRONLY|O_CREAT|O_EXCL|O_CLOEXEC, 0600) = 3
 fsync(3)                                = 0
 close(3)                                = 0
-renameat(AT_FDCWD, ".snapshot.blood-tmp-3921605-6653722138908444665", AT_FDCWD, "snapshot") = 0
+renameat(AT_FDCWD, ".snapshot.blood-tmp-3982424-3882437305637363368", AT_FDCWD, "snapshot") = 0
 openat(AT_FDCWD, ".", O_RDONLY|O_CLOEXEC|O_DIRECTORY) = 3
 fsync(3)                                = 0
 close(3)                                = 0
-clone(child_stack=NULL, flags=CLONE_CHILD_CLEARTID|CLONE_CHILD_SETTID|SIGCHLD, child_tidptr=0x7fb80dd6ec90) = 3921607
+clone(child_stack=NULL, flags=CLONE_CHILD_CLEARTID|CLONE_CHILD_SETTID|SIGCHLD, child_tidptr=0x7f9f98cccc90) = 3982426
 close(6)                                = 0
-kill(3921607, SIGKILL)                  = 0
-wait4(3921607, [{WIFSIGNALED(s) && WTERMSIG(s) == SIGKILL}], 0, NULL) = 3921607
---- SIGCHLD {si_signo=SIGCHLD, si_code=CLD_KILLED, si_pid=3921607, si_uid=1000, si_status=SIGKILL, si_utime=0, si_stime=0} ---
+kill(3982426, SIGKILL)                  = 0
+wait4(3982426, [{WIFSIGNALED(s) && WTERMSIG(s) == SIGKILL}], 0, NULL) = 3982426
+--- SIGCHLD {si_signo=SIGCHLD, si_code=CLD_KILLED, si_pid=3982426, si_uid=1000, si_status=SIGKILL, si_utime=0, si_stime=0} ---
 close(3)                                = 0
-wait4(3921606, 0x7ffcb0a75f7c, WNOHANG, NULL) = 0
+wait4(3982425, 0x7ffc74d6485c, WNOHANG, NULL) = 0
 newfstatat(AT_FDCWD, "snapshot", {st_mode=S_IFREG|0600, st_size=23, ...}, AT_SYMLINK_NOFOLLOW) = 0
-openat(AT_FDCWD, ".snapshot.blood-tmp-3921605-5265762865958984627", O_WRONLY|O_CREAT|O_EXCL|O_CLOEXEC, 0600) = 3
+openat(AT_FDCWD, ".snapshot.blood-tmp-3982424-14862832947750707720", O_WRONLY|O_CREAT|O_EXCL|O_CLOEXEC, 0600) = 3
 fsync(3)                                = 0
 close(3)                                = 0
-renameat(AT_FDCWD, ".snapshot.blood-tmp-3921605-5265762865958984627", AT_FDCWD, "snapshot") = 0
+renameat(AT_FDCWD, ".snapshot.blood-tmp-3982424-14862832947750707720", AT_FDCWD, "snapshot") = 0
 openat(AT_FDCWD, ".", O_RDONLY|O_CLOEXEC|O_DIRECTORY) = 3
 fsync(3)                                = 0
 close(3)                                = 0
-clone(child_stack=NULL, flags=CLONE_CHILD_CLEARTID|CLONE_CHILD_SETTID|SIGCHLD, child_tidptr=0x7fb80dd6ec90) = 3921608
+clone(child_stack=NULL, flags=CLONE_CHILD_CLEARTID|CLONE_CHILD_SETTID|SIGCHLD, child_tidptr=0x7f9f98cccc90) = 3982427
 close(6)                                = 0
-wait4(3921608, [{WIFEXITED(s) && WEXITSTATUS(s) == 0}], 0, NULL) = 3921608
---- SIGCHLD {si_signo=SIGCHLD, si_code=CLD_EXITED, si_pid=3921608, si_uid=1000, si_status=0, si_utime=0, si_stime=0} ---
+wait4(3982427, [{WIFEXITED(s) && WEXITSTATUS(s) == 0}], 0, NULL) = 3982427
+--- SIGCHLD {si_signo=SIGCHLD, si_code=CLD_EXITED, si_pid=3982427, si_uid=1000, si_status=0, si_utime=0, si_stime=0} ---
 close(3)                                = 0
-clone(child_stack=NULL, flags=CLONE_CHILD_CLEARTID|CLONE_CHILD_SETTID|SIGCHLD, child_tidptr=0x7fb80dd6ec90) = 3921609
+clone(child_stack=NULL, flags=CLONE_CHILD_CLEARTID|CLONE_CHILD_SETTID|SIGCHLD, child_tidptr=0x7f9f98cccc90) = 3982428
 close(6)                                = 0
-wait4(3921609, [{WIFEXITED(s) && WEXITSTATUS(s) == 0}], 0, NULL) = 3921609
---- SIGCHLD {si_signo=SIGCHLD, si_code=CLD_EXITED, si_pid=3921609, si_uid=1000, si_status=0, si_utime=0, si_stime=0} ---
+wait4(3982428, [{WIFEXITED(s) && WEXITSTATUS(s) == 0}], 0, NULL) = 3982428
+--- SIGCHLD {si_signo=SIGCHLD, si_code=CLD_EXITED, si_pid=3982428, si_uid=1000, si_status=0, si_utime=0, si_stime=0} ---
 close(3)                                = 0
-wait4(3921606, [{WIFEXITED(s) && WEXITSTATUS(s) == 37}], 0, NULL) = 3921606
---- SIGCHLD {si_signo=SIGCHLD, si_code=CLD_EXITED, si_pid=3921606, si_uid=1000, si_status=37, si_utime=0, si_stime=0} ---
+wait4(3982425, [{WIFEXITED(s) && WEXITSTATUS(s) == 37}], 0, NULL) = 3982425
+--- SIGCHLD {si_signo=SIGCHLD, si_code=CLD_EXITED, si_pid=3982425, si_uid=1000, si_status=37, si_utime=0, si_stime=0} ---
 close(4)                                = 0
 close(5)                                = 0
 unlink("root/probe")                    = 0
 rmdir("root")                           = 0
 newfstatat(AT_FDCWD, "snapshot", {st_mode=S_IFREG|0600, st_size=24, ...}, AT_SYMLINK_NOFOLLOW) = 0
-openat(AT_FDCWD, ".snapshot.blood-tmp-3921605-6978253101957191281", O_WRONLY|O_CREAT|O_EXCL|O_CLOEXEC, 0600) = 3
+openat(AT_FDCWD, ".snapshot.blood-tmp-3982424-18271274538485018668", O_WRONLY|O_CREAT|O_EXCL|O_CLOEXEC, 0600) = 3
 fsync(3)                                = 0
 close(3)                                = 0
-renameat(AT_FDCWD, ".snapshot.blood-tmp-3921605-6978253101957191281", AT_FDCWD, "snapshot") = 0
+renameat(AT_FDCWD, ".snapshot.blood-tmp-3982424-18271274538485018668", AT_FDCWD, "snapshot") = 0
 openat(AT_FDCWD, ".", O_RDONLY|O_CLOEXEC|O_DIRECTORY) = 3
 fsync(3)                                = 0
 close(3)                                = 0
-clone(child_stack=NULL, flags=CLONE_CHILD_CLEARTID|CLONE_CHILD_SETTID|SIGCHLD, child_tidptr=0x7fb80dd6ec90) = 3921610
+clone(child_stack=NULL, flags=CLONE_CHILD_CLEARTID|CLONE_CHILD_SETTID|SIGCHLD, child_tidptr=0x7f9f98cccc90) = 3982429
 close(4)                                = 0
-wait4(3921610, [{WIFEXITED(s) && WEXITSTATUS(s) == 0}], 0, NULL) = 3921610
---- SIGCHLD {si_signo=SIGCHLD, si_code=CLD_EXITED, si_pid=3921610, si_uid=1000, si_status=0, si_utime=0, si_stime=0} ---
+wait4(3982429, [{WIFEXITED(s) && WEXITSTATUS(s) == 0}], 0, NULL) = 3982429
+--- SIGCHLD {si_signo=SIGCHLD, si_code=CLD_EXITED, si_pid=3982429, si_uid=1000, si_status=0, si_utime=0, si_stime=0} ---
 close(3)                                = 0
 exit_group(0)                           = ?
 +++ exited with 0 +++
-pid 3921610
-execve("/proc/self/exe", ["sone", "oci-worker", "pod/2", "read"], 0x7ffcb0a76be8 /* 5 vars */) = 0
-newfstatat(AT_FDCWD, "/etc/ld.so.cache", {st_mode=S_IFREG|0600, st_size=0, ...}, 0) = 0
+pid 3982429
+execve("/proc/self/exe", ["sone", "oci-worker", "pod/2", "read"], 0x7ffc74d654c8 /* 5 vars */) = 0
+newfstatat(AT_FDCWD, "/etc/ld.so.cache", {st_mode=S_IFREG|0644, st_size=150987, ...}, 0) = 0
 openat(AT_FDCWD, "/etc/ld.so.cache", O_RDONLY|O_CLOEXEC) = 3
 close(3)                                = 0
 access("/etc/ld.so.preload", R_OK)      = -1 ENOENT (No such file or directory)
-newfstatat(AT_FDCWD, "/etc/ld.so.cache", {st_mode=S_IFREG|0600, st_size=0, ...}, 0) = 0
-openat(AT_FDCWD, "/etc/ld.so.cache", O_RDONLY|O_CLOEXEC) = 3
-close(3)                                = 0
-openat(AT_FDCWD, "/usr/lib/glibc-hwcaps/x86-64-v3/libc.so.6", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)
-newfstatat(AT_FDCWD, "/usr/lib/glibc-hwcaps/x86-64-v3/", 0x7ffdbd350190, 0) = -1 ENOENT (No such file or directory)
-openat(AT_FDCWD, "/usr/lib/glibc-hwcaps/x86-64-v2/libc.so.6", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)
-newfstatat(AT_FDCWD, "/usr/lib/glibc-hwcaps/x86-64-v2/", 0x7ffdbd350190, 0) = -1 ENOENT (No such file or directory)
+newfstatat(AT_FDCWD, "/etc/ld.so.cache", {st_mode=S_IFREG|0644, st_size=150987, ...}, 0) = 0
 openat(AT_FDCWD, "/usr/lib/libc.so.6", O_RDONLY|O_CLOEXEC) = 3
 close(3)                                = 0
 openat(AT_FDCWD, "snapshot", O_RDONLY|O_CLOEXEC) = 3
 close(3)                                = 0
 exit_group(0)                           = ?
 +++ exited with 0 +++
-pid 3921609
-execve("/proc/self/exe", ["sone", "oci-worker", "pod/2", "read"], 0x7ffcb0a76be8 /* 5 vars */) = 0
-newfstatat(AT_FDCWD, "/etc/ld.so.cache", {st_mode=S_IFREG|0600, st_size=0, ...}, 0) = 0
+pid 3982428
+execve("/proc/self/exe", ["sone", "oci-worker", "pod/2", "read"], 0x7ffc74d654c8 /* 5 vars */) = 0
+newfstatat(AT_FDCWD, "/etc/ld.so.cache", {st_mode=S_IFREG|0644, st_size=150987, ...}, 0) = 0
 openat(AT_FDCWD, "/etc/ld.so.cache", O_RDONLY|O_CLOEXEC) = 3
 close(3)                                = 0
 access("/etc/ld.so.preload", R_OK)      = -1 ENOENT (No such file or directory)
-newfstatat(AT_FDCWD, "/etc/ld.so.cache", {st_mode=S_IFREG|0600, st_size=0, ...}, 0) = 0
-openat(AT_FDCWD, "/etc/ld.so.cache", O_RDONLY|O_CLOEXEC) = 3
-close(3)                                = 0
-openat(AT_FDCWD, "/usr/lib/glibc-hwcaps/x86-64-v3/libc.so.6", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)
-newfstatat(AT_FDCWD, "/usr/lib/glibc-hwcaps/x86-64-v3/", 0x7ffe96a56210, 0) = -1 ENOENT (No such file or directory)
-openat(AT_FDCWD, "/usr/lib/glibc-hwcaps/x86-64-v2/libc.so.6", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)
-newfstatat(AT_FDCWD, "/usr/lib/glibc-hwcaps/x86-64-v2/", 0x7ffe96a56210, 0) = -1 ENOENT (No such file or directory)
+newfstatat(AT_FDCWD, "/etc/ld.so.cache", {st_mode=S_IFREG|0644, st_size=150987, ...}, 0) = 0
 openat(AT_FDCWD, "/usr/lib/libc.so.6", O_RDONLY|O_CLOEXEC) = 3
 close(3)                                = 0
 openat(AT_FDCWD, "snapshot", O_RDONLY|O_CLOEXEC) = 3
 close(3)                                = 0
 exit_group(0)                           = ?
 +++ exited with 0 +++
-pid 3921608
-execve("/proc/self/exe", ["sone", "oci-worker", "pod/1", "read"], 0x7ffcb0a76be8 /* 5 vars */) = 0
-newfstatat(AT_FDCWD, "/etc/ld.so.cache", {st_mode=S_IFREG|0600, st_size=0, ...}, 0) = 0
+pid 3982427
+execve("/proc/self/exe", ["sone", "oci-worker", "pod/1", "read"], 0x7ffc74d654c8 /* 5 vars */) = 0
+newfstatat(AT_FDCWD, "/etc/ld.so.cache", {st_mode=S_IFREG|0644, st_size=150987, ...}, 0) = 0
 openat(AT_FDCWD, "/etc/ld.so.cache", O_RDONLY|O_CLOEXEC) = 3
 close(3)                                = 0
 access("/etc/ld.so.preload", R_OK)      = -1 ENOENT (No such file or directory)
-newfstatat(AT_FDCWD, "/etc/ld.so.cache", {st_mode=S_IFREG|0600, st_size=0, ...}, 0) = 0
-openat(AT_FDCWD, "/etc/ld.so.cache", O_RDONLY|O_CLOEXEC) = 3
-close(3)                                = 0
-openat(AT_FDCWD, "/usr/lib/glibc-hwcaps/x86-64-v3/libc.so.6", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)
-newfstatat(AT_FDCWD, "/usr/lib/glibc-hwcaps/x86-64-v3/", 0x7fff7894c850, 0) = -1 ENOENT (No such file or directory)
-openat(AT_FDCWD, "/usr/lib/glibc-hwcaps/x86-64-v2/libc.so.6", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)
-newfstatat(AT_FDCWD, "/usr/lib/glibc-hwcaps/x86-64-v2/", 0x7fff7894c850, 0) = -1 ENOENT (No such file or directory)
+newfstatat(AT_FDCWD, "/etc/ld.so.cache", {st_mode=S_IFREG|0644, st_size=150987, ...}, 0) = 0
 openat(AT_FDCWD, "/usr/lib/libc.so.6", O_RDONLY|O_CLOEXEC) = 3
 close(3)                                = 0
 openat(AT_FDCWD, "snapshot", O_RDONLY|O_CLOEXEC) = 3
 close(3)                                = 0
 exit_group(0)                           = ?
 +++ exited with 0 +++
-pid 3921607
-execve("/proc/self/exe", ["sone", "oci-worker", "pod/2", "park"], 0x7ffcb0a76be8 /* 5 vars */) = 0
-newfstatat(AT_FDCWD, "/etc/ld.so.cache", {st_mode=S_IFREG|0600, st_size=0, ...}, 0) = 0
+pid 3982426
+execve("/proc/self/exe", ["sone", "oci-worker", "pod/2", "park"], 0x7ffc74d654c8 /* 5 vars */) = 0
+newfstatat(AT_FDCWD, "/etc/ld.so.cache", {st_mode=S_IFREG|0644, st_size=150987, ...}, 0) = 0
 openat(AT_FDCWD, "/etc/ld.so.cache", O_RDONLY|O_CLOEXEC) = 3
 close(3)                                = 0
 access("/etc/ld.so.preload", R_OK)      = -1 ENOENT (No such file or directory)
-newfstatat(AT_FDCWD, "/etc/ld.so.cache", {st_mode=S_IFREG|0600, st_size=0, ...}, 0) = 0
-openat(AT_FDCWD, "/etc/ld.so.cache", O_RDONLY|O_CLOEXEC) = 3
-close(3)                                = 0
-openat(AT_FDCWD, "/usr/lib/glibc-hwcaps/x86-64-v3/libc.so.6", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)
-newfstatat(AT_FDCWD, "/usr/lib/glibc-hwcaps/x86-64-v3/", 0x7ffe743dceb0, 0) = -1 ENOENT (No such file or directory)
-openat(AT_FDCWD, "/usr/lib/glibc-hwcaps/x86-64-v2/libc.so.6", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)
-newfstatat(AT_FDCWD, "/usr/lib/glibc-hwcaps/x86-64-v2/", 0x7ffe743dceb0, 0) = -1 ENOENT (No such file or directory)
+newfstatat(AT_FDCWD, "/etc/ld.so.cache", {st_mode=S_IFREG|0644, st_size=150987, ...}, 0) = 0
 openat(AT_FDCWD, "/usr/lib/libc.so.6", O_RDONLY|O_CLOEXEC) = 3
 close(3)                                = 0
 openat(AT_FDCWD, "snapshot", O_RDONLY|O_CLOEXEC) = 3
 close(3)                                = 0
 +++ killed by SIGKILL +++
-pid 3921606
+pid 3982425
 close(4)                                = 0
 close(5)                                = 0
 mount(NULL, "/", NULL, MS_REC|MS_PRIVATE, NULL) = 0
 chroot("root")                          = 0
 chdir("/")                              = 0
-execve("/probe", ["/probe"], 0x559b5cd35440 /* 0 vars */) = 0
+execve("/probe", ["/probe"], 0x55cee07fd440 /* 0 vars */) = 0
 exit(37)                                = ?
 +++ exited with 37 +++
-pid 3921613
-execve("<scratch>/amd64-host", ["<scratch>/amd64-host", "tls"], 0x7fb1ca475230 /* 6 vars */) = 0
-newfstatat(AT_FDCWD, "/etc/ld.so.cache", {st_mode=S_IFREG|0600, st_size=0, ...}, 0) = 0
+pid 3982432
+execve("<scratch>/amd64-host", ["<scratch>/amd64-host", "tls"], 0x7f36314d54f0 /* 6 vars */) = 0
+newfstatat(AT_FDCWD, "/etc/ld.so.cache", {st_mode=S_IFREG|0644, st_size=150987, ...}, 0) = 0
 openat(AT_FDCWD, "/etc/ld.so.cache", O_RDONLY|O_CLOEXEC) = 3
 close(3)                                = 0
 access("/etc/ld.so.preload", R_OK)      = -1 ENOENT (No such file or directory)
-newfstatat(AT_FDCWD, "/etc/ld.so.cache", {st_mode=S_IFREG|0600, st_size=0, ...}, 0) = 0
-openat(AT_FDCWD, "/etc/ld.so.cache", O_RDONLY|O_CLOEXEC) = 3
-close(3)                                = 0
-openat(AT_FDCWD, "/usr/lib/glibc-hwcaps/x86-64-v3/libc.so.6", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)
-newfstatat(AT_FDCWD, "/usr/lib/glibc-hwcaps/x86-64-v3/", 0x7fffda2938b0, 0) = -1 ENOENT (No such file or directory)
-openat(AT_FDCWD, "/usr/lib/glibc-hwcaps/x86-64-v2/libc.so.6", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)
-newfstatat(AT_FDCWD, "/usr/lib/glibc-hwcaps/x86-64-v2/", 0x7fffda2938b0, 0) = -1 ENOENT (No such file or directory)
+newfstatat(AT_FDCWD, "/etc/ld.so.cache", {st_mode=S_IFREG|0644, st_size=150987, ...}, 0) = 0
 openat(AT_FDCWD, "/usr/lib/libc.so.6", O_RDONLY|O_CLOEXEC) = 3
 close(3)                                = 0
 socket(AF_INET, SOCK_STREAM, IPPROTO_IP) = 3
 openat(AT_FDCWD, "trust.pem", O_RDONLY) = 4
 close(4)                                = 0
 setsockopt(3, SOL_TCP, TCP_ULP, [7564404], 4) = -1 ENOENT (No such file or directory)
-connect(3, {sa_family=AF_INET, sin_port=htons(58641), sin_addr=inet_addr("127.0.0.1")}, 16) = 0
+connect(3, {sa_family=AF_INET, sin_port=htons(36989), sin_addr=inet_addr("127.0.0.1")}, 16) = 0
 openat(AT_FDCWD, "/etc/localtime", O_RDONLY|O_CLOEXEC) = 4
 close(4)                                = 0
 close(3)                                = 0
 exit_group(0)                           = ?
 +++ exited with 0 +++
-pid 3921614
-execve("<scratch>/amd64-host", ["<scratch>/amd64-host", "wrong-name"], 0x7fb1ca475670 /* 6 vars */) = 0
-newfstatat(AT_FDCWD, "/etc/ld.so.cache", {st_mode=S_IFREG|0600, st_size=0, ...}, 0) = 0
+pid 3982433
+execve("<scratch>/amd64-host", ["<scratch>/amd64-host", "wrong-name"], 0x7f36314d5130 /* 6 vars */) = 0
+newfstatat(AT_FDCWD, "/etc/ld.so.cache", {st_mode=S_IFREG|0644, st_size=150987, ...}, 0) = 0
 openat(AT_FDCWD, "/etc/ld.so.cache", O_RDONLY|O_CLOEXEC) = 3
 close(3)                                = 0
 access("/etc/ld.so.preload", R_OK)      = -1 ENOENT (No such file or directory)
-newfstatat(AT_FDCWD, "/etc/ld.so.cache", {st_mode=S_IFREG|0600, st_size=0, ...}, 0) = 0
-openat(AT_FDCWD, "/etc/ld.so.cache", O_RDONLY|O_CLOEXEC) = 3
-close(3)                                = 0
-openat(AT_FDCWD, "/usr/lib/glibc-hwcaps/x86-64-v3/libc.so.6", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)
-newfstatat(AT_FDCWD, "/usr/lib/glibc-hwcaps/x86-64-v3/", 0x7ffe1fcd71f0, 0) = -1 ENOENT (No such file or directory)
-openat(AT_FDCWD, "/usr/lib/glibc-hwcaps/x86-64-v2/libc.so.6", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)
-newfstatat(AT_FDCWD, "/usr/lib/glibc-hwcaps/x86-64-v2/", 0x7ffe1fcd71f0, 0) = -1 ENOENT (No such file or directory)
+newfstatat(AT_FDCWD, "/etc/ld.so.cache", {st_mode=S_IFREG|0644, st_size=150987, ...}, 0) = 0
 openat(AT_FDCWD, "/usr/lib/libc.so.6", O_RDONLY|O_CLOEXEC) = 3
 close(3)                                = 0
 socket(AF_INET, SOCK_STREAM, IPPROTO_IP) = 3
 openat(AT_FDCWD, "trust.pem", O_RDONLY) = 4
 close(4)                                = 0
 setsockopt(3, SOL_TCP, TCP_ULP, [7564404], 4) = -1 ENOENT (No such file or directory)
-connect(3, {sa_family=AF_INET, sin_port=htons(41603), sin_addr=inet_addr("127.0.0.1")}, 16) = 0
+connect(3, {sa_family=AF_INET, sin_port=htons(59561), sin_addr=inet_addr("127.0.0.1")}, 16) = 0
 openat(AT_FDCWD, "/etc/localtime", O_RDONLY|O_CLOEXEC) = 4
 close(4)                                = 0
 close(3)                                = 0
 exit_group(66)                          = ?
 +++ exited with 66 +++
-pid 3921621
-execve("<scratch>/amd64-host", ["<scratch>/amd64-host", "tls"], 0x7fb1ca475770 /* 6 vars */) = 0
-newfstatat(AT_FDCWD, "/etc/ld.so.cache", {st_mode=S_IFREG|0600, st_size=0, ...}, 0) = 0
+pid 3982434
+execve("<scratch>/amd64-host", ["<scratch>/amd64-host", "tls"], 0x7f36314d56f0 /* 6 vars */) = 0
+newfstatat(AT_FDCWD, "/etc/ld.so.cache", {st_mode=S_IFREG|0644, st_size=150987, ...}, 0) = 0
 openat(AT_FDCWD, "/etc/ld.so.cache", O_RDONLY|O_CLOEXEC) = 3
 close(3)                                = 0
 access("/etc/ld.so.preload", R_OK)      = -1 ENOENT (No such file or directory)
-newfstatat(AT_FDCWD, "/etc/ld.so.cache", {st_mode=S_IFREG|0600, st_size=0, ...}, 0) = 0
-openat(AT_FDCWD, "/etc/ld.so.cache", O_RDONLY|O_CLOEXEC) = 3
-close(3)                                = 0
-openat(AT_FDCWD, "/usr/lib/glibc-hwcaps/x86-64-v3/libc.so.6", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)
-newfstatat(AT_FDCWD, "/usr/lib/glibc-hwcaps/x86-64-v3/", 0x7ffe141b7220, 0) = -1 ENOENT (No such file or directory)
-openat(AT_FDCWD, "/usr/lib/glibc-hwcaps/x86-64-v2/libc.so.6", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)
-newfstatat(AT_FDCWD, "/usr/lib/glibc-hwcaps/x86-64-v2/", 0x7ffe141b7220, 0) = -1 ENOENT (No such file or directory)
+newfstatat(AT_FDCWD, "/etc/ld.so.cache", {st_mode=S_IFREG|0644, st_size=150987, ...}, 0) = 0
 openat(AT_FDCWD, "/usr/lib/libc.so.6", O_RDONLY|O_CLOEXEC) = 3
 close(3)                                = 0
 socket(AF_INET, SOCK_STREAM, IPPROTO_IP) = 3
 openat(AT_FDCWD, "trust.pem", O_RDONLY) = 4
 close(4)                                = 0
 setsockopt(3, SOL_TCP, TCP_ULP, [7564404], 4) = -1 ENOENT (No such file or directory)
-connect(3, {sa_family=AF_INET, sin_port=htons(41943), sin_addr=inet_addr("127.0.0.1")}, 16) = 0
+connect(3, {sa_family=AF_INET, sin_port=htons(60037), sin_addr=inet_addr("127.0.0.1")}, 16) = 0
 close(3)                                = 0
 exit_group(67)                          = ?
 +++ exited with 67 +++
