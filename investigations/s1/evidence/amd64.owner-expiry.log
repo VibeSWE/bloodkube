@@ -1,0 +1,11 @@
+btrfs
+ee2e7ecdd1bd8acb03ba339f657192d0ddb5c76c6ce30cb74b07bfb41f3dbde0  .blood/work/amd64-host
+7.2.8-9-omarchy amd64 ELF sha256 ee2e7ecdd1bd8acb03ba339f657192d0ddb5c76c6ce30cb74b07bfb41f3dbde0
+control: second fork denied with EAGAIN, pids.events max=1
+limits: cpu.max=20000 100000 memory.max=33554432 memory.swap.max=0
+CPU control: {'usage_usec': 120822, 'nr_throttled': 6, 'throttled_usec': 450112}
+memory control: SIGKILL {'max': 37, 'oom': 1, 'oom_kill': 1}
+lo               UNKNOWN        00:00:00:00:00:00 <LOOPBACK,UP,LOWER_UP>
+unattended owner deadline: exit 75, no socket, root or live probe, pending retry refused (75)
+probe: CPU usage 411 us, no additional memory events
+cleanup: probe leaf empty, pids.current=0, removed

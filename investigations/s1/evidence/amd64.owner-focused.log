@@ -1,0 +1,21 @@
+tmpfs
+b29c5828c7a0b528f559bf2134f1b47d4ffbb095d4d5abc3094cb9dc485de4f8  .blood/work/amd64-host
+7.2.8-9-omarchy amd64 ELF sha256 b29c5828c7a0b528f559bf2134f1b47d4ffbb095d4d5abc3094cb9dc485de4f8
+control: second fork denied with EAGAIN, pids.events max=1
+limits: cpu.max=20000 100000 memory.max=33554432 memory.swap.max=0
+CPU control: {'usage_usec': 120486, 'nr_throttled': 6, 'throttled_usec': 442820}
+memory control: SIGKILL {'max': 37, 'oom': 1, 'oom_kill': 1}
+lo               UNKNOWN        00:00:00:00:00:00 <LOOPBACK,UP,LOWER_UP>
+owner direct trial 1: owner=3921387 probe=3921388 attach=SIGKILL denied=10 resume=ABC/37 launches=1 leaf=empty
+owner direct trial 2: owner=3921410 probe=3921411 attach=SIGKILL denied=10 resume=ABC/37 launches=1 leaf=empty
+ownerprobe twice: direct denied=10 resume=ABC/37 observed=ok duplicate=u1/1 launches=1 leaf=empty
+owner guarded trial 1: owner=3921434 probe=3921435 attach=SIGKILL denied=10 resume=ABC/37 launches=1 leaf=empty
+owner guarded trial 2: owner=3921458 probe=3921459 attach=SIGKILL denied=10 resume=ABC/37 launches=1 leaf=empty
+ownerprobe twice: guarded denied=10 resume=ABC/37 observed=ok duplicate=u1/1 launches=1 leaf=empty
+SIGKILL owner=3921482 standby=3921481 live probe=3921483 starttime=549805885 unchanged
+owner takeover trial 1: owner=3921481 probe=3921483 attach=SIGKILL denied=10 resume=ABC/37 launches=1 leaf=empty
+SIGKILL owner=3921506 standby=3921505 live probe=3921507 starttime=549805888 unchanged
+owner takeover trial 2: owner=3921505 probe=3921507 attach=SIGKILL denied=10 resume=ABC/37 launches=1 leaf=empty
+ownerprobe twice: takeover denied=10 resume=ABC/37 observed=ok duplicate=u1/1 launches=1 leaf=empty
+probe: CPU usage 1355 us, no additional memory events
+cleanup: probe leaf empty, pids.current=0, removed

@@ -9,15 +9,28 @@ fn accepts(saved: str, requested: str) -> bool {
     !requested.is_empty() && saved == requested
 }
 
-// S2 replaces this body with its in-process entry point.
-pub fn embedded_oci(cluster: str) -> u8 {
-    78
-}
-
-pub fn main() fails { std.sys.IoError, std.Malformed } {
-    provide { std.sys.Host, std.os.Libc, Native } {
+pub fn main() fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    provide { std.sys.Host, std.os.Libc, Native, Linux } {
         let a = std.os.args()
-        if a.len() == 1 && a[0] == "exec" {
+        if a.len() == 3 && a[0] == "s4-v0" {
+            if !(std.os.target() is .Linux) { std.os.exit(78) }
+            replay_v0(a[1], a[2])?
+        } else if a.len() == 5 && a[0] == "s4-attempt" {
+            if !(std.os.target() is .Linux) { std.os.exit(78) }
+            let cut = replay_cut(a[4])?
+            if a[3] != "pending" && a[3] != "terminal" { std.os.exit(64) }
+            dispatch_v0(a[1], a[2], "attempt", "${a[3]}-$cut")?
+        } else if a.len() == 3 &&
+            (a[0] == "s3-guard" || a[0] == "s3-owner" || a[0] == "s3-attach" || a[0] == "s3-resume") {
+            if !(std.os.target() is .Linux) { std.os.exit(78) }
+            owner_v0(a[0], a[1], a[2])?
+        } else if a.len() == 4 && a[0] == "s3-v0" {
+            if !(std.os.target() is .Linux) { std.os.exit(78) }
+            dispatch_v0(a[1], a[2], a[3])?
+        } else if a.len() == 3 && a[0] == "oci-worker" && (a[2] == "park" || a[2] == "read") {
+            if !(std.os.target() is .Linux) { std.os.exit(78) }
+            run_oci([a[1].clone(), a[2].clone()], "", "")?
+        } else if a.len() == 1 && a[0] == "exec" {
             std.sys.Stdio.write_out("before ${std.os.current_pid()}\n")?
             let rc = Native.reexec()
             std.sys.Stdio.eprintln("exec failed $rc")
@@ -36,7 +49,11 @@ pub fn main() fails { std.sys.IoError, std.Malformed } {
                 }
             }
             std.sys.Fs.write_durable("identity", id, .Stable)?
-            if a[0] == "oci" { std.os.exit(embedded_oci(id)) }
+            if a[0] == "oci" {
+                if !(std.os.target() is .Linux) { std.os.exit(78) }
+                run_oci([], "pod/2", "pod/1")?
+                return
+            }
             std.sys.Stdio.write_out("ready $id\n")?
             let input = std.sys.Stdio.read_all_bytes(64)?
         } else {

@@ -1,0 +1,60 @@
+7.2.8-9-omarchy amd64 ELF sha256 2fb9939b6f3fbd9f4bb8a06abc833cd9648c11f36c5fc600f7d838debcf8ff96
+control: second fork denied with EAGAIN, pids.events max=1
+limits: cpu.max=20000 100000 memory.max=33554432 memory.swap.max=0
+CPU control: {'usage_usec': 121142, 'nr_throttled': 5, 'throttled_usec': 395891}
+memory control: SIGKILL {'max': 36, 'oom': 1, 'oom_kill': 1}
+lo               UNKNOWN        00:00:00:00:00:00 <LOOPBACK,UP,LOWER_UP>
+Linux 7.2.8-9-omarchy x86_64 PATH HOME cache modules absent
+before 3610191 after 3610191
+ready alpha pid 3610192 inode 11933116
+ready alpha pid 3610199 inode 11933122
+SIGKILL/restart replaced inode, mismatch x2 unchanged (65)
+budget verified: pid=3610209 pids.current=1 pids.max=1
+anchor=3610205 probe=3610209 sha256:7c631a589ed27d442b9282498b98bf00026ff555d06941459d8f6806d710bad2
+probe=3610209 stdout=A
+worker=3610221 request=pod/2 reply=pod/2|3610209|A|running
+worker=3610221 reaped SIGKILL
+probe=3610209 stdout=B
+worker=3610224 request=pod/1 reply=stale
+worker=3610225 request=pod/2 reply=pod/2|3610209|AB|running
+probe=3610209 stdout=C
+reaped probe=3610209 status=37
+worker=3610238 request=pod/2 reply=pod/2|3610209|ABC|37
+OCI recovery, exit and cleanup passed
+trusted TLSv1.3
+rejected wrong-name SSLV3_ALERT_BAD_CERTIFICATE client exit 66
+rejected tls TLSV1_ALERT_UNKNOWN_CA client exit 67
+lo               UNKNOWN        00:00:00:00:00:00 <LOOPBACK,UP,LOWER_UP>
+ready red
+ready red
+ready red
+ready red
+ready red
+ready red
+ready red
+ready red
+ready red
+ready red
+ready red
+u1/1|3610295|ABC|37 reaped, worker recovered, budget verified
+u1/2|3610339|ABC|37 reaped, worker recovered, budget verified
+resource matches v0: ['ok', 'ok', 'duplicate', 'ok', 'ok', 'stale']
+auth matches v0: ['allow', 'allow', 'denied']
+attempt matches v0: ['ok', 'duplicate', 'ok', 'stale']
+identity, authorization, revision collision, pending start and UID reuse checks passed
+S4 attempt twice bt1_2_s4_0_1_700 pending pending, no exit evidence, refused twice, launches=0
+S4 attempt twice bt1_2_s4_0_1_700 terminal terminal reply lost, ABC/37, duplicate, launches=1
+u1/1|3610553|ABC|37 reaped, worker recovered, budget verified
+u1/1|3610747|ABC|37 reaped, worker recovered, budget verified
+S4 attempt twice bt1_2_s4_1_2_519 pending pending fragment ignored, retry launched, ABC/37, duplicate, launches=1
+S4 attempt twice bt1_2_s4_1_2_519 terminal terminal fragment reconciled, ABC/37, duplicate, launches=1
+u1/1|3610896|ABC|37 reaped, worker recovered, budget verified
+u1/1|3610949|ABC|37 reaped, worker recovered, budget verified
+S4 attempt twice bt1_2_s4_3_0_561 terminal answered, ABC/37, duplicate, launches=1
+lo               UNKNOWN        00:00:00:00:00:00 <LOOPBACK,UP,LOWER_UP>
+S4 twice SIGKILL + restart {"final_wal": "A\nB\n", "observations": ["sync-A", "ack-A", "sync-B", "drop-B", "crash", "recover-A", "recover-B", "retry-B", "dedup-B", "ack-B"], "recovered_mask": 3, "retry": "dedup", "token": "bt1_2_s4_0_1_700", "total": 2}
+S4 twice SIGKILL + restart {"final_wal": "A\nB\n", "observations": ["sync-A", "ack-A", "sync-fragment", "crash", "recover-A", "trim-B", "retry-B", "sync-B", "ack-B"], "recovered_mask": 1, "retry": "append", "token": "bt1_2_s4_1_2_519", "total": 2}
+S4 twice SIGKILL + restart {"final_wal": "A\nB\n", "observations": ["sync-A", "ack-A", "sync-B", "ack-B", "crash", "recover-A", "recover-B"], "recovered_mask": 3, "retry": "none", "token": "bt1_2_s4_3_0_561", "total": 2}
+S4 refused invalid tokens, corrupt or contradictory WAL and overwrite
+probe: CPU usage 5467 us, no additional memory events
+cleanup: probe leaf empty, pids.current=0, removed

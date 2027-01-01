@@ -1,0 +1,8 @@
+blood-dst 18df8e682d66eecf986fc8a2c6e5481697f0b80d, traces.json identical to S3 s4.json
+blood 0.0.28 (#de7e0ab5, store vintage #b6a0044a)
+ok: check
+ok: built s4.main -> <scratch>/lab
+0 1 700 3 sync-A,ack-A,sync-B,drop-B,crash,recover-A,recover-B,retry-B,dedup-B,ack-B bt1_2_s4_0_1_700
+1 2 519 1 sync-A,ack-A,sync-fragment,crash,recover-A,trim-B,retry-B,sync-B,ack-B bt1_2_s4_1_2_519
+3 0 561 3 sync-A,ack-A,sync-B,ack-B,crash,recover-A,recover-B bt1_2_s4_3_0_561
+ok listed=0 picked=5 executed=5 passed=5 failed=0 skipped=0 refused=0
