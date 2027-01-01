@@ -1,0 +1,114 @@
+namespace network
+
+pub extern service Linux {
+    fn node(start: i32) -> i32 = "e_node"
+    fn link(slot: i32, pid: i32) -> i32 = "e_link"
+    fn dns() -> i32 = "e_dns"
+    fn listen(port: u16) -> i32 = "e_service"
+    fn forward(slot: i32, port: u16) -> i32 = "e_forward"
+    fn next(mut buf: [u8], mut length: u64) -> i32 = "e_next"
+    fn answer(kind: i32, packet: [u8]) -> i32 = "e_answer"
+}
+
+@derive(std.Json)
+struct Bind { request: Request, pid: i32 }
+
+fn owned(pool: Pool, uid: str) -> i32 {
+    for l in pool.rows { if l.uid == uid { return l.slot.to_i32() } }
+    0
+}
+
+fn bind_request(mut pool: Pool, mut p: Projection, b: Bind) -> Reply needs { Linux } {
+    let next = pool.clone()
+    let r = apply(mut next, b.request)
+    if r.code != "ok" { return r }
+    let add = owned(next, b.request.uid)
+    let drop = owned(pool, b.request.uid)
+    if add != 0 && (b.pid <= 0 || Linux.link(add, b.pid) != 0) {
+        return reply("linkError", "", "")
+    }
+    if drop != 0 && Linux.link(drop, 0) != 0 {
+        if add != 0 { assert Linux.link(add, 0) == 0 }
+        return reply("linkError", "", "")
+    }
+    // A retained row includes released attempts. Also discard updates
+    // delivered in the gap before the next attempt acquired its address.
+    for old in pool.rows {
+        if old.uid == b.request.uid {
+            withdraw_uid(mut p, old.uid)
+            break
+        }
+    }
+    pool = move next
+    r
+}
+
+fn port(s: Service) -> u16 {
+    if s.deleted || s.headless { return 0 }
+    s.port
+}
+
+fn command(mut pool: Pool, mut p: Projection, line: str) -> Reply needs { Linux } fails { std.json.Bad } {
+    if line.starts_with("lease ") {
+        return bind_request(mut pool, mut p, std.json.decode<Bind>(line[6..line.len()])?)
+    }
+    if line.starts_with("endpoint ") {
+        return endpoint(mut p, std.json.decode<Endpoint>(line[9..line.len()])?)
+    }
+    if line.starts_with("service ") {
+        let s = std.json.decode<Service>(line[8..line.len()])?
+        let next = p.clone()
+        let code = service(mut next, s)
+        if code == "ok" {
+            if port(p.svc) != port(s) && Linux.listen(port(s)) != 0 {
+                return reply("listenError", "", "")
+            }
+            p = move next
+        }
+        return reply(code, "", "")
+    }
+    reply("invalid", "", "")
+}
+
+fn cleanup(pool: Pool) needs { Linux } {
+    for l in pool.rows {
+        if l.slot != 0 { assert Linux.link(l.slot.to_i32(), 0) == 0 }
+    }
+    assert Linux.listen(0) == 0
+    assert Linux.node(0) == 0
+}
+
+pub enum NodeFailure { Setup, Poll, Forward }
+
+pub fn serve() needs { std.sys.Stdio, Linux } fails { std.sys.IoError, std.Malformed, std.json.Bad, NodeFailure } {
+    if Linux.node(1) != 0 { fail .Setup }
+    let pool = Pool { rows: [], limit: 2 }
+    defer cleanup(pool)
+    if Linux.dns() != 0 { fail .Setup }
+    let p = empty()
+    let buf = Vec.filled<u8>(4096, 0)
+    let turn: u64 = 0
+    std.sys.Stdio.write_out("ready\n")?
+    loop {
+        let n: u64 = 0
+        let kind = Linux.next(mut buf.items.slice_mut(0, 4096), mut n)
+        if kind == 0 { break }
+        if kind < 0 { fail .Poll }
+        if kind == 1 {
+            let line = std.text.from_utf8_slice(buf[0..n])?
+            let r = command(mut pool, mut p, line)?
+            std.sys.Stdio.write_out("${std.json.encode(r)}\n")?
+        } else if kind == 2 {
+            let live = targets(p, pool)
+            let slot: i32 = 0
+            if !live.is_empty() {
+                slot = live[turn % live.len()].to_i32()
+                turn = turn + 1
+            }
+            if Linux.forward(slot, p.svc.targetPort) != 0 { fail .Forward }
+        } else {
+            let response = answer(p, pool, buf[0..n])
+            let _ = Linux.answer(kind, response)
+        }
+    }
+}

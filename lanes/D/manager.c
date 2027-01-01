@@ -180,7 +180,7 @@ static void spawn(struct slot *s) {
         CHECK(dup2(pair[1], 1));
         CHECK(setenv("BKD_OOM_FALLBACK", s->fallback ? "1" : "0", 1));
         CHECK(setenv("BKD_PROBES", s->policy, 1));
-        execl("/proc/self/exe", "worker", "pod", s->name + 4, NULL);
+        execl("/proc/self/exe", "worker", "runtime", "pod", s->name + 4, NULL);
         _exit(127);
     }
     close(dir);
@@ -285,7 +285,7 @@ static void restart(struct slot *s) {
 
 extern int bkd_monitor_fd(void);
 
-int bkd_next(void) {
+int bkd_manager_next(void) {
     // Raw reads avoid stdio read-ahead hiding a queued command from poll.
     for (;;) {
         struct pollfd fds[66] = {{0, POLLIN, 0}, {bkd_monitor_fd(), POLLIN, 0}};
@@ -351,4 +351,30 @@ int bkd_shutdown(void) {
         CHECK(unlinkat(scope, s->name, AT_REMOVEDIR));
     }
     return ok;
+}
+
+// The OCI provider needs libarchive, json-c and libcrypto, which the combined
+// offline executable must not load. These weak definitions let it link without
+// the provider. A Pod with image.json then gets imageError, never the embedded
+// fixture. workload.c overrides all four in the standalone package.
+#define OPTIONAL __attribute__((weak))
+
+OPTIONAL int bkd_image_start(const char *layout, size_t n, const char *config, size_t len,
+                             uint64_t generation, uint64_t bytes, uint64_t segments) {
+    (void)layout, (void)n, (void)config, (void)len;
+    (void)generation, (void)bytes, (void)segments;
+    warnx("this executable was built without the OCI image provider");
+    return 0;
+}
+
+OPTIONAL int bkd_image_wait(void) { return 0; }
+
+OPTIONAL int bkd_image_finish(int stop) {
+    (void)stop;
+    errx(1, "no active workload");
+}
+
+OPTIONAL void bkd_image_logs(uint64_t generation, int follow) {
+    (void)generation, (void)follow;
+    errx(1, "this executable was built without the OCI image provider");
 }

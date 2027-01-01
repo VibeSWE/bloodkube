@@ -1,0 +1,149 @@
+namespace bloodkube
+
+// One watch cursor per Pod key. The binding index is shared with scheduling.
+@derive(std.Json)
+struct Resource {
+    uid: str, revision: u64, phase: str
+}
+
+priv fn control_result(code: str, value: str, effect: str) -> S3ResultV0 {
+    S3ResultV0 { code: code.clone(), value: value.clone(), effect: effect.clone(), retry: "none" }
+}
+
+// Watch assignments confirm scheduler decisions. Never recreate a binding
+// from a delayed observation, even when it arrives with a newer revision.
+priv fn resource(mut c: Controller, deployment_key: str, e: S3ResourceV0) -> S3ResultV0 {
+    let r = c.cluster.cursors.get(e.key) ?? Resource { uid: "", revision: 0, phase: "" }
+    if e.revision < r.revision { return control_result("stale",r.uid,"") }
+    if e.revision == r.revision { return control_result("duplicate",r.uid,"") }
+    let i = c.index.get(deployment_key) ?? c.rows.len()
+    if i == c.rows.len() || !current_pod(c.rows[i],e.uid) { return control_result("stale",r.uid,"") }
+    if e.op == "assign" {
+        if e.value.is_empty() || (c.cluster.bindings.get(e.uid) ?? "") != e.value {
+            return control_result("stale",r.uid,"")
+        }
+        if r.uid != e.uid { r.phase = "" }
+        r.uid = e.uid.clone()
+    } else if e.uid != r.uid {
+        return control_result("stale",r.uid,"")
+    } else if e.op == "delete" {
+        if !lost(mut c,deployment_key,e.uid) { return control_result("stale",r.uid,"") }
+        let _ = c.cluster.bindings.remove(e.uid)
+        r.uid = ""
+        r.phase = ""
+    } else {
+        r.phase = e.value.clone()
+    }
+    r.revision = e.revision
+    let out = control_result("ok",r.uid,"${e.op} ${e.uid}=${e.value}@${e.revision}")
+    c.cluster.cursors.insert(e.key.clone(),move r)
+    out
+}
+
+priv fn current_pod(w: Work, uid: str) -> bool {
+    for p in w.pods {
+        if p.uid == uid { return retained(w,p) }
+    }
+    false
+}
+
+// Readiness is observed independently of the resource stream. Rebuild the
+// serving subset only from bound Pods that still belong to this ReplicaSet.
+@derive(std.Json)
+struct EndpointSlice {
+    service: str, revisions: Map<str,u64>, ready: Map<str,str>, routes: Map<str,str>, writes: u64
+}
+
+priv fn empty_slice(service: str) -> EndpointSlice {
+    EndpointSlice { service: service.clone(), revisions: Map.new<str,u64>(),
+        ready: Map.new<str,str>(), routes: Map.new<str,str>(), writes: 0 }
+}
+
+priv fn endpoint(mut c: Controller, key: str, e: S3EndpointV0) -> S3ResultV0 {
+    let i = c.index.get(key) ?? c.rows.len()
+    if i == c.rows.len() { return control_result("stale","","") }
+    let code = observe(mut c.rows[i],e)
+    if code == "ok" { enqueue(mut c,i) }
+    let value = c.rows[i].slice.ready.get(e.uid) ?? ""
+    let effect = if code == "ok" { "${e.state} ${e.uid}@${e.revision}" } else { "" }
+    control_result(code,value,effect)
+}
+
+priv fn observe(mut w: Work, e: S3EndpointV0) -> str {
+    if w.slice.service != e.service || w.desired.deleting || w.owner != w.desired.uid { return "stale" }
+    let high = w.slice.revisions.get(e.uid) ?? 0
+    if e.revision < high { return "stale" }
+    if e.revision == high { return "duplicate" }
+    for p in w.pods {
+        if p.uid == e.uid && retained(w,p) {
+            w.slice.revisions.insert(e.uid.clone(), e.revision)
+            if e.state == "ready" && !e.address.is_empty() {
+                w.slice.ready.insert(e.uid.clone(), e.address.clone())
+            } else {
+                let _ = w.slice.ready.remove(e.uid)
+            }
+            return "ok"
+        }
+    }
+    "stale"
+}
+
+priv fn withdraw(mut s: EndpointSlice, uid: str) {
+    if s.routes.remove(uid) is .Some(_) { s.writes += 1 }
+}
+
+priv fn project(mut s: EndpointSlice, cluster: Cluster, uid: str) {
+    let address = s.ready.get(uid) ?? ""
+    if address.is_empty() || !cluster.bindings.contains(uid) {
+        withdraw(mut s,uid)
+    } else if (s.routes.get(uid) ?? "") != address {
+        s.routes.insert(uid.clone(),address.clone())
+        s.writes += 1
+    }
+}
+
+// A UID precondition protects a replacement in the same slot.
+priv fn lost(mut c: Controller, key: str, uid: str) -> bool {
+    let i = c.index.get(key) ?? c.rows.len()
+    if i == c.rows.len() { return false }
+    for p in mut c.rows[i].pods {
+        if p.uid == uid {
+            p.removed = true
+            enqueue(mut c,i)
+            return true
+        }
+    }
+    false
+}
+
+// Recover from listed state after losing the volatile queue and index.
+priv fn control_recover(mut c: Controller) {
+    c.index = Map.new<str,u64>()
+    c.pending = Set.new<u64>()
+    c.fifo.clear()
+    // Rebuild from the complete owned inventory before counting capacity.
+    let live = Map.new<str,str>()
+    for i in 0..c.rows.len() {
+        c.index.insert(c.rows[i].desired.key.clone(),i)
+        let w = c.rows[i]
+        for p in w.pods {
+            if retained(w,p) && c.cluster.bindings.contains(p.uid) {
+                live.insert(p.uid.clone(),c.cluster.bindings.get(p.uid) ?? "")
+            }
+        }
+    }
+    c.cluster.bindings = move live
+    resync(mut c)
+}
+
+@derive(std.Json)
+struct Snapshot { rows: Vec<Work>, cluster: Cluster }
+
+priv fn control_restore(data: str) -> Controller fails { std.json.Bad } {
+    let saved = std.json.decode<Snapshot>(data)?
+    let c = controller()
+    c.rows = saved.rows
+    c.cluster = saved.cluster
+    control_recover(mut c)
+    c
+}

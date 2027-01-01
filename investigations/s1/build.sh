@@ -15,7 +15,13 @@ work="$PWD/.blood/work"
 pkg=$(mktemp -d "$work/pkg.XXXXXX")
 trap 'rm -rf "$pkg"' EXIT
 cp *.blood "$pkg/"
-cp bridge.c "$pkg/"
+cp bridge.c owner.c "$pkg/"
+python3 stage.py "$pkg"
+if [[ $1 != darwin ]]; then
+  mode=native
+  if [[ $# = 2 ]]; then mode=cross; fi
+  ./pack.sh "$1" "$pkg" "$mode"
+fi
 mkdir -p "$pkg/vendor/lib"
 if [[ $# = 2 ]]; then
   SYSROOT=$(cd "$2" && pwd)
@@ -41,11 +47,21 @@ if [[ $1 = arm64 ]]; then
 fi
 for name in ssl crypto; do cp "$lib/lib$name.a" "$pkg/vendor/lib/libs1$name.a"; done
 cd "$pkg"
+"$blood" check
 if [[ $# = 1 ]]; then
-  "$blood" check
   "$blood" test
 fi
 "$blood" build sone.main --offline --target "$triple" -o "$work/$1-host"
+if [[ $1 != darwin ]]; then
+  python3 - "$work/$1-host" <<'VERIFY'
+from pathlib import Path
+import sys
+image = Path("image.tar").read_bytes()
+if Path(sys.argv[1]).read_bytes().count(image) != 1:
+    raise SystemExit("expected one embedded OCI layout")
+VERIFY
+  cp digests "$work/$1.oci"
+fi
 file "$work/$1-host"
 if command -v sha256sum >/dev/null; then
   sha256sum "$work/$1-host" vendor/lib/*.a

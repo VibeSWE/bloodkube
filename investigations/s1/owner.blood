@@ -1,0 +1,76 @@
+namespace sone
+
+// The full authorized request. The owner compares its canonical JSON exactly.
+@derive(std.Json)
+struct OwnerClaim { version: u32, cluster: str, node: str, request: S3AttemptV0 }
+
+fn owner_claim(cluster: str, node: str, a: S3AttemptV0) -> str {
+    std.json.encode(OwnerClaim { version: FIXTURE_VERSION, cluster: cluster.clone(),
+        node: node.clone(), request: a.clone() })
+}
+
+// run_oci calls this once A is published and its first reader is reaped.
+fn owner_pause(claim: str, record: str, pid: i32)
+    needs { std.sys.Stdio, Linux } fails { std.sys.IoError } {
+    Linux.owner_listen(pid)
+    std.sys.Stdio.write_out("ready\n")?
+    Linux.owner_serve(claim, "$record\n")
+}
+
+fn owner_input(cluster: str, node: str) -> S3AttemptV0
+    needs { std.sys.Fs, std.sys.Stdio, std.os.Libc }
+    fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    if node.is_empty() || !accepts(std.sys.Fs.read_text("identity")?, cluster) {
+        std.os.exit(65)
+    }
+    let a = std.json.decode<S3AttemptV0>(std.sys.Stdio.read_all_bytes(65536)?.to_str()?)?
+    // Leave room for the mode byte in one 4096-byte packet.
+    if owner_claim(cluster, node, a).len() >= 4096 { std.os.exit(65) }
+    a
+}
+
+// Keep the lock from validation through the durable terminal state.
+fn owned_attempt(cluster: str, node: str, a: S3AttemptV0) -> str
+    needs { std.sys.Fs, std.sys.Stdio, std.os.Libc, Linux }
+    fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    let held = std.sys.Fs.try_lock_path("pod.json")?
+    let .Some(lock) = move held else {
+        std.os.exit(75)
+        fail std.Malformed { at: 0 }
+    }
+    defer std.sys.Fs.Lock.release(move lock)
+    let s = load_state(cluster, node)?
+    if s.starting { std.os.exit(75) }
+    let reply = attempt(mut s, a, "", owner_claim(cluster, node, a))?
+    if reply.code != "ok" { std.os.exit(75) }
+    s.observed.clone()
+}
+
+fn owner_v0(role: str, cluster: str, node: str)
+    needs { std.sys.Fs, std.sys.Stdio, std.os.Libc, Linux }
+    fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    let a = owner_input(cluster, node)?
+    if role == "s3-owner" || role == "s3-guard" || role == "s4-guard" {
+        // s4-guard parks the active owner before the first gate byte.
+        if role != "s3-owner" { Linux.guard(if role == "s4-guard" { 1 } else { 0 }) }
+        let record = owned_attempt(cluster, node, a)?
+        Linux.owner_reply("$record\n")
+        return
+    }
+    let rc = Linux.owner_request(if role == "s3-resume" { 1 } else { 0 },
+        owner_claim(cluster, node, a), "${a.uid}/${a.attempt}")
+    if rc != 0 { std.os.exit(rc.to_u8()) }
+}
+
+test "owner claim covers every request field" {
+    let a = S3AttemptV0 { op: "assign", uid: "u1", attempt: 1, node: "n1", revision: 1 }
+    let claim = owner_claim("red", "n1", a)
+    assert claim == owner_claim("red", "n1", a)
+    assert claim != owner_claim("blue", "n1", a)
+    assert claim != owner_claim("red", "n2", a)
+    for bad in [S3AttemptV0 { op: "exit", ..a.clone() }, S3AttemptV0 { uid: "u2", ..a.clone() },
+        S3AttemptV0 { attempt: 2, ..a.clone() }, S3AttemptV0 { node: "n2", ..a.clone() },
+        S3AttemptV0 { revision: 2, ..a.clone() }] {
+        assert claim != owner_claim("red", "n1", bad)
+    }
+}

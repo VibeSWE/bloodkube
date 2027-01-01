@@ -1,0 +1,32 @@
+namespace s3handoff
+
+// Replay the v0 store input against a fresh journal. Save the pre-compaction
+// list token alongside it so a second process can resume from the same point.
+pub fn main() fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        if args.len() != 1 { fail std.Malformed { at: 0 } }
+        let input = std.sys.Stdio.read_all_bytes(65536)?.to_str()?
+        let rows = std.json.decode<Vec<bloodkube.S3StoreV0>>(input)?
+        let j = bloodkube.S3Journal { path: args[0].clone(), key: "ns/p", generation: "test-1" }
+        bloodkube.s3_create(j)?
+        let pack = bloodkube.S3PackV0 { version: bloodkube.FIXTURE_VERSION, results: [] }
+        let token = ""
+        for row in rows {
+            let q = row.clone()
+            if q.op == "watch" {
+                q.revision = bloodkube.s3_position(j, token)?
+                let batch = bloodkube.s3_api_watch(j, token)?
+                if batch.code != 410 || batch.retry != "relist" { fail std.Malformed { at: 0 } }
+            }
+            let reply = bloodkube.s3_transact(j, q)?
+            if !bloodkube.s3_valid_result(reply) { fail std.Malformed { at: 0 } }
+            pack.results.push(move reply)
+            if q.op == "list" {
+                token = bloodkube.s3_api_list(j)?.metadata.resourceVersion
+            }
+        }
+        std.sys.write_text("${j.path}.cursor", token)?
+        std.sys.Stdio.write_out(std.json.encode(pack))?
+    }
+}

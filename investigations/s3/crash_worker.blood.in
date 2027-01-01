@@ -1,0 +1,53 @@
+namespace bloodkube
+
+// This entry point is built only in an isolated copy of the package.
+// Lowercase signals follow stable sync, uppercase signals deliver replies.
+// The parent kills this process only after the ! barrier, with stdin held open.
+fn cut_here() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out("!")?
+    let input = std.bytes.Bytes.new()
+    let _ = std.sys.Stdio.read_in(mut input)?
+}
+
+layer TornRecord: S3Append needs { std.sys.Fs, std.sys.Stdio } {
+    fn append(fd: std.os.Fd, record: str) fails { std.sys.IoError } {
+        s3_stable_append(fd, record[0..record.len()-1])?
+        std.sys.Stdio.write_out("t")?
+        cut_here()?
+    }
+}
+
+pub fn main() fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        if args.len() != 2 { fail std.Malformed { at: 0 } }
+        let j = S3Journal { path: args[0].clone(), generation: "s4-v0", key: "counter" }
+        let mode = args[1]
+        let a = S3StoreV0 { key: "counter", op: "put", request: "A", revision: 0, value: "1" }
+        let b = S3StoreV0 { key: "counter", op: "put", request: "B", revision: 1, value: "2" }
+        if mode == "recover" {
+            let batch = s3_api_watch(j, s3_meta(j, 0).resourceVersion)?
+            std.sys.Stdio.write_out(std.json.encode(batch))?
+        } else if mode == "retry" {
+            let result = s3_transact(j, b)?
+            std.sys.Stdio.write_out(std.json.encode(result))?
+        } else {
+            if mode != "0" && mode != "1" && mode != "2" { fail std.Malformed { at: 0 } }
+            s3_create(j)?
+            let first = s3_transact(j, a)?
+            if first.code != "ok" { fail std.Malformed { at: 1 } }
+            std.sys.Stdio.write_out("aA")?
+            if mode == "2" {
+                provide { TornRecord } { let _ = s3_commit(j, b)? }
+            } else {
+                let second = s3_transact(j, b)?
+                if second.code != "ok" { fail std.Malformed { at: 2 } }
+                std.sys.Stdio.write_out("b")?
+                if mode == "0" { std.sys.Stdio.write_out("B")? }
+                cut_here()?
+            }
+            // A successful cut cannot return through the barrier.
+            fail std.Malformed { at: 3 }
+        }
+    }
+}

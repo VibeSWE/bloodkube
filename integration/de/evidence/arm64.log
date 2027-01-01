@@ -1,0 +1,90 @@
+Linux 7.3.0-11-1-ARCH aarch64
+blood 0.0.28 (#cfa97bf2, store vintage #b6a0044a)
+/usr/bin/ld: /tmp/ccur7LGk.o: in function `main':
+probe.c:(.text+0xa4): warning: Using 'getaddrinfo' in statically linked applications requires at runtime the shared libraries from the glibc version used for linking
+linux/arm64 sha256:2ca5e251eb9db6d857601380b78325ecf79ca6768feff468b8e04e069fd47287 layout 4cfbd7bf94492e2a545afd495ae1ec6baac09ace9e00c49f0372b5e88691be47
+ok: check
+ok listed=0 picked=12 executed=12 passed=12 failed=0 skipped=0 refused=0
+ok: built bloodkube.main -> bloodkube
+fe65a89b9fc586cb9ac3476639973ac1bbfd9302697e90b88ea3fb00208f4837  bloodkube
+PASS normal startup: one recorded assignment, one sandbox, no injected kill
+network service {"key":"ns/svc","revision":1,"deleted":false,"headless":false,"clusterIP":"10.96.0.1","port":8081,"targetPort":8080} -> {"code":"ok","value":"","effect":"","retry":"none"}
+network lease {"request":{"op":"add","uid":"u1","attempt":1,"sandbox":"u1/1"},"pid":21} -> {"code":"ok","value":"10.0.0.1","effect":"bind u1/1=10.0.0.1","retry":"none"}
+pid1 marker created
+pid=21 stdout=A
+network endpoint {"service":"ns/svc","uid":"u1","address":"10.0.0.1","revision":2,"state":"ready"} -> {"code":"ok","value":"10.0.0.1","effect":"ready u1@2","retry":"none"}
+sandbox DNS svc.ns.svc.cluster.local -> 10.96.0.1:8081 TCP uid=u1
+worker=23 adopted=21 exec=ABC/37 marker=verified
+worker=23 reaped SIGKILL
+network lease {"request":{"op":"add","uid":"u1","attempt":1,"sandbox":"u1/1"},"pid":21} -> {"code":"duplicate","value":"10.0.0.1","effect":"","retry":"none"}
+sandbox DNS svc.ns.svc.cluster.local -> 10.96.0.1:8081 TCP uid=u1
+worker=27 adopted=21 exec=ABC/37 marker=verified
+pid=21 stdout=B
+network endpoint {"service":"ns/svc","uid":"u1","address":"10.0.0.1","revision":3,"state":"deleted"} -> {"code":"ok","value":"","effect":"deleted u1@3","retry":"none"}
+network lease {"request":{"op":"delete","uid":"u1","attempt":1,"sandbox":"u1/1"},"pid":21} -> {"code":"ok","value":"","effect":"release u1/1=10.0.0.1","retry":"none"}
+pid=21 stdout=C
+pid=21 exit=37
+network lease {"request":{"op":"add","uid":"u1","attempt":2,"sandbox":"u1/2"},"pid":31} -> {"code":"ok","value":"10.0.0.1","effect":"bind u1/2=10.0.0.1","retry":"none"}
+pid1 marker retained
+pid=31 stdout=A
+network endpoint {"service":"ns/svc","uid":"u1","address":"10.0.0.1","revision":4,"state":"ready"} -> {"code":"ok","value":"10.0.0.1","effect":"ready u1@4","retry":"none"}
+sandbox DNS svc.ns.svc.cluster.local -> 10.96.0.1:8081 TCP uid=u1
+worker=33 adopted=31 exec=ABC/37 marker=verified
+pid=31 stdout=B
+network endpoint {"service":"ns/svc","uid":"u1","address":"10.0.0.1","revision":5,"state":"deleted"} -> {"code":"ok","value":"","effect":"deleted u1@5","retry":"none"}
+network lease {"request":{"op":"delete","uid":"u1","attempt":2,"sandbox":"u1/2"},"pid":31} -> {"code":"ok","value":"","effect":"release u1/2=10.0.0.1","retry":"none"}
+pid=31 stdout=C
+pid=31 exit=37
+network lease {"request":{"op":"add","uid":"u2","attempt":1,"sandbox":"u2/1"},"pid":37} -> {"code":"ok","value":"10.0.0.1","effect":"bind u2/1=10.0.0.1","retry":"none"}
+pid1 marker retained
+pid=37 stdout=A
+network endpoint {"service":"ns/svc","uid":"u2","address":"10.0.0.1","revision":8,"state":"ready"} -> {"code":"ok","value":"10.0.0.1","effect":"ready u2@8","retry":"none"}
+sandbox DNS svc.ns.svc.cluster.local -> 10.96.0.1:8081 TCP uid=u2
+worker=39 adopted=37 exec=ABC/37 marker=verified
+pid=37 stdout=B
+network endpoint {"service":"ns/svc","uid":"u2","address":"10.0.0.1","revision":9,"state":"deleted"} -> {"code":"ok","value":"","effect":"deleted u2@9","retry":"none"}
+network lease {"request":{"op":"delete","uid":"u2","attempt":1,"sandbox":"u2/1"},"pid":37} -> {"code":"ok","value":"","effect":"release u2/1=10.0.0.1","retry":"none"}
+pid=37 stdout=C
+pid=37 exit=37
+PASS D+E: one PID across worker SIGKILL, three sandboxes, four live DNS/TCP checks
+PASS volume retained, stale attempts fenced, logs archived, links/routes/rules/listeners restored
+E1 release after sandbox exit OK
+E1 failed bind rollback, live v0 replacement and stale delete OK
+E1 Pod IP echo and E2 denied TCP/8082, route restrictions OK
+A+E watch, CAS conflict, retry, UDP DNS and live forwarding passed
+Cleanup OK: both peers removed, baseline addresses, no routes or listeners
+E1 release after sandbox exit OK
+E1 failed bind rollback, live v0 replacement and stale delete OK
+E1 Pod IP echo and E2 denied TCP/8082, route restrictions OK
+A+E restart, expired watch, relist, TCP DNS, withdrawal and deletion passed
+Cleanup OK: both peers removed, baseline addresses, no routes or listeners
+linux/arm64 sha256:9f8b48433262e751cf4059a6eb652700d4bbca6ff9b4eae83e42ac68fcc92374 layout 54fb8d390350c9a8018b5d33170c06158df6527b4f159df735dc74b72470cc3c
+ok: load
+ok: check
+ok listed=0 picked=3 executed=3 passed=3 failed=0 skipped=0 refused=0
+ok: built bkd.main -> worker
+pid=2118356 stdout=A
+worker=2118357 adopted=2118356 exec=ABC/37 marker=verified
+worker=2118357 reaped SIGKILL
+worker=2118360 adopted=2118356 exec=ABC/37 marker=verified
+pid=2118356 stdout=B
+pid=2118356 stdout=C
+pid=2118356 exit=37
+pid=2118363 stdout=A
+worker=2118364 adopted=2118363 exec=ABC/37 marker=verified
+pid=2118363 stdout=B
+pid=2118363 stdout=C
+pid=2118363 exit=37
+pid=2118367 stdout=A
+worker=2118368 adopted=2118367 exec=ABC/37 marker=verified
+pid=2118367 stdout=B
+pid=2118367 stdout=C
+pid=2118367 exit=37
+{"code":"ok","value":"u1/1","effect":"start u1/1","retry":"none"}
+{"code":"duplicate","value":"u1/1","effect":"","retry":"none"}
+{"code":"ok","value":"u1/2","effect":"start u1/2","retry":"none"}
+{"code":"stale","value":"u1/2","effect":"","retry":"none"}
+{"code":"ok","value":"u2/1","effect":"start u2/1","retry":"none"}
+v0 golden matched, 3 exits, marker retained, sandbox collected
+ok: check
+ok listed=0 picked=17 executed=17 passed=17 failed=0 skipped=0 refused=0

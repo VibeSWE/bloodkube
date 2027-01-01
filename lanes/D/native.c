@@ -18,6 +18,9 @@
 #define CHECK(expr) do { if ((expr) < 0) err(1, "%s", #expr); } while (0)
 #define REQUIRE(expr) do { if (!(expr)) errx(1, "%s", #expr); } while (0)
 
+int bkd_connected(void);
+static const char resolver[] = "nameserver 10.0.0.254\n";
+
 static void save(const char *path, const void *data, size_t len, mode_t mode) {
     int fd = open("pending", O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, mode);
     CHECK(fd);
@@ -36,6 +39,13 @@ static void save(const char *path, const void *data, size_t len, mode_t mode) {
     CHECK(close(dir));
 }
 
+static char config[49];
+
+void bkd_configure(const char *msg, size_t len) {
+    REQUIRE(len < sizeof config);
+    if (len) memcpy(config, msg, len);
+}
+
 void bkd_prepare(const char *uid, size_t len) {
     CHECK(mkdir("root", 0700));
     // pack.py verified the OCI descriptors and resolved this exact extent.
@@ -49,8 +59,13 @@ void bkd_prepare(const char *uid, size_t len) {
     save("root/probe", elf, LENGTH, 0500);
     free(elf);
     save("root/uid", uid, len, 0400);
-    save("root/resolv.conf", "nameserver 127.0.0.1\n", 21, 0400);
+    CHECK(mkdir("root/etc", 0700));
+    save("root/etc/resolv.conf", resolver, sizeof resolver - 1, 0400);
     CHECK(mkdir("root/data", 0700));
+    if (*config) {
+        CHECK(mkdir("root/config", 0700));
+        save("root/config/message", config, strlen(config), 0400);
+    }
 }
 
 #include <sched.h>
@@ -76,7 +91,19 @@ void bkd_collect(void) {
     CHECK(dir);
     discard("root/probe", 0);
     discard("root/uid", 0);
-    discard("root/resolv.conf", 0);
+    discard("root/resolv.conf", 0); // earlier fixture layout
+    int etc = openat(dir, "etc", O_DIRECTORY | O_NOFOLLOW);
+    if (etc >= 0) {
+        if (unlinkat(etc, "resolv.conf", 0) && errno != ENOENT) err(1, "remove resolver");
+        close(etc);
+        discard("root/etc", AT_REMOVEDIR);
+    } else if (errno != ENOENT) err(1, "open root/etc");
+    int cfg = openat(dir, "config", O_DIRECTORY | O_NOFOLLOW);
+    if (cfg >= 0) {
+        if (unlinkat(cfg, "message", 0) && errno != ENOENT) err(1, "remove config");
+        close(cfg);
+        discard("root/config", AT_REMOVEDIR);
+    } else if (errno != ENOENT) err(1, "open root/config");
     discard("root/data", AT_REMOVEDIR);
     close(dir);
     discard("root", AT_REMOVEDIR);
@@ -86,7 +113,9 @@ void bkd_collect(void) {
 // RECORD_MAX is the exclusive size limit of a checkpoint. A byte budget
 // can never be too small for the newest record.
 enum { RECORD_MAX = 4096 };
-static uint64_t history_count, history_bytes;
+// The boot preflight archives in its own scratch slot without bkd_init, so
+// the defaults must hold before the environment is read.
+static uint64_t history_count = 32, history_bytes = 65536;
 
 // Accept only the spelling printed by %llu, without signs or leading zeros.
 static int decimal(const char *text, uint64_t *value) {
@@ -113,8 +142,8 @@ static uint64_t setting(const char *name, uint64_t fallback, uint64_t min, uint6
 
 void bkd_history_limits(void) {
     // Reject bad limits before touching the slot.
-    history_count = setting("BKD_HISTORY_MAX_COUNT", 32, 1, 4096);
-    history_bytes = setting("BKD_HISTORY_MAX_BYTES", 65536, RECORD_MAX, 16777216);
+    history_count = setting("BKD_HISTORY_MAX_COUNT", history_count, 1, 4096);
+    history_bytes = setting("BKD_HISTORY_MAX_BYTES", history_bytes, RECORD_MAX, 16777216);
 }
 
 int bkd_init(void) {
@@ -159,9 +188,9 @@ static void receive_byte(int fd) {
     REQUIRE(read(fd, &c, 1) == 1 && c == 'g');
 }
 
-static void mapping(pid_t target_pid, const char *name, const char *value) {
+static void mapping(pid_t child, const char *name, const char *value) {
     char path[80];
-    snprintf(path, sizeof path, "/proc/%d/%s", target_pid, name);
+    snprintf(path, sizeof path, "/proc/%d/%s", child, name);
     int fd = open(path, O_WRONLY);
     CHECK(fd);
     REQUIRE(write(fd, value, strlen(value)) == (ssize_t)strlen(value));
@@ -177,42 +206,77 @@ void bkd_map(pid_t pid) {
     mapping(pid, "gid_map", value);
 }
 
-static void run_image(int in, int out) {
+static void run_image(int in, int out, int direct) {
     CHECK(dup2(in, 0));
     CHECK(dup2(out, 1));
     CHECK(close_range(3, ~0U, 0));
-    execle("/probe", "/probe", NULL, (char *const[]){NULL});
+    if (direct < 0) execle("/probe", "/probe", "local", NULL, (char *const[]){NULL});
+    else if (direct) execle("/probe", "/probe", "direct", NULL, (char *const[]){NULL});
+    else execle("/probe", "/probe", NULL, (char *const[]){NULL});
     err(1, "exec");
 }
 
 static int launch(void *unused) {
+    (void)unused;
     close(input[1]);
     close(output[0]);
     CHECK(prctl(PR_SET_PDEATHSIG, SIGKILL));
-    receive_byte(input[0]);
+    char gate;
+    if (read(input[0], &gate, 1) != 1 || gate != 'g') return 1;
     REQUIRE(getuid() == 0 && getpid() == 1);
     CHECK(mount(NULL, "/", NULL, MS_REC | MS_PRIVATE, NULL));
     CHECK(mount("claim", "root/data", NULL, MS_BIND, NULL));
+    if (*config) {
+        CHECK(mount("root/config", "root/config", NULL, MS_BIND, NULL));
+        CHECK(mount(NULL, "root/config", NULL, MS_REMOUNT | MS_BIND | MS_RDONLY, NULL));
+    }
     CHECK(chroot("root"));
     CHECK(chdir("/"));
-    run_image(input[0], output[1]);
+    run_image(input[0], output[1], bkd_connected() ? 0 : -1);
     return 1;
+}
+
+static pid_t new_sandbox(int (*entry)(void *)) {
+    int flags = CLONE_NEWUSER | CLONE_NEWPID | CLONE_NEWNS | SIGCHLD;
+    int node = -1;
+    if (bkd_connected()) {
+        // E only manages netns owned by the disposable node user namespace.
+        // The gated child inherits that netns before entering its own userns.
+        node = open("/proc/self/ns/net", O_RDONLY | O_CLOEXEC);
+        CHECK(node);
+        CHECK(unshare(CLONE_NEWNET));
+    } else flags |= CLONE_NEWNET;
+    pid_t child = clone(entry, stack + sizeof stack, flags, NULL);
+    if (node >= 0) {
+        CHECK(setns(node, CLONE_NEWNET));
+        close(node);
+    }
+    CHECK(child);
+    bkd_map(child);
+    return child;
 }
 
 int bkd_start(void) {
     CHECK(pipe2(input, O_CLOEXEC));
     CHECK(pipe2(output, O_CLOEXEC));
-    probe = clone(launch, stack + sizeof stack,
-                  CLONE_NEWUSER | CLONE_NEWPID | CLONE_NEWNS | SIGCHLD, NULL);
-    CHECK(probe);
+    probe = new_sandbox(launch);
     close(input[0]);
     close(output[1]);
-    bkd_map(probe);
     live = syscall(SYS_pidfd_open, probe, 0);
     CHECK(live);
-    send_byte(input[1]);
     return probe;
 }
+
+// A rejected lease must never release the child through the start gate.
+void bkd_cancel(void) {
+    close(input[1]);
+    close(output[0]);
+    close(live);
+    while (waitpid(probe, NULL, 0) < 0 && errno == EINTR) {}
+    bkd_collect();
+}
+
+void bkd_go(void) { send_byte(input[1]); }
 
 unsigned char bkd_record(void) {
     char line[2];
@@ -322,7 +386,7 @@ void bkd_archive(uint64_t generation) {
     CHECK(source);
     char record[RECORD_MAX];
     ssize_t count = read(source, record, sizeof record);
-    REQUIRE(count > 0 && count < sizeof record);
+    REQUIRE(count > 0 && (size_t)count < sizeof record);
     close(source);
     int tmp = open("pending", O_WRONLY | O_CREAT | O_EXCL, 0600);
     CHECK(tmp);
@@ -356,8 +420,8 @@ static struct policy {
     int period, timeout, deadline, startup, ready, unready, dead;
 } policy = {50, 2000, 10000, 3, 1, 1, 0};
 
-void bkd_configure(uint64_t period, uint64_t timeout, uint64_t deadline,
-                   uint64_t startup, uint64_t ready, uint64_t unready, uint64_t dead) {
+void bkd_probe_policy(uint64_t period, uint64_t timeout, uint64_t deadline,
+                      uint64_t startup, uint64_t ready, uint64_t unready, uint64_t dead) {
     policy = (struct policy){period, timeout, deadline, startup, ready, unready, dead};
 }
 
@@ -380,17 +444,20 @@ static void verify(const char *path, const char *expected, size_t n) {
 
 // Enter namespaces in a single-threaded helper. PID membership takes
 // effect on fork. Execute the image entrypoint again as a readiness probe.
-static void enter(int pid, const char *uid, size_t len, const char *marker, size_t size, int create) {
+static void enter(int pid, const char *uid, size_t len, const char *marker, size_t size, int create, int connected) {
     int root = target(pid, "root");
-    // The anchor retains the unreaped child. Join through its pidfd,
-    // never through a fresh namespace lookup by numeric PID.
-    CHECK(setns(LIVE, CLONE_NEWUSER | CLONE_NEWNS | CLONE_NEWPID));
+    // E owns the routed netns in the parent user namespace. Join that
+    // first. A local sandbox owns its netns in the child user namespace.
+    if (connected) CHECK(setns(LIVE, CLONE_NEWNET));
+    int flags = CLONE_NEWUSER | CLONE_NEWNS | CLONE_NEWPID;
+    if (!connected) flags |= CLONE_NEWNET;
+    CHECK(setns(LIVE, flags));
     CHECK(fchdir(root));
     CHECK(chroot("."));
     CHECK(chdir("/"));
     verify("/uid", uid, len);
-    verify("/resolv.conf", "nameserver 127.0.0.1\n", 21);
-    if (create && access("/data/marker", F_OK) < 0 && errno == ENOENT) {
+    verify("/etc/resolv.conf", resolver, sizeof resolver - 1);
+    if (!connected && create && access("/data/marker", F_OK) != 0 && errno == ENOENT) {
         CHECK(chdir("/data"));
         discard("pending", 0);
         save("marker", marker, size, 0600);
@@ -405,7 +472,7 @@ static void enter(int pid, const char *uid, size_t len, const char *marker, size
     if (!child) {
         CHECK(prctl(PR_SET_PDEATHSIG, SIGKILL));
         REQUIRE(getpid() > 1);
-        run_image(in[0], out[1]);
+        run_image(in[0], out[1], connected ? connected == 2 : -1);
     }
     close(in[0]);
     close(out[1]);
@@ -418,7 +485,7 @@ static void enter(int pid, const char *uid, size_t len, const char *marker, size
     _exit(0);
 }
 
-void bkd_adopt(int pid, const char *uid, size_t len, const char *marker, size_t size, int create) {
+void bkd_adopt(int pid, const char *uid, size_t len, const char *marker, size_t size, int create, int connected) {
     char info[512], match[64];
     int fd = open("/proc/self/fdinfo/100", O_RDONLY);
     CHECK(fd);
@@ -429,6 +496,25 @@ void bkd_adopt(int pid, const char *uid, size_t len, const char *marker, size_t 
     snprintf(match, sizeof match, "\nPid:\t%d\n", pid);
     REQUIRE(strstr(info, match));
     CHECK(syscall(SYS_pidfd_send_signal, LIVE, 0, NULL, 0));
+    // F owns the attached worker lifetime. Its protocol requires one
+    // successful routed probe before the worker announces readiness.
+    if (connected) {
+        pid_t helper = fork();
+        CHECK(helper);
+        if (!helper) enter(pid, uid, len, marker, size, 0, connected);
+        REQUIRE(reap(helper) == 0);
+        CHECK(syscall(SYS_pidfd_send_signal, LIVE, 0, NULL, 0));
+        fprintf(stderr, "worker=%d adopted=%d exec=ABC/37 marker=verified\n", getpid(), pid);
+        if (create == 2) {
+            REQUIRE(write(STDOUT_FILENO, "0\n", 2) == 2);
+            for (;;) pause();
+        }
+        send_byte(READY);
+        close(READY);
+        struct pollfd fds[] = {{STOP, POLLIN, 0}, {LIVE, POLLIN, 0}};
+        CHECK(poll(fds, 2, -1));
+        return;
+    }
     struct pollfd watch[] = {{STOP, POLLIN, 0}, {LIVE, POLLIN, 0}};
     int last = -1, started = 0, successes = 0, failures = 0;
     for (;;) {
@@ -438,7 +524,7 @@ void bkd_adopt(int pid, const char *uid, size_t len, const char *marker, size_t 
             struct itimerval timer = {.it_value = {
                 policy.timeout / 1000, (policy.timeout % 1000) * 1000}};
             CHECK(setitimer(ITIMER_REAL, &timer, NULL));
-            enter(pid, uid, len, marker, size, create);
+            enter(pid, uid, len, marker, size, create, 0);
         }
         int status;
         REQUIRE(waitpid(helper, &status, 0) == helper);
@@ -475,6 +561,7 @@ void bkd_adopt(int pid, const char *uid, size_t len, const char *marker, size_t 
 }
 
 void bkd_stop(void) {
+    if (!monitor) return;
     close(stop_fd);
     REQUIRE(reap(monitor) == 0);
     close(monitor_fd);
@@ -498,7 +585,7 @@ void bkd_worker(const char *id, size_t len, int mode) {
         CHECK(dup2(live, LIVE));
         CHECK(dup2(ready[1], READY));
         CHECK(dup2(stop[0], STOP));
-        execl("/proc/self/exe", "worker", mode == 1 ? "first" : mode == 2 ? "create" : "resume", request, NULL);
+        execl("/proc/self/exe", "worker", "runtime", mode == 1 ? "first" : mode == 2 ? "create" : "resume", request, NULL);
         _exit(127);
     }
     close(stop[0]);
@@ -523,4 +610,155 @@ void bkd_worker(const char *id, size_t len, int mode) {
     }
     int status;
     REQUIRE(waitpid(probe, &status, WNOHANG) == 0);
+}
+
+#include <sys/socket.h>
+#include <poll.h>
+
+int bkd_network_watch(void);
+
+// Only the anchor holds the gates. F passes the live handle to each
+// credential-checked worker. Closing the control socket requests drain.
+void bkd_offer(void) {
+    char token = 'P';
+    struct iovec data = {&token, 1};
+    union { struct cmsghdr align; char bytes[CMSG_SPACE(sizeof(int))]; } buf = {0};
+    struct msghdr msg = {.msg_iov = &data, .msg_iovlen = 1,
+                         .msg_control = buf.bytes, .msg_controllen = sizeof buf.bytes};
+    struct cmsghdr *c = CMSG_FIRSTHDR(&msg);
+    c->cmsg_level = SOL_SOCKET;
+    c->cmsg_type = SCM_RIGHTS;
+    c->cmsg_len = CMSG_LEN(sizeof live);
+    memcpy(CMSG_DATA(c), &live, sizeof live);
+    REQUIRE(sendmsg(STDOUT_FILENO, &msg, MSG_NOSIGNAL) == 1);
+}
+
+int bkd_next(char *out, size_t cap) {
+    alarm(0);
+    struct pollfd fds[] = {{STDOUT_FILENO, POLLIN, 0}, {live, POLLIN, 0},
+                           {bkd_network_watch(), POLLIN, 0}};
+    int rc;
+    do { rc = poll(fds, 3, -1); } while (rc < 0 && errno == EINTR);
+    alarm(30);
+    REQUIRE(rc > 0 && fds[0].revents && !fds[1].revents && !fds[2].revents);
+    ssize_t n = recv(STDOUT_FILENO, out, cap, MSG_TRUNC);
+    REQUIRE(n >= 0 && (size_t)n < cap);
+    return n;
+}
+
+void bkd_ack(void) {
+    // A server restart may close the request path during teardown.
+    (void)send(STDOUT_FILENO, "K", 1, MSG_NOSIGNAL);
+}
+
+// A private, disposable slot. Never sweep the installed workload directory.
+static char scratch[] = ".preflight-XXXXXX";
+static int parent_dir;
+void bkd_preflight_begin(void) {
+    parent_dir = open(".", O_DIRECTORY | O_CLOEXEC);
+    CHECK(parent_dir);
+    REQUIRE(mkdtemp(scratch));
+    CHECK(chdir(scratch));
+}
+
+void bkd_preflight_check(int pid) {
+    const char *names[] = {"user", "pid", "mnt", "net"};
+    for (size_t i = 0; i < sizeof names / sizeof *names; i++) {
+        char path[80];
+        struct stat host, child;
+        snprintf(path, sizeof path, "/proc/self/ns/%s", names[i]);
+        CHECK(stat(path, &host));
+        snprintf(path, sizeof path, "/proc/%d/ns/%s", pid, names[i]);
+        CHECK(stat(path, &child));
+        REQUIRE(host.st_ino != child.st_ino);
+    }
+}
+
+void bkd_preflight_end(void) {
+    CHECK(unlink("claim/marker"));
+    CHECK(rmdir("claim"));
+    CHECK(unlink("exit-1"));
+    CHECK(unlink("journal"));
+    CHECK(unlink("checkpoint"));
+    CHECK(unlink(DIGEST));
+    CHECK(fchdir(parent_dir));
+    CHECK(close(parent_dir));
+    CHECK(rmdir(scratch));
+}
+
+// A short-lived client owns the second veth. The image is shared, but the
+// workload's bind mount only exists in the workload's mount namespace.
+static int gate[2];
+
+static int peer_main(void *unused) {
+    (void)unused;
+    close(gate[1]);
+    CHECK(prctl(PR_SET_PDEATHSIG, SIGKILL));
+    receive_byte(gate[0]);
+    REQUIRE(getpid() == 1 && !getuid());
+    CHECK(mount(NULL, "/", NULL, MS_REC | MS_PRIVATE, NULL));
+    // The client gets a read-only view of the image without the projected settings.
+    CHECK(mount("root/data", "root/config", NULL, MS_BIND, NULL));
+    CHECK(mount("root", "root", NULL, MS_BIND | MS_REC, NULL));
+    CHECK(mount(NULL, "root", NULL, MS_REMOUNT | MS_BIND | MS_RDONLY, NULL));
+    CHECK(mount(NULL, "root/config", NULL, MS_REMOUNT | MS_BIND | MS_RDONLY, NULL));
+    CHECK(chroot("root"));
+    CHECK(chdir("/"));
+    CHECK(close_range(3, ~0U, 0));
+    CHECK(dup2(2, 1));
+    execle("/probe", "/probe", "network", NULL, (char *const[]){NULL});
+    return 1;
+}
+
+int bkd_peer_start(void) {
+    CHECK(pipe2(gate, O_CLOEXEC));
+    int child = new_sandbox(peer_main);
+    close(gate[0]);
+    return child;
+}
+
+int bkd_peer_finish(int child) {
+    send_byte(gate[1]);
+    close(gate[1]);
+    return reap(child) == 0;
+}
+
+void bkd_output(const char *msg, size_t n) {
+    (void)send(STDOUT_FILENO, msg, n, MSG_NOSIGNAL);
+}
+
+// The anchor owns the pidfd. Only the fixed, noninteractive probe command
+// is accepted. Never execute command text supplied by a remote caller.
+void bkd_inspect(void) {
+    int out[2];
+    CHECK(pipe2(out, O_CLOEXEC));
+    pid_t helper = fork();
+    CHECK(helper);
+    if (!helper) {
+        alarm(3);
+        int root = target(probe, "root");
+        CHECK(setns(live, CLONE_NEWNET));
+        CHECK(setns(live, CLONE_NEWUSER | CLONE_NEWNS | CLONE_NEWPID));
+        CHECK(fchdir(root));
+        CHECK(chroot("."));
+        CHECK(chdir("/"));
+        pid_t child = fork();
+        CHECK(child);
+        if (!child) {
+            CHECK(prctl(PR_SET_PDEATHSIG, SIGKILL));
+            CHECK(dup2(out[1], 1));
+            CHECK(close_range(3, ~0U, 0));
+            execle("/probe", "/probe", "inspect", NULL, (char *const[]){NULL});
+            _exit(127);
+        }
+        _exit(reap(child));
+    }
+    close(out[1]);
+    int status;
+    char buf[256];
+    ssize_t n = 0;
+    if (waitpid(helper, &status, 0) == helper && status == 0)
+        n = read(out[0], buf, sizeof buf);
+    close(out[0]);
+    bkd_output(buf, n > 0 && n < (ssize_t)sizeof buf ? (size_t)n : 0);
 }

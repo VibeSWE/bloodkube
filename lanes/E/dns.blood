@@ -1,0 +1,93 @@
+namespace network
+
+// One uncompressed IN question. Preserve ID, RD and original question case.
+// Never recurse. ClusterIP survives loss of readiness, headless A records do not.
+priv fn answer(p: Projection, pool: Pool, q: [u8]) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    if q.len() < 17 || q[2] > 1 || q[4] != 0 || q[5] != 1 { return out }
+    let pos: u64 = 12
+    let name = ""
+    loop {
+        if pos >= q.len() || pos >= 267 { return out }
+        let size = q[pos].to_u64()
+        pos = pos + 1
+        if size == 0 { break }
+        if size > 63 || pos + size > q.len() { return out }
+        for j in pos..pos+size {
+            if q[j] < 33 || q[j] > 126 || q[j] == 46 { return out }
+        }
+        let label = (try std.text.from_utf8_slice(q[pos..pos+size])).ok() ?? ""
+        name.push(label)
+        name.push(".")
+        pos = pos + size
+    }
+    if pos + 4 > q.len() { return out }
+    let a = q[pos] == 0 && q[pos+1] == 1 && q[pos+2] == 0 && q[pos+3] == 1
+    let parts = p.svc.key.split("/")
+    let known = !p.svc.deleted && parts.len() == 2 &&
+        std.text.eq_ignore_ascii_case(name, "${parts[1]}.${parts[0]}.svc.cluster.local.")
+    let ips = Vec.new<u32>()
+    if known && a {
+        if p.svc.headless {
+            for slot in targets(p, pool) { ips.push(0x0a000000 + slot.to_u32()) }
+        } else {
+            ips.push(0x0a600001)
+        }
+    }
+    out.push_bytes(q[0..2])
+    out.push_byte(132 + q[2])
+    out.push_byte(if known { 0 } else { 3 })
+    out.push_u16_be(1)
+    out.push_u16_be(ips.len().to_u16())
+    out.push_u32_be(0)
+    out.push_bytes(q[12..pos+4])
+    for ip in ips {
+        out.push_u16_be(0xc00c)
+        out.push_u16_be(1)
+        out.push_u16_be(1)
+        out.push_u32_be(5)
+        out.push_u16_be(4)
+        out.push_u32_be(ip)
+    }
+    out
+}
+
+test "E3 drop truncated and cyclic DNS questions" {
+    let p = empty()
+    let pool = Pool { rows: [], limit: 2 }
+    let q = Vec.filled<u8>(20, 0)
+    q[5] = 1
+    q[12] = 192
+    q[13] = 12
+    assert answer(p, pool, q).is_empty()
+    q[12] = 14
+    assert answer(p, pool, q).is_empty()
+    assert answer(p, pool, q[0..10]).is_empty()
+}
+
+test "E3 wire answers follow service and endpoint revisions" {
+    let p = empty()
+    let pool = Pool { rows: [Lease { uid: "a", attempt: 1, slot: 2, sandbox: "s" }], limit: 2 }
+    let q: Vec<u8> = [1, 2, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0,
+        3, 83, 86, 67, 2, 110, 115, 3, 115, 118, 99,
+        7, 99, 108, 117, 115, 116, 101, 114, 5, 108, 111, 99, 97, 108, 0, 0, 1, 0, 1]
+    assert answer(p, pool, q).view_of()[3] == 3
+    let s = Service { key: "ns/svc", revision: 1, deleted: false, headless: false,
+                      clusterIP: "10.96.0.1", port: 80, targetPort: 8080 }
+    assert service(mut p, s) == "ok"
+    let a = answer(p, pool, q)
+    assert a.len() == q.len() + 16 && a.view_of()[7] == 1
+    assert a.view_of()[a.len()-3] == 96
+    s.revision = 2
+    s.headless = true
+    assert service(mut p, s) == "ok"
+    assert answer(p, pool, q).view_of()[7] == 0
+    let e = Endpoint { service: "ns/svc", uid: "a", address: "10.0.0.2", revision: 1, state: "ready" }
+    assert endpoint(mut p, e).code == "ok"
+    let b = answer(p, pool, q)
+    assert b.view_of()[b.len()-1] == 2
+    e.revision = 2
+    e.state = "terminating"
+    assert endpoint(mut p, e).code == "ok"
+    assert answer(p, pool, q).view_of()[7] == 0
+}

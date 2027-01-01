@@ -1,0 +1,71 @@
+linux/arm64 sha256:9f8b48433262e751cf4059a6eb652700d4bbca6ff9b4eae83e42ac68fcc92374 layout 54fb8d390350c9a8018b5d33170c06158df6527b4f159df735dc74b72470cc3c
+ok: load
+ok: check
+ok listed=0 picked=5 executed=5 passed=5 failed=0 skipped=0 refused=0
+ok: built bkd.main -> worker
+pid=2203290 stdout=A
+worker=2203291 adopted=2203290 ready=1
+pid=2203290 samples=3
+worker=2203291 reaped SIGKILL
+worker=2203299 adopted=2203290 ready=1
+pid=2203290 samples=3
+pid=2203290 stdout=B
+pid=2203290 stdout=C
+pid=2203290 exit=37
+pid=2203306 stdout=A
+worker=2203307 adopted=2203306 ready=1
+pid=2203306 samples=3
+pid=2203306 stdout=B
+pid=2203306 stdout=C
+pid=2203306 exit=37
+pid=2203314 stdout=A
+worker=2203315 adopted=2203314 ready=1
+pid=2203314 samples=3
+pid=2203314 stdout=B
+pid=2203314 stdout=C
+pid=2203314 exit=37
+{"code":"ok","value":"u1/1","effect":"start u1/1","retry":"none"}
+{"code":"duplicate","value":"u1/1","effect":"","retry":"none"}
+{"code":"ok","value":"u1/2","effect":"start u1/2","retry":"none"}
+{"code":"stale","value":"u1/2","effect":"","retry":"none"}
+{"code":"ok","value":"u2/1","effect":"start u2/1","retry":"none"}
+v0 golden matched, 3 exits, marker retained, sandbox collected
+worker=2203336 adopted=2203335 ready=1
+pid=2203335 samples=3
+worker=2203336 adopted=2203335 ready=0
+worker=2203336 adopted=2203335 ready=1
+anchor death recovered, interrupted generation archived, marker inode retained
+terminal replay repaired journal and archive without launching
+simulated PID reuse preserved both histories and retried with fresh identity
+invalid checkpoint refused before collection
+legacy journal refused before collection
+pid=2203415 stdout=A
+worker=2203416 adopted=2203415 ready=1
+pid=2203415 samples=3
+pid=2203415 stdout=B
+pid=2203423 stdout=A
+worker=2203424 adopted=2203423 ready=1
+pid=2203423 samples=3
+pid=2203423 stdout=B
+alpha 2203415 pod-alpha limits verified
+beta 2203423 pod-beta limits verified
+kernel denied fork at pids.max=12, CPU throttled periods 10
+pid=2203415 stdout=C
+pid=2203415 exit=37
+pid=2203527 stdout=A
+worker=2203528 adopted=2203527 ready=1
+pid=2203527 samples=3
+pid=2203527 stdout=B
+alpha 2203527 pod-alpha limits verified
+pid=2203527 stdout=C
+pid=2203527 exit=37
+pid=2203423 stdout=C
+pid=2203423 exit=37
+pid=2203546 stdout=A
+worker=2203547 adopted=2203546 ready=1
+pid=2203546 samples=3
+pid=2203546 stdout=B
+beta 2203546 pod-beta limits verified
+pid=2203546 stdout=C
+pid=2203546 exit=37
+independent replacement, stale exit, replay and cgroup cleanup passed

@@ -1,5 +1,7 @@
 # D · Worker and volumes
 
+The [D/E integration review](../../integration/de/README.md) covers the updated driver, controlled interruption and both native targets. The observations below describe the original standalone investigation.
+
 From the repository root, run as an unprivileged Linux user with Blood,
 a C compiler with static libc for the test application, Python 3.12+,
 procfs, user namespaces and a recent Linux kernel with openat2 and pidfds.
@@ -28,6 +30,22 @@ in place of the first command. The runner exports it only after all tests
 pass and refuses to overwrite an existing path.
 
 ## Managed Pods
+
+The combined executable exposes this mode as `bloodkube runtime manage`.
+Run `integration/run managed` for the [ARM64 follow-up](../../integration/q/reconciliation/README.md).
+The managed mode uses local probes. Routed workloads continue through F and E.
+The commands below use the standalone lane executable.
+
+Budgets, probe policies, OOM recovery and archive retention work in both
+executables. These gaps remain in the combined one.
+
+* **OCI images.** The importer needs libarchive, json-c and libcrypto, and the
+  combined offline executable must load only libc. A Pod with image.json gets
+  imageError there.
+* **`logs UID/ATTEMPT GENERATION` and `follow`.** The combined entry point does
+  not route them yet.
+* **API-created Pods.** The routed path runs the embedded fixture without a
+  cgroup budget, configurable probes or OOM reporting.
 
 The single binary has a managed mode separate from the original S3 replay.
 Use a private state directory with a pods.json array like this one.
@@ -261,7 +279,7 @@ paths. All fixtures run in the runner's temporary workspace.
 * D1 uses S2's fixed single-file OCI fixture. The packer checks the manifest,
   config, layer and ELF architecture. The anchor imports the layout under
   its manifest digest, reads the verified executable extent back and
-  projects /uid and a fixture /resolv.conf. DNS is untested.
+  projects /uid and /etc/resolv.conf. The separate routed suite checks DNS.
 * D2 uses the frozen S3 v0 attempt input and compares all four fields of
   every output with the golden pack in both Blood and the live runner.
   Feed one ordered assignment stream per slot to bkd.decide. Node n1 is
@@ -315,7 +333,7 @@ retirement. The readiness stream is local to this fixture.
 
 ## Observed on Linux amd64
 
-Blood 0.0.30 passed lane check and 5/5 uncached tests. The offline build
+Blood 0.0.30 passed lane check and 7/7 uncached tests. The offline build
 warned about Clang 23.1.3 loop vectorization. Root check and uncached
 root test exited 0. The embedded manifest was
 `sha256:2513ce76e19eb4721563a8e2d6704af05a4e5e2868e9417f50833dce99818fce`.
@@ -352,6 +370,15 @@ UID/GID maps, private mount propagation, bind mount, chroot, setns, fork,
 exec, pipes, pidfd_open, pidfd_send_signal with signal zero, SIGKILL,
 waitpid, flock, fsync, rename, link and unlink. No host mounts were changed.
 
+## Verified after merging the G1 baseline
+
+On Linux amd64 with Blood 0.0.30, one combined executable with SHA-256 prefix
+`920057887f67` passed the managed, ae, b, c, de and f suites, Q's native gate
+and the G1 guest run with both clients. This lane's runner passed separately,
+including the 19 OCI cases. The boot preflight archives without calling
+bkd_init and starts its monitor without BKD_PROBES, so the retention and probe
+defaults in native.c must stay usable without either.
+
 ## Limits
 
 Each slot runs one trusted workload and one local claim. The manager
@@ -360,7 +387,8 @@ Budgets and probe policies are fixed until manager restart. Wire the assignment 
 lease and readiness publication at integration. Recovery assumes the same
 ordered fixture and a trusted private directory. The test simulated PID
 reuse and exercised actual process deaths. Kernel PID wraparound, power
-loss, legacy format migration, interactive exec, Service networking,
-G0 and arm64 execution remain
-unverified or outside this lane. The S2 packer and assembly support amd64
+loss, legacy format migration and interactive exec remain unverified or
+outside this lane. Managed and OCI Pods have no Service networking. The
+separate integration suites cover the routed fixture. This merged version
+has not run on arm64. The S2 packer and assembly support amd64
 and arm64. The namespace helper writes the marker.

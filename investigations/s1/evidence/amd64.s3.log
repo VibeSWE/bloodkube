@@ -1,0 +1,36 @@
+7.2.8-9-omarchy amd64 ELF sha256 a24c3d2a90da13d76fecf16c77192b13cb642b69cc97fd2c43df6f23c1029eda
+control: second fork denied with EAGAIN, pids.events max=1
+limits: cpu.max=20000 100000 memory.max=33554432 memory.swap.max=0
+CPU control: {'usage_usec': 120940, 'nr_throttled': 6, 'throttled_usec': 457139}
+memory control: SIGKILL {'max': 37, 'oom': 1, 'oom_kill': 1}
+lo               UNKNOWN        00:00:00:00:00:00 <LOOPBACK,UP,LOWER_UP>
+Linux 7.2.8-9-omarchy x86_64 PATH HOME cache modules absent
+before 1624225 after 1624225
+ready alpha pid 1624226 inode 11048866
+ready alpha pid 1624239 inode 11048880
+SIGKILL/restart replaced inode, mismatch x2 unchanged (65)
+budget verified: pid=1624286 pids.current=1 pids.max=1
+anchor=1624268 probe=1624286 sha256:7c631a589ed27d442b9282498b98bf00026ff555d06941459d8f6806d710bad2
+probe=1624286 stdout=A
+worker=1624287 request=pod/2 reply=pod/2|1624286|A|running
+worker=1624287 reaped SIGKILL
+probe=1624286 stdout=B
+worker=1624288 request=pod/1 reply=stale
+worker=1624289 request=pod/2 reply=pod/2|1624286|AB|running
+probe=1624286 stdout=C
+reaped probe=1624286 status=37
+worker=1624290 request=pod/2 reply=pod/2|1624286|ABC|37
+OCI recovery, exit and cleanup passed
+trusted TLSv1.3
+rejected wrong-name SSLV3_ALERT_BAD_CERTIFICATE client exit 66
+rejected tls TLSV1_ALERT_UNKNOWN_CA client exit 67
+lo               UNKNOWN        00:00:00:00:00:00 <LOOPBACK,UP,LOWER_UP>
+ready red
+u1/1|1624377|ABC|37 reaped, worker recovered, budget verified
+u1/2|1624388|ABC|37 reaped, worker recovered, budget verified
+resource matches v0: ['ok', 'ok', 'duplicate', 'ok', 'ok', 'stale']
+auth matches v0: ['allow', 'allow', 'denied']
+attempt matches v0: ['ok', 'duplicate', 'ok', 'stale']
+identity, authorization, revision collision, pending start and UID reuse checks passed
+probe: CPU usage 1606 us, no additional memory events
+cleanup: probe leaf empty, pids.current=0, removed

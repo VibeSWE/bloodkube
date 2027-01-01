@@ -1,0 +1,92 @@
+namespace verification
+
+@derive(Copy, std.Json)
+struct Draw { seed: u64, cut: u64, power: u64 }
+@derive(std.Json)
+struct Replay {
+    token: str, recovered_mask: u64, observations: Vec<str>,
+    final_wal: str, total: u64, retry: str
+}
+
+// S4 two-operation domain. Only complete LF-terminated records commit.
+fn commit(mask: u64, bit: u64) -> u64 { mask | bit }
+
+fn replay(d: Draw, inject: bool) -> Replay {
+    assert d.cut < 3 && d.power < 1000
+    let events: Vec<str> = ["sync-A", "ack-A"]
+    let stable = "A\n"
+    let answered = false
+    if inject && d.cut == 2 {
+        stable.push("B")
+        events.push("sync-fragment")
+    } else {
+        stable.push("B\n")
+        events.push("sync-B")
+        if inject && d.cut == 1 {
+            events.push("drop-B")
+        } else {
+            answered = true
+            events.push("ack-B")
+        }
+    }
+    events.push("crash")
+    // Reopen using only the stable bytes. No in-memory membership survives.
+    let mask = recover(stable, mut events)
+    let before = mask
+    if stable.ends_with("B") { stable = "A\n" }
+    let retry = "none"
+    if !answered {
+        events.push("retry-B")
+        if (mask & 2) == 2 {
+            retry = "dedup"
+            events.push("dedup-B")
+        } else {
+            retry = "append"
+            stable.push("B\n")
+            events.push("sync-B")
+        }
+        mask = commit(mask, 2)
+        events.push("ack-B")
+    }
+    Replay {
+        token: "bt1_2_s4_${d.seed}_${d.cut}_${d.power}",
+        recovered_mask: before, observations: events, final_wal: stable,
+        total: (mask & 1) + ((mask & 2) >> 1), retry
+    }
+}
+
+fn recover(stable: str, mut events: Vec<str>) -> u64 {
+    assert stable == "A\nB" || stable == "A\nB\n"
+    events.push("recover-A")
+    let mask = commit(0, 1)
+    if stable.ends_with("\n") {
+        events.push("recover-B")
+        return commit(mask, 2)
+    }
+    events.push("trim-B")
+    mask
+}
+
+test "commit exhaustive two-bit set obligations" {
+    for mask in 0..4 {
+        for bit in 1..3 {
+            let other = 3 - bit
+            let once = commit(mask, bit)
+            assert once < 4 && (once & bit) == bit
+            assert commit(once, bit) == once
+            assert (once & other) == (mask & other)
+        }
+    }
+}
+
+test "coverage requires actual unanswered delivery or surviving fragment" {
+    for cut in 0..3 {
+        let d = Draw { seed: 7, cut, power: 999 }
+        let a = replay(d, true)
+        assert std.json.encode(a) == std.json.encode(replay(d, true))
+        assert a.total == 2 && a.final_wal == "A\nB\n"
+        assert a.observations.contains("drop-B") == (cut == 1)
+        assert a.observations.contains("trim-B") == (cut == 2)
+        assert replay(d, false).retry == "none"
+    }
+}

@@ -1,0 +1,75 @@
+namespace bloodkube
+
+test "s3 store handoff seven responses" {
+    provide { std.sys.Host } {
+        let rows = std.json.decode<Vec<S3StoreV0>>(s3_read("inputs/store")?)?
+        let store = s3_empty_store("ns/p")
+        let actual = S3PackV0 { version: FIXTURE_VERSION, results: [] }
+        for q in rows {
+            if q.op == "watch" {
+                let watch = s3_resume(q.key, actual.results[3])?
+                assert watch.revision == q.revision
+                watch.request = q.request.clone()
+                actual.results.push(s3_apply(mut store, watch)?)
+            } else {
+                actual.results.push(s3_apply(mut store, q)?)
+            }
+        }
+        let encoded = std.json.encode(actual)
+        if std.sys.Env.var("S3_STORE_OUTPUT") is .Some(path) {
+            std.sys.write_text(path, encoded)?
+        }
+        let received = std.json.decode<S3PackV0>(encoded)?
+        let expected = s3_results("store", 7)?
+        assert received.version == FIXTURE_VERSION && received.results.len() == expected.len()
+        for i in 0..expected.len() {
+            let r = received.results[i]
+            assert s3_valid_result(r)
+            s3_expect(r, expected[i].code, expected[i].value, expected[i].effect)
+            assert r.retry == expected[i].retry
+        }
+        assert store.receipts.len() == 2 && store.revision == 2 && store.floor == 2
+        let list = s3_relist("ns/p", received.results[6])?
+        let fresh = s3_apply(mut store, list)?
+        s3_expect(fresh, "ok", "ns/p=two@2", "")
+        let resume = s3_resume("ns/p", fresh)?
+        assert resume.revision == 2
+        s3_expect(s3_apply(mut store, resume)?, "ok", "2", "")
+    }
+}
+
+test "s3 store delayed retry and advancing head" {
+    provide { std.sys.Host } {
+        let rows = std.json.decode<Vec<S3StoreV0>>(s3_read("inputs/store")?)?
+        let store = s3_empty_store("ns/p")
+        for q in rows { let _ = s3_apply(mut store, q)? }
+        let late = s3_apply(mut store, rows[0])?
+        s3_expect(late, "duplicate", "1", "")
+        assert store.value == "two" && store.revision == 2
+        let expired = s3_apply(mut store, rows[6])?
+        let list = s3_relist("ns/p", expired)?
+        let put = S3StoreV0 { op: "put", request: "g", key: "ns/p", revision: 2, value: "three" }
+        let _ = s3_apply(mut store, put)?
+        let fresh = s3_apply(mut store, list)?
+        let watch = s3_resume("ns/p", fresh)?
+        assert watch.revision == 3 && store.floor == 2
+        s3_expect(s3_apply(mut store, watch)?, "ok", "3", "")
+    }
+}
+
+test "s3 store reject request collision and invalid recovery" {
+    provide { std.sys.Host } {
+        let rows = std.json.decode<Vec<S3StoreV0>>(s3_read("inputs/store")?)?
+        let store = s3_empty_store("ns/p")
+        let _ = s3_apply(mut store, rows[0])?
+        let changed = rows[0].clone()
+        changed.value = "different"
+        let collision = try s3_apply(mut store, changed)
+        assert collision.is_err()
+        assert store.value == "one" && store.revision == 1
+        let wrong = try s3_relist("ns/p", S3ResultV0 { code: "expired", value: "2", effect: "", retry: "none" })
+        assert wrong.is_err()
+        let other: Option<S3StoreV0> = try s3_resume("ns/p", S3ResultV0 { code: "ok", value: "ns/q=one@1", effect: "", retry: "none" })
+        assert other.is_none()
+    }
+}

@@ -1,0 +1,108 @@
+namespace bloodkube
+
+// The caller supplies a fresh generation when provisioning a new store.
+pub struct S3Journal { path: str, generation: str, key: str }
+
+@derive(std.Json)
+struct S3Header { format: u32, generation: str, key: str }
+
+fn s3_header(j: S3Journal) -> str {
+    let h = S3Header { format: 0, generation: j.generation.clone(), key: j.key.clone() }
+    "${std.json.encode(h)}\n"
+}
+
+// Separate creation from opening. A missing journal must never reset a cursor.
+pub fn s3_create(j: S3Journal) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let lock = std.sys.Fs.lock_path(j.path)?
+    defer std.sys.Fs.Lock.release(move lock)
+    if j.key.is_empty() || j.generation.is_empty() || std.sys.Fs.exists(j.path)? {
+        fail std.Malformed { at: 0 }
+    }
+    std.sys.Fs.write_durable(j.path, s3_header(j), .Stable)?
+}
+
+fn s3_record(q: S3StoreV0) -> str {
+    let body = std.json.encode(q)
+    "${std.hash.crc32(body)} $body\n"
+}
+
+// Call under the sentinel lock. Validate all committed lines before repairing
+// an incomplete suffix. A suffix can end in the middle of a UTF-8 sequence.
+fn s3_recover(j: S3Journal) -> S3StoreAdapter needs { std.sys.Fs }
+    fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    let bytes = std.sys.Fs.read(j.path)?
+    let store = s3_empty_store(j.key)
+    let start: u64 = 0
+    for i in 0..bytes.len() {
+        if bytes[i] != 10 { continue }
+        let line = std.text.from_utf8_slice(bytes[start..i+1])?
+        if start == 0 {
+            if line != s3_header(j) { fail std.Malformed { at: 0 } }
+        } else {
+            let split = line.find(" ") ?? line.len()
+            if split >= line.len() - 1 { fail std.Malformed { at: start } }
+            let q = std.json.decode<S3StoreV0>(line[split+1..i-start])?
+            if s3_record(q) != line || (q.op != "put" && q.op != "compact") {
+                fail std.Malformed { at: start }
+            }
+            let applied = s3_apply(mut store, q)?
+            if applied.code != "ok" { fail std.Malformed { at: start } }
+        }
+        start = i + 1
+    }
+    if start == 0 { fail std.Malformed { at: 0 } }
+    let fd = std.sys.Fs.open(j.path, .ReadWrite)?
+    {
+        errdefer std.sys.Fs.close_quiet(move fd)
+        if start < bytes.len() { std.sys.Fs.truncate(fd, start)? }
+        // A previous writer may have died between write and sync. Establish
+        // durability before serving a recovered list or a duplicate receipt.
+        std.sys.Fs.sync(fd, .Stable)?
+    }
+    std.sys.Fs.close(move fd)?
+    // The same holds for the name. Its creator may have died between the rename
+    // and the directory sync, and a file sync alone does not keep a name.
+    let path = std.path.OsPath.from_str(j.path)
+    let dir = path.parent_in(std.path.host_flavor()) ?? []
+    std.sys.Fs.sync_dir_os(std.path.OsPath.from_bytes(dir))?
+    store
+}
+
+pub fn s3_transact(j: S3Journal, q: S3StoreV0) -> S3ResultV0 needs { std.sys.Fs }
+    fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    provide { S3FullRecord } { s3_commit(j, q)? }
+}
+
+// Keep the fault boundary narrower than Fs. Only the append operation varies
+// in the crash harness, with locking, recovery and validation unchanged.
+service S3Append {
+    fn append(fd: std.os.Fd, record: str) fails { std.sys.IoError };
+}
+
+fn s3_stable_append(fd: std.os.Fd, record: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.write_all(fd, record)?
+    std.sys.Fs.sync(fd, .Stable)?
+}
+
+layer S3FullRecord: S3Append needs { std.sys.Fs } {
+    fn append(fd: std.os.Fd, record: str) fails { std.sys.IoError } {
+        s3_stable_append(fd, record)?
+    }
+}
+
+fn s3_commit(j: S3Journal, q: S3StoreV0) -> S3ResultV0 needs { std.sys.Fs, S3Append }
+    fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    let lock = std.sys.Fs.lock_path(j.path)?
+    defer std.sys.Fs.Lock.release(move lock)
+    let store = s3_recover(j)?
+    let result = s3_apply(mut store, q)?
+    if result.code == "ok" && (q.op == "put" || q.op == "compact") {
+        let fd = std.sys.Fs.open(j.path, .Append)?
+        {
+            errdefer std.sys.Fs.close_quiet(move fd)
+            S3Append.append(fd, s3_record(q))?
+        }
+        std.sys.Fs.close(move fd)?
+    }
+    result
+}

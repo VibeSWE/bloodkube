@@ -1,0 +1,72 @@
+namespace bloodkube
+
+fn object_key(o: machinery.Object) -> str { "${o.kind}/${o.ns}/${o.name}" }
+
+fn decode_row(row: Event) -> machinery.Event fails { Fault } {
+    let e = std.json.decode<machinery.Event>(row.value) catch { _ => fail .Corrupt }
+    if row.revision != e.obj.rv || row.key != object_key(e.obj) ||
+        row.deleted != (e.action == "DELETED") { fail .Corrupt }
+    e
+}
+
+// Rows that have outlived the watch window still participate in GET, list
+// and authorization. Every newer row already has a record in the window.
+fn projection(s: State) -> machinery.Store fails { Fault } {
+    let db = machinery.Store { history: [], floor: s.floor, revision: s.revision }
+    if s.floor > 0 {
+        for row in snapshot(s).events {
+            if row.revision <= s.floor { db.history.push(decode_row(row)?) }
+        }
+    }
+    let cursor = s.floor
+    while cursor < s.revision {
+        let page = watch(s, cursor)
+        if page.cursor <= cursor { fail .Corrupt }
+        for row in page.events { db.history.push(decode_row(row)?) }
+        cursor = page.cursor
+    }
+    db
+}
+
+// One writer owns the WAL. A candidate change never survives rejection or
+// escapes to a client until A has committed and synced the exact same revision.
+fn transact(dir: i32, fd: i32, mut s: State, principal: str, req: machinery.Request) -> machinery.Response
+    needs { Disk, Http, fhost.Host } fails { Fault } {
+    let db = projection(s)?
+    let before = db.history.len()
+    let response = machinery.serve(mut db, principal, req)
+    if db.history.len() == before { return response }
+    let event = db.history[before]
+    if event.obj.kind == "PersistentVolumeClaim" && event.action == "ADDED" && fhost.Host.provision() == 0 {
+        return machinery.problem(503, "ServiceUnavailable", false)
+    }
+    commit_api(dir, fd, mut s, event)?
+    response
+}
+
+fn commit_api(dir: i32, fd: i32, mut s: State, e: machinery.Event) needs { Disk, Http } fails { Fault } {
+    if e.obj.rv != s.revision + 1 { fail .Corrupt }
+    let key = object_key(e.obj)
+    let op = if e.action == "DELETED" { "delete" } else { "put" }
+    let scope = epoch(s)
+    let scoped = if scope == 0 { op.clone() } else { "$op@$scope" }
+    let command = S3StoreV0 { op: scoped, request: "api-${e.obj.rv}",
+        revision: current(s, key), key: key.clone(), value: std.json.encode(e) }
+    let outcome = propose(dir, fd, mut s, command)?
+    if outcome.code != "ok" || s.revision != e.obj.rv { fail .Corrupt }
+    let path = if e.obj.kind == "Pod" { "/api/v1/namespaces/${e.obj.ns}/pods" }
+        else if e.obj.kind == "ConfigMap" { "/api/v1/namespaces/${e.obj.ns}/configmaps" }
+        else if e.obj.kind == "PersistentVolumeClaim" { "/api/v1/namespaces/${e.obj.ns}/persistentvolumeclaims" }
+        else if e.obj.kind == "Service" { "/api/v1/namespaces/${e.obj.ns}/services" }
+        else if e.obj.kind == "EndpointSlice" { "/apis/discovery.k8s.io/v1/namespaces/${e.obj.ns}/endpointslices" }
+        else if e.obj.kind == "ReplicaSet" { "/apis/apps/v1/namespaces/${e.obj.ns}/replicasets" }
+        else { "/apis/apps/v1/namespaces/${e.obj.ns}/deployments" }
+    Http.publish(path, 0, machinery.change(e, false).body)
+    if !e.obj.packaged { Http.publish(path, 1, machinery.change(e, true).body) }
+}
+
+test "I2 values from before the controller projection still decode" {
+    let old = "{\"action\":\"ADDED\",\"obj\":{\"kind\":\"Pod\",\"ns\":\"ns\",\"name\":\"p\",\"uid\":\"u1\",\"rv\":1,\"node\":\"n1\",\"phase\":\"\",\"label\":\"\",\"desired\":1,\"ready\":0}}"
+    let e = std.json.decode<machinery.Event>(old)?
+    assert !e.obj.packaged && e.obj.owner == "" && e.obj.target == ""
+}

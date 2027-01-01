@@ -64,6 +64,8 @@ Implement the role planner, install journal, supervisor, pinned TLS provider, sc
 
 ### Q · Test harness
 
+**Native acceptance passed on Linux ARM64 and AMD64.** The [verification report](integration/q/README.md) separates candidate replay, simulation and proof results. See G1 below for clean-guest qualification. Blean correspondence remains pending.
+
 **Verification** · Requires G0
 
 Wire production transitions to deterministic providers. Prepare the independent stock client, clean-host runner, fault corpus and selected Blean obligations.
@@ -74,6 +76,8 @@ Wire production transitions to deterministic providers. Prepare the independent 
 
 ### I1 · Reconcile
 
+**Passed on native Linux ARM64 and AMD64** with A’s durable store and a live D/E sandbox. See the [controller review and evidence](integration/c/README.md).
+
 **Control loops** · Requires B, C
 
 Replace recorded API responses with the real API over a fixture store. Reconcile a Deployment and Service against a synthetic worker.
@@ -82,6 +86,8 @@ Replace recorded API responses with the real API over a fixture store. Reconcile
 
 ### I2 · Durable API
 
+**Passed on native Linux ARM64 and AMD64** with a synthetic workload. See the [durable API review and evidence](integration/b/README.md).
+
 **API machinery** · Requires A, B, F
 
 Connect the authenticated API to real storage and the supervisor. Exercise both local clients and stock kubectl over TLS.
@@ -89,6 +95,8 @@ Connect the authenticated API to real storage and the supervisor. Exercise both 
 **Pass when** — Watch across a restart, check stale-write conflict and verify a denied mutation leaves the revision unchanged.
 
 ### I3 · Live sandbox
+
+**Passed on native Linux ARM64 and AMD64** with a recorded assignment. See the [supervised sandbox review and evidence](integration/f/README.md).
 
 **Worker and volumes** · Requires F, D, E
 
@@ -103,6 +111,8 @@ I1 may keep a fixture store, I2 may keep a synthetic workload, and I3 may use a 
 ### G1 · Offline single node
 
 **Integration** · Requires I1, I2, I3, Q
+
+**Passed on native ARM64 and AMD64 KVM.** The [qualification report](integration/g1/README.md) covers the packaged workload through stock kubectl and the embedded client. Both paths verified private sandbox startup, second-sandbox traffic, independent API and worker restarts, Pod replacement, volume continuity and cleanup. Guest syscall traces recorded no unexpected IP destinations during installation or either lifecycle. The scope is one combined node with disposable credentials and a test installer.
 
 Run the full path on blank amd64 and arm64 VMs with external DNS and registry access blocked. Use a stock client over an isolated test link.
 

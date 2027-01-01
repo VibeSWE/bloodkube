@@ -1,0 +1,180 @@
+namespace sone
+
+// A single Pod key per private cluster directory. Resource and attempt
+// revisions belong to separate streams. Keep observed exit apart from phase.
+@derive(std.Json)
+struct PodState {
+    version: u32, cluster: str, node: str, key: str, uid: str, assigned: str,
+    revision: u64, event: str, phase: str,
+    attempt: u64, attempt_revision: u64, starting: bool, observed: str
+}
+
+fn result(code: str, value: str, effect: str = "") -> S3ResultV0 {
+    let r = S3ResultV0 { code: code.clone(), value: value.clone(), effect: effect.clone(), retry: "none" }
+    assert s3_valid_result(r)
+    r
+}
+
+fn save(s: PodState) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.write_durable("pod.json", std.json.encode(s), .Stable)?
+}
+
+// Leave room for a slash, a decimal u64 and NUL in the 64-byte worker argument.
+fn valid_uid(uid: str) -> bool {
+    !uid.is_empty() && uid.len() <= 42 && !uid.contains("|") && !uid.contains("/")
+        && !uid.contains("\n") && !uid.contains("\r") && !uid.contains("\0")
+}
+
+fn resource(mut s: PodState, e: S3ResourceV0) -> S3ResultV0
+    needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    if !valid_uid(e.uid) || e.key.is_empty() || e.revision == 0 ||
+       (e.op != "assign" && e.op != "delete" && e.op != "status") ||
+       (e.op == "assign" && e.value.is_empty()) { fail std.Malformed { at: 0 } }
+    if !s.key.is_empty() && s.key != e.key { return result("denied", "") }
+    let event = std.json.encode(e)
+    if event == s.event { return result("duplicate", s.uid) }
+    if e.revision <= s.revision || (e.op != "assign" && e.uid != s.uid) {
+        return result("stale", s.uid)
+    }
+    if e.op == "status" {
+        s.phase = e.value.clone()
+    } else {
+        if e.op == "delete" || e.uid != s.uid {
+            // Retire the private reader snapshot when the Pod lifetime ends.
+            if std.sys.Fs.exists("snapshot")? { std.sys.Fs.remove("snapshot")? }
+            if std.sys.Fs.exists("reaped")? { std.sys.Fs.remove("reaped")? }
+            s.attempt = 0
+            s.attempt_revision = 0
+            s.observed = ""
+            s.phase = ""
+        }
+        s.key = e.key.clone()
+        s.uid = if e.op == "delete" { "" } else { e.uid.clone() }
+        s.assigned = if e.op == "delete" { "" } else { e.value.clone() }
+    }
+    s.revision = e.revision
+    s.event = move event
+    save(s)?
+    result("ok", s.uid, "${e.op} ${e.uid}=${e.value}@${e.revision}")
+}
+
+fn permitted(s: PodState, a: S3AuthV0) -> bool {
+    a.key == s.key && a.uid == s.uid && a.assigned == s.assigned &&
+        a.principal == "system:node:${s.node}" && s3_allowed(a)
+}
+
+// Only the explicit S4 command requests a barrier. The supervisor kills the
+// parked writer while it still holds the Pod lock.
+fn save_attempt(s: PodState, phase: str, fault: str)
+    needs { std.sys.Fs, std.sys.Stdio, Linux } fails { std.sys.IoError } {
+    let bytes = std.bytes.of_str(std.json.encode(s))
+    if fault == "$phase-2" {
+        std.sys.Fs.write_durable("pod.next", bytes[..bytes.len() - 1], .Stable)?
+        std.sys.Stdio.write_out("fragment-$phase\n")?
+        Linux.park()
+    }
+    std.sys.Fs.write_durable("pod.next", bytes, .Stable)?
+    std.sys.Fs.rename("pod.next", "pod.json")?
+    std.sys.Fs.sync_dir_os(std.path.OsPath.from_str("."))?
+    if fault == "$phase-1" {
+        std.sys.Stdio.write_out("synced-$phase\n")?
+        Linux.park()
+    }
+}
+
+fn reconcile(mut s: PodState, a: S3AttemptV0) -> S3ResultV0
+    needs { std.sys.Fs, std.sys.Stdio, std.os.Libc, Linux }
+    fails { std.sys.IoError, std.Malformed } {
+    let id = "${s.uid}/${s.attempt}"
+    let auth = S3AuthV0 { principal: "system:node:${s.node}", verb: "get",
+        key: s.key.clone(), uid: a.uid.clone(), assigned: s.assigned.clone() }
+    if a.op != "assign" || a.node != s.node || a.uid != s.uid || !permitted(s, auth) ||
+        a.attempt != s.attempt || a.revision != s.attempt_revision || !s.observed.is_empty() ||
+        !std.sys.Fs.exists("reaped")? || !std.sys.Fs.exists("snapshot")? { std.os.exit(75) }
+    let record = std.sys.Fs.read_text("snapshot")?
+    if observe(record, id) == "stale" || !record.ends_with("|ABC|37") { std.os.exit(75) }
+    s.observed = move record
+    s.starting = false
+    // Match every field, including the Pod generation, revision and exact PID.
+    if std.sys.Fs.read_text("reaped")? != std.json.encode(s) { std.os.exit(75) }
+    save_attempt(s, "terminal", "")?
+    result("duplicate", id)
+}
+
+// A nonempty claim pauses after A for an independent owner.
+fn attempt(mut s: PodState, a: S3AttemptV0, fault: str, claim: str = "") -> S3ResultV0
+    needs { std.sys.Fs, std.sys.Stdio, Linux }
+    fails { std.sys.IoError, std.Malformed } {
+    if a.attempt == 0 || a.revision == 0 || !valid_uid(a.uid) ||
+        (a.op != "assign" && a.op != "exit") { fail std.Malformed { at: 0 } }
+    let current = if s.attempt == 0 { "" } else { "${s.uid}/${s.attempt}" }
+    if a.uid != s.uid { return result("stale", current) }
+    let auth = S3AuthV0 { principal: "system:node:${s.node}", verb: "get",
+        key: s.key.clone(), uid: a.uid.clone(), assigned: s.assigned.clone() }
+    if a.node != s.node || !permitted(s, auth) { return result("denied", "") }
+    if a.attempt == s.attempt { return result("duplicate", current) }
+    if a.op == "exit" || a.attempt < s.attempt || a.revision <= s.attempt_revision {
+        return result("stale", current)
+    }
+    let id = "${a.uid}/${a.attempt}"
+    // A crash between these writes needs reconciliation. Never blindly relaunch.
+    s.attempt = a.attempt
+    s.attempt_revision = a.revision
+    s.starting = true
+    s.observed = ""
+    if std.sys.Fs.exists("reaped")? { std.sys.Fs.remove("reaped")? }
+    save_attempt(s, "pending", fault)?
+    run_oci([], id, "${a.uid}/${a.attempt - 1}", claim)?
+    let record = std.sys.Fs.read_text("snapshot")?
+    if observe(record, id) == "stale" { fail std.Malformed { at: 0 } }
+    s.observed = move record
+    s.starting = false
+    // run_oci returned after waitpid and the terminal reader check.
+    std.sys.Fs.write_durable("reaped", std.json.encode(s), .Stable)?
+    save_attempt(s, "terminal", fault)?
+    result("ok", id, "start $id")
+}
+
+fn load_state(cluster: str, node: str) -> PodState
+    needs { std.sys.Fs, std.os.Libc }
+    fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    let s = if std.sys.Fs.exists("pod.json")? {
+        std.json.decode<PodState>(std.sys.Fs.read_text("pod.json")?)?
+    } else {
+        PodState { version: FIXTURE_VERSION, cluster: cluster.clone(), node: node.clone(),
+            key: "", uid: "", assigned: "", revision: 0, event: "", phase: "",
+            attempt: 0, attempt_revision: 0, starting: false, observed: "" }
+    }
+    if s.version != FIXTURE_VERSION || s.cluster != cluster || s.node != node { std.os.exit(65) }
+    s
+}
+
+fn dispatch_v0(cluster: str, node: str, lane: str, fault: str = "")
+    needs { std.sys.Fs, std.sys.Stdio, std.os.Libc, Linux }
+    fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    if node.is_empty() || !accepts(std.sys.Fs.read_text("identity")?, cluster) {
+        std.os.exit(65)
+    }
+    let input = std.sys.Stdio.read_all_bytes(65536)?.to_str()?
+    let lock = std.sys.Fs.lock_path("pod.json")?
+    defer std.sys.Fs.Lock.release(move lock)
+    let s = load_state(cluster, node)?
+    let reply = if s.starting {
+        if lane != "attempt" { std.os.exit(75) }
+        reconcile(mut s, std.json.decode<S3AttemptV0>(input)?)?
+    } else if lane == "resource" {
+        resource(mut s, std.json.decode<S3ResourceV0>(input)?)?
+    } else if lane == "observed" {
+        let a = std.json.decode<S3AuthV0>(input)?
+        if permitted(s, a) { result("ok", s.observed) } else { result("denied", "") }
+    } else if lane == "auth" {
+        let a = std.json.decode<S3AuthV0>(input)?
+        result(if permitted(s, a) { "allow" } else { "denied" }, a.uid)
+    } else if lane == "attempt" {
+        attempt(mut s, std.json.decode<S3AttemptV0>(input)?, fault)?
+    } else {
+        fail std.Malformed { at: 0 }
+    }
+    let pack = S3PackV0 { version: FIXTURE_VERSION, results: [move reply] }
+    std.sys.Stdio.write_out(std.json.encode(pack))?
+}

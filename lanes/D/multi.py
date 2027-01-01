@@ -6,8 +6,11 @@ import signal
 import subprocess
 import uuid
 import time
+import sys
 from pressure import trigger_oom
 
+assert sys.argv[1:] in ([], ["--integrated"])
+worker = ["../bloodkube", "runtime"] if sys.argv[1:] else ["../worker"]
 signal.alarm(90)
 cwd = Path("multi")
 cwd.mkdir()
@@ -23,7 +26,7 @@ def start(capture=False, history=32):
     name = "bkd-" + uuid.uuid4().hex
     return subprocess.Popen(["systemd-run", "--user", "--scope", "--quiet",
                              "--unit=" + name, "-p", "Delegate=yes",
-                             "../worker", "manage"], cwd=cwd, stdin=subprocess.PIPE,
+                             *worker, "manage"], cwd=cwd, stdin=subprocess.PIPE,
                             env=dict(os.environ, BKD_HISTORY_MAX_COUNT=str(history)),
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE if capture else None, text=True)
 
@@ -104,7 +107,7 @@ def shutdown():
 # A private cgroup namespace is not required. Refuse an ordinary invocation
 # before touching the host hierarchy or creating a Pod directory.
 for args in (["manage"], ["pod", "alpha"]):
-    refused = subprocess.run(["../worker", *args], cwd=cwd, input=b"", capture_output=True)
+    refused = subprocess.run([*worker, *args], cwd=cwd, input=b"", capture_output=True)
     assert refused.returncode != 0 and not (cwd / "pod-alpha").exists()
 
 manager = start()
@@ -183,7 +186,7 @@ try:
     assert recovered["generation"] == before["generation"] + 1
     assert recovered["active"] == before["active"]
     assert json.loads((uid / f'exit-{before["generation"]}').read_text())["status"] == -2
-    projection = uid / "root/resolv.conf"
+    projection = uid / "root/etc/resolv.conf"
     hidden = uid / "hidden"
     projection.rename(hidden)
     expect(f'adopted={recovered["pid"]} ready=0')
@@ -259,3 +262,22 @@ finally:
     shutdown()
 assert sorted(p.name for p in (cwd / "pod-ceiling").glob("exit-*")) == ["exit-4", "exit-5"]
 print("kernel OOM, exponential backoff, ordinary SIGKILL and mid-backoff manager restart passed")
+
+if sys.argv[1:]:
+    # The combined executable carries no OCI provider. Selecting an image must
+    # be refused for that reason, never run as the embedded fixture.
+    (cwd / "pods.json").write_text(json.dumps([dict(budgets[0], uid="oci")]))
+    (cwd / "probes.json").unlink()  # names Pods that are no longer configured
+    (cwd / "pod-oci").mkdir()
+    (cwd / "pod-oci/image.json").write_text(json.dumps(dict(
+        layout="/unused", entrypoint=[], args=[], segmentBytes=4096, segments=2)))
+    manager = start(capture=True)
+    try:
+        event("oci", 1, "imageError")
+        expect("built without the OCI image provider")
+        refused = state("oci")
+        assert refused["pid"] == 0 and refused["status"] == 126
+        assert not (cwd / "pod-oci/root").exists()
+    finally:
+        shutdown()
+    print("combined executable refused an OCI image without running the fixture")

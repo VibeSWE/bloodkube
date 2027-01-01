@@ -1,0 +1,110 @@
+Linux 7.2.5-3-omarchy x86_64
+systemd 262 (262.1-1-arch)
+blood 0.0.28 (#acd77d33, store vintage #0a10e4f8)
+clang version 23.1.3
+ok: check
+ok listed=0 picked=10 executed=10 passed=10 failed=0 skipped=0 refused=0
+RustKube 77df699cc8fa13cb435c035fc19dd1678015bed1
+four source digests and selected fields match
+two byte-identical runs, eight pairs, three S4 cases, two OCI descriptors
+rejected stale delete that releases replacement lease
+Blood DST 18df8e682d66eecf986fc8a2c6e5481697f0b80d
+S4 replay --opt 2
+ok: check
+warning: Clang 23.1.3 has a known loop-vectorization miscompile at -O2/-O3; upgrade to Clang 23.1.8+ or set BLOOD_CC to another Clang 16+ driver
+ok: built s4.main -> /tmp/tmp.IwoKcQiHhu/lab
+0 1 700 3 sync-A,ack-A,sync-B,drop-B,crash,recover-A,recover-B,retry-B,dedup-B,ack-B bt1_2_s4_0_1_700
+1 2 519 1 sync-A,ack-A,sync-fragment,crash,recover-A,trim-B,retry-B,sync-B,ack-B bt1_2_s4_1_2_519
+3 0 561 3 sync-A,ack-A,sync-B,ack-B,crash,recover-A,recover-B bt1_2_s4_3_0_561
+ok listed=0 picked=5 executed=5 passed=5 failed=0 skipped=0 refused=0
+S4 verified -O2 -fno-vectorize -fno-slp-vectorize
+S4 replay --opt 3
+ok: check
+warning: Clang 23.1.3 has a known loop-vectorization miscompile at -O2/-O3; upgrade to Clang 23.1.8+ or set BLOOD_CC to another Clang 16+ driver
+ok: built s4.main -> /tmp/tmp.ho5yuguKsY/lab
+0 1 700 3 sync-A,ack-A,sync-B,drop-B,crash,recover-A,recover-B,retry-B,dedup-B,ack-B bt1_2_s4_0_1_700
+1 2 519 1 sync-A,ack-A,sync-fragment,crash,recover-A,trim-B,retry-B,sync-B,ack-B bt1_2_s4_1_2_519
+3 0 561 3 sync-A,ack-A,sync-B,ack-B,crash,recover-A,recover-B bt1_2_s4_3_0_561
+ok listed=0 picked=5 executed=5 passed=5 failed=0 skipped=0 refused=0
+S4 verified -O3 -fno-vectorize -fno-slp-vectorize
+patching file bridge.c
+patching file host.blood
+patching file main.blood
+patching file native.c
+patching file package.blood
+patching file probe.py
+f2c6824fa287163e0a97038e1a32824b33896d4a03e0f49cbdbfd7198254bf65  vendor/lib/libs1crypto.a
+e104664027029f7978aa5c2270e3c0d6d24e0ae60f1b6d37ba7b028074768bce  vendor/lib/libs1ssl.a
+linux/amd64 sha256:2513ce76e19eb4721563a8e2d6704af05a4e5e2868e9417f50833dce99818fce layout a247bdfa018c42d1d2a947888569a5467f1e1dbd246236e4bbb22a36e5a0f104
+linux/amd64 sha256:2513ce76e19eb4721563a8e2d6704af05a4e5e2868e9417f50833dce99818fce layout a247bdfa018c42d1d2a947888569a5467f1e1dbd246236e4bbb22a36e5a0f104
+ok: load
+ok: check
+ok listed=0 picked=2 executed=2 passed=2 failed=0 skipped=0 refused=0
+native offline --opt 2
+warning: Clang 23.1.3 has a known loop-vectorization miscompile at -O2/-O3; upgrade to Clang 23.1.8+ or set BLOOD_CC to another Clang 16+ driver
+ok: built sone.main -> host
+verified -O2 -fno-vectorize -fno-slp-vectorize
+9f317c03a02abbb9770eae7af8cd492704b2b3014d9c34aaf079a2add4d92021  host
+GLIBC_2.38
+ 0x0000000000000001 (NEEDED)             Shared library: [libc.so.6]
+PASS second process denied, EAGAIN and pids.events increment
+Linux 7.2.5-3-omarchy x86_64 PATH HOME cache modules absent
+before 2535413 after 2535413
+ready alpha pid 2535414 inode 126553246
+ready alpha pid 2535415 inode 126553247
+PASS no sandbox launch without delegated budget
+budget verified: pid=2535422 pids.current=1 pids.max=1
+anchor=2535419 probe=2535422 sha256:2513ce76e19eb4721563a8e2d6704af05a4e5e2868e9417f50833dce99818fce
+probe=2535422 stdout=A
+worker=2535423 request=pod/2 reply=pod/2|2535422|A|running
+worker=2535423 reaped SIGKILL
+probe=2535422 stdout=B
+worker=2535424 request=pod/1 reply=stale
+worker=2535425 request=pod/2 reply=pod/2|2535422|AB|running
+probe=2535422 stdout=C
+reaped probe=2535422 status=37
+worker=2535426 request=pod/2 reply=pod/2|2535422|ABC|37
+PASS exec, SIGKILL/restart, identity mismatch x2, OCI, stale attempt, ABC/37
+trusted TLSv1.3
+rejected peer verification 62 hostname mismatch
+wrong-name SSLV3_ALERT_BAD_CERTIFICATE client exit 66
+rejected tls TLSV1_ALERT_UNKNOWN_CA client exit 67
+peer verification 19 self-signed certificate in certificate chain
+rejected tls PEER_DID_NOT_RETURN_A_CERTIFICATE client exit 70
+rejected tls CERTIFICATE_VERIFY_FAILED client exit 70
+PASS mTLS and four rejection cases
+PASS empty leaf after exit
+native offline --opt 3
+warning: Clang 23.1.3 has a known loop-vectorization miscompile at -O2/-O3; upgrade to Clang 23.1.8+ or set BLOOD_CC to another Clang 16+ driver
+ok: built sone.main -> host
+verified -O3 -fno-vectorize -fno-slp-vectorize
+ddb29b7d32804ac6e7054e90d0156a1de1b9695337d150dc1de828867c1f5d5f  host
+GLIBC_2.38
+ 0x0000000000000001 (NEEDED)             Shared library: [libc.so.6]
+PASS second process denied, EAGAIN and pids.events increment
+Linux 7.2.5-3-omarchy x86_64 PATH HOME cache modules absent
+before 2535604 after 2535604
+ready alpha pid 2535605 inode 126553440
+ready alpha pid 2535606 inode 126553441
+PASS no sandbox launch without delegated budget
+budget verified: pid=2535611 pids.current=1 pids.max=1
+anchor=2535610 probe=2535611 sha256:2513ce76e19eb4721563a8e2d6704af05a4e5e2868e9417f50833dce99818fce
+probe=2535611 stdout=A
+worker=2535612 request=pod/2 reply=pod/2|2535611|A|running
+worker=2535612 reaped SIGKILL
+probe=2535611 stdout=B
+worker=2535613 request=pod/1 reply=stale
+worker=2535614 request=pod/2 reply=pod/2|2535611|AB|running
+probe=2535611 stdout=C
+reaped probe=2535611 status=37
+worker=2535615 request=pod/2 reply=pod/2|2535611|ABC|37
+PASS exec, SIGKILL/restart, identity mismatch x2, OCI, stale attempt, ABC/37
+trusted TLSv1.3
+rejected wrong-name SSLV3_ALERT_BAD_CERTIFICATE client exit 66
+peer verification 62 hostname mismatch
+rejected tls TLSV1_ALERT_UNKNOWN_CA client exit 67
+peer verification 19 self-signed certificate in certificate chain
+rejected tls PEER_DID_NOT_RETURN_A_CERTIFICATE client exit 70
+rejected tls CERTIFICATE_VERIFY_FAILED client exit 70
+PASS mTLS and four rejection cases
+PASS empty leaf after exit

@@ -1,0 +1,120 @@
+namespace machinery
+
+// This profile only admits the embedded probe, a single local claim and
+// the one ClusterIP supported by the Linux data plane.
+@derive(std.Json)
+struct PortSpec { port: u64, targetPort: u64, protocol: str = "TCP" }
+@derive(std.Json)
+struct LocalService { selector: Map<str,str>, ports: Vec<PortSpec>, clusterIP: str = "10.96.0.1" }
+@derive(std.Json)
+struct Container { name: str, image: str, volumeMounts: Vec<std.json.Value> = [] }
+@derive(std.Json)
+struct TemplateSpec { containers: Vec<Container>, volumes: Vec<std.json.Value> = [] }
+@derive(std.Json)
+struct AppLabels { labels: Map<str,str> }
+@derive(std.Json)
+struct Template { metadata: AppLabels, spec: TemplateSpec }
+@derive(std.Json)
+struct Selector { matchLabels: Map<str,str> }
+@derive(std.Json)
+struct LocalApp { selector: Selector, template: Template, replicas: u64 = 1 }
+
+fn validMessage(value: str) -> bool {
+    if value.len() == 0 || value.len() > 48 { return false }
+    for b in std.bytes.of_str(value) {
+        if !(b >= 97 && b <= 122 || b >= 65 && b <= 90 || b >= 48 && b <= 57 || b == 45 || b == 95) { return false }
+    }
+    true
+}
+
+@derive(std.Json)
+struct ClaimResources { requests: Map<str,str> }
+@derive(std.Json)
+struct ClaimSpec { accessModes: Vec<str>, resources: ClaimResources, storageClassName: str }
+
+fn claimSpec(body: std.json.Value) -> bool {
+    let raw = body.get("spec") ?? std.json.Value.Null
+    let s = std.json.decode<ClaimSpec>(std.json.encode(raw)) catch { _ => return false }
+    s.storageClassName == "local" && s.accessModes.len() == 1 && s.accessModes[0] == "ReadWriteOnce" &&
+        (s.resources.requests.get("storage") ?? "") == "1Mi"
+}
+
+fn mountMode(body: std.json.Value) -> str {
+    let raw = body.get("spec") ?? std.json.Value.Null
+    let s = std.json.decode<LocalApp>(std.json.encode(raw)) catch { _ => return "invalid" }
+    let v = s.template.spec.volumes
+    let m = s.template.spec.containers[0].volumeMounts
+    if v.is_empty() && m.is_empty() { return "implicit" }
+    if v.len() != 2 || m.len() != 2 { return "invalid" }
+    if field(v[0], "name") != "data" || field(v[0].get("persistentVolumeClaim") ?? std.json.Value.Null, "claimName") != "data" ||
+        field(v[1], "name") != "settings" || field(v[1].get("configMap") ?? std.json.Value.Null, "name") != "settings" ||
+        field(m[0], "name") != "data" || field(m[0], "mountPath") != "/data" ||
+        field(m[1], "name") != "settings" || field(m[1], "mountPath") != "/config" ||
+        std.json.encode(m[1].get("readOnly") ?? std.json.Value.Null) != "true" { return "invalid" }
+    "explicit"
+}
+
+fn serviceSpec(o: Object, body: std.json.Value) -> bool {
+    if o.name != "svc" || o.ns != "ns" { return false }
+    let raw = body.get("spec") ?? std.json.Value.Null
+    let s = std.json.decode<LocalService>(std.json.encode(raw)) catch { _ => return false }
+    s.clusterIP == "10.96.0.1" && s.selector.len() == 1 && (s.selector.get("app") ?? "") == "demo" &&
+        s.ports.len() == 1 && s.ports[0].port == 8081 && s.ports[0].targetPort == 8080 && s.ports[0].protocol == "TCP"
+}
+
+fn deploymentSpec(o: Object, body: std.json.Value) -> bool {
+    if o.name != "demo" || o.ns != "ns" { return false }
+    let raw = body.get("spec") ?? std.json.Value.Null
+    let s = std.json.decode<LocalApp>(std.json.encode(raw)) catch { _ => return false }
+    let containers = s.template.spec.containers
+    s.selector.matchLabels.len() == 1 && (s.selector.matchLabels.get("app") ?? "") == "demo" &&
+        (s.template.metadata.labels.get("app") ?? "") == "demo" &&
+        containers.len() == 1 && containers[0].name == "probe" && containers[0].image == "bloodkube/probe:v1"
+}
+
+@derive(std.Json)
+struct Owner { apiVersion: str, kind: str, name: str, uid: str, controller: bool }
+@derive(std.Json)
+struct OwnedMetadata {
+    name: str, r#namespace: str, uid: str, resourceVersion: str,
+    labels: Map<str,str>, ownerReferences: Vec<Owner>
+}
+
+fn packagedJson(o: Object, meta: Metadata) -> str {
+    let api = version(o.kind)
+    let m = std.json.encode(meta)
+    if o.owner != "" {
+        let owner = if o.kind == "Pod" { "ReplicaSet" } else if o.kind == "EndpointSlice" { "Service" } else { "Deployment" }
+        let name = if owner == "Service" { "svc" } else if owner == "ReplicaSet" { "demo-rs" } else { "demo" }
+        let ref = Owner { apiVersion: version(owner), kind: owner.clone(), name: name.clone(),
+            uid: o.owner.clone(), controller: true }
+        m = std.json.encode(OwnedMetadata { name: o.name.clone(), r#namespace: o.ns.clone(), uid: o.uid.clone(),
+            resourceVersion: "${o.rv}", labels: meta.labels.clone(), ownerReferences: [move ref] })
+    }
+    let prefix = "{\"kind\":\"${o.kind}\",\"apiVersion\":\"$api\",\"metadata\":$m,"
+    if o.kind == "ConfigMap" {
+        let message = std.json.encode(o.config)
+        return "$prefix\"data\":{\"message\":$message}}"
+    }
+    if o.kind == "PersistentVolumeClaim" {
+        let spec = "{\"accessModes\":[\"ReadWriteOnce\"],\"resources\":{\"requests\":{\"storage\":\"1Mi\"}},\"storageClassName\":\"local\"}"
+        return "$prefix\"spec\":$spec,\"status\":{\"phase\":\"Bound\"}}"
+    }
+    if o.kind == "Service" {
+        return "$prefix\"spec\":{\"selector\":{\"app\":\"demo\"},\"clusterIP\":\"10.96.0.1\",\"ports\":[{\"protocol\":\"TCP\",\"port\":8081,\"targetPort\":8080}]}}"
+    }
+    if o.kind == "EndpointSlice" {
+        let uid = std.json.encode(o.target)
+        return "$prefix\"addressType\":\"IPv4\",\"ports\":[{\"protocol\":\"TCP\",\"port\":8080}],\"endpoints\":[{\"addresses\":[\"10.0.0.1\"],\"conditions\":{\"ready\":true},\"targetRef\":{\"kind\":\"Pod\",\"namespace\":\"ns\",\"name\":\"demo-0\",\"uid\":$uid}}]}"
+    }
+    let containers = "[{\"name\":\"probe\",\"image\":\"bloodkube/probe:v1\"}]"
+    if o.config != "" { containers = "[{\"name\":\"probe\",\"image\":\"bloodkube/probe:v1\",\"volumeMounts\":[{\"name\":\"data\",\"mountPath\":\"/data\"},{\"name\":\"settings\",\"mountPath\":\"/config\",\"readOnly\":true}]}]" }
+    let volumes = if o.config != "" { ",\"volumes\":[{\"name\":\"data\",\"persistentVolumeClaim\":{\"claimName\":\"data\"}},{\"name\":\"settings\",\"configMap\":{\"name\":\"settings\"}}]" } else { "" }
+    if o.kind == "Pod" {
+        let ready = if o.ready == 1 { "True" } else { "False" }
+        let address = if o.ready == 1 { "10.0.0.1" } else { "" }
+        return "$prefix\"spec\":{\"nodeName\":\"${o.node}\",\"containers\":$containers$volumes},\"status\":{\"phase\":\"${o.phase}\",\"podIP\":\"$address\",\"conditions\":[{\"type\":\"Ready\",\"status\":\"$ready\"}]}}"
+    }
+    let template = "{\"metadata\":{\"labels\":{\"app\":\"demo\"}},\"spec\":{\"containers\":$containers$volumes}}"
+    "$prefix\"spec\":{\"replicas\":${o.desired},\"selector\":{\"matchLabels\":{\"app\":\"demo\"}},\"template\":$template},\"status\":{\"readyReplicas\":${o.ready}}}"
+}

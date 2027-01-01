@@ -1,0 +1,10 @@
+Package {
+    name: "bloodkube"
+    version: "0.1.0"
+    src: "src"
+    entry: "bloodkube.main"
+    caps: [.Stdio, .Env, .Process, .Fs]
+    deps: [
+        Dep { name: "dst", source: .Path { path: "../.." }, caps: [.Stdio, .Env, .Process] }
+    ]
+}

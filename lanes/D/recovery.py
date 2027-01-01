@@ -12,7 +12,9 @@ assert ctypes.CDLL(None).prctl(36, 1, 0, 0, 0) == 0  # PR_SET_CHILD_SUBREAPER
 signal.alarm(30)
 slot = Path("recovery")
 slot.mkdir()
-shutil.copy("input.json", slot)
+events = json.loads(Path("input.json").read_text())
+events.append(dict(op="assign", uid="u2", attempt=1, node="n1", revision=4))
+(slot / "input.json").write_text(json.dumps(events))
 checkpoint = slot / "checkpoint"
 journal = slot / "journal"
 
@@ -40,7 +42,7 @@ try:
     anchor.send_signal(signal.SIGSTOP)
     expect("samples=3")
     # Keep the anchor stopped while the independent monitor probes.
-    projection = slot / "root/resolv.conf"
+    projection = slot / "root/etc/resolv.conf"
     hidden = slot / "hidden"
     projection.rename(hidden)
     assert expect("ready=0") == ready.replace("ready=1", "ready=0")
@@ -104,3 +106,13 @@ for invalid in ("{", json.dumps(dict(saved, logs="ABC"), separators=(",", ":")))
     run(success=False)
     assert (root / "uid").read_text() == "keep"
 print("invalid checkpoint refused before collection")
+
+# A legacy journal has no generation or authoritative checkpoint. Refuse
+# to reuse the slot until the operator has migrated or retired its state.
+checkpoint.unlink()
+legacy = {k: saved[k] for k in ("active", "pid", "logs", "status")}
+journal.write_text(json.dumps(legacy))
+run(success=False)
+assert json.loads(journal.read_text()) == legacy and not checkpoint.exists()
+assert (root / "uid").read_text() == "keep"
+print("legacy journal refused before collection")

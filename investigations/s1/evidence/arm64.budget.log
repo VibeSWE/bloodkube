@@ -1,0 +1,25 @@
+btrfs
+7.3.0-11-1-ARCH arm64 ELF sha256 c2cb834699ebe77870c62e33dc21947f4868f29b73a9e7d04321f02462a037b8
+control: second fork denied with EAGAIN, pids.events max=1
+lo               UNKNOWN        00:00:00:00:00:00 <LOOPBACK,UP,LOWER_UP>
+Linux 7.3.0-11-1-ARCH aarch64 PATH HOME cache modules absent
+before 2109019 after 2109019
+ready alpha pid 2109020 inode 15851079
+ready alpha pid 2109021 inode 15851080
+SIGKILL/restart replaced inode, mismatch x2 unchanged (65)
+budget verified: pid=2109026 pids.current=1 pids.max=1
+anchor=2109025 probe=2109026 sha256:9f8b48433262e751cf4059a6eb652700d4bbca6ff9b4eae83e42ac68fcc92374
+probe=2109026 stdout=A
+worker=2109027 request=pod/2 reply=pod/2|2109026|A|running
+worker=2109027 reaped SIGKILL
+probe=2109026 stdout=B
+worker=2109028 request=pod/1 reply=stale
+worker=2109029 request=pod/2 reply=pod/2|2109026|AB|running
+probe=2109026 stdout=C
+reaped probe=2109026 status=37
+worker=2109030 request=pod/2 reply=pod/2|2109026|ABC|37
+OCI recovery, exit and cleanup passed
+trusted TLSv1.3
+rejected wrong-name SSLV3_ALERT_BAD_CERTIFICATE client exit 66
+rejected tls TLSV1_ALERT_UNKNOWN_CA client exit 67
+cleanup: probe leaf empty, pids.current=0, removed

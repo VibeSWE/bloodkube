@@ -1,0 +1,9 @@
+namespace bloodkube
+
+pub fn main() fails { std.sys.IoError, std.Malformed, std.json.Bad, Fault } {
+    provide { std.sys.Host, Disk } {
+        let args = std.os.args()
+        if args.len() != 1 { fail .Io }
+        serve_store(args[0])?
+    }
+}

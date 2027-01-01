@@ -11,7 +11,9 @@ COUNT, BYTES = "BKD_HISTORY_MAX_COUNT", "BKD_HISTORY_MAX_BYTES"
 base = {k: v for k, v in os.environ.items() if k not in (COUNT, BYTES)}
 slot = Path("retention")
 slot.mkdir()
-shutil.copy("input.json", slot)
+events = json.loads(Path("input.json").read_text())
+events.append(dict(op="assign", uid="u2", attempt=1, node="n1", revision=4))
+(slot / "input.json").write_text(json.dumps(events))
 checkpoint = slot / "checkpoint"
 
 

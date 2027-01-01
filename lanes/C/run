@@ -1,0 +1,11 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/../.."
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+cp package.blood s3_v0.blood lanes/C/*.blood "$tmp/"
+mkdir -p "$tmp/investigations/s3"
+cp -R investigations/s3/inputs investigations/s3/golden "$tmp/investigations/s3/"
+cd "$tmp"
+blood check
+BLOOD_NO_VERDICT_CACHE=1 blood test

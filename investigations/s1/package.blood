@@ -2,7 +2,9 @@ Package {
     name: "sone"
     version: "0.1.0"
     ffi: Ffi {
-        symbols: ["s1_reexec", "s1_tls"]
+        symbols: ["s1_reexec", "s1_tls", "s2_start", "s2_next", "s2_finish", "s2_worker", "s2_park",
+            "s3_guard", "s3_adopted", "s3_owner_listen", "s3_owner_serve", "s3_owner_reply", "s3_owner_request"]
+        linux: Link { c_sources: ["native.c", "owner.c"] }
         macos: Link { include_dirs: ["vendor/include"] }
         common: Link {
             c_sources: ["bridge.c"]

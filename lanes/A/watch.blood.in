@@ -1,0 +1,65 @@
+namespace bloodkube
+
+const WINDOW: u64 = 64
+const PAGE_SIZE: u64 = 8
+
+@derive(std.Json)
+struct Reply { outcome: S3ResultV0, cursor: u64, events: Vec<Event> }
+
+// An owned snapshot and its watermark come from the same serialized turn.
+fn snapshot(s: State) -> Reply {
+    let rows: Vec<Event> = []
+    let labels: Vec<str> = []
+    for key in s.rows.keys_view() {
+        if s.rows.get_view(key) is .Some(row) {
+            rows.push(row.to_owned())
+            labels.push("$key=${row.value}@${row.revision}")
+        }
+    }
+    Reply { outcome: result("ok", std.text.join(labels, ","), ""), cursor: s.revision, events: rows }
+}
+
+// Pull credit is one page. Only advance through events actually delivered.
+fn watch(s: State, after: u64) -> Reply {
+    if after < s.floor {
+        return Reply { outcome: result("expired", "${s.floor}", ""), cursor: after, events: [] }
+    }
+    if after > s.revision {
+        return Reply { outcome: result("invalid", "", ""), cursor: after, events: [] }
+    }
+    let page: Vec<Event> = []
+    let cursor = after
+    for event in s.history {
+        if event.revision > after {
+            assert event.revision == cursor + 1
+            page.push(event.clone())
+            cursor = event.revision
+            if page.len() == PAGE_SIZE { break }
+        }
+    }
+    Reply { outcome: result("ok", "$cursor", ""), cursor, events: page }
+}
+
+fn dispatch(dir: i32, fd: i32, mut s: State, q: S3StoreV0) -> Reply needs { Disk } fails { Fault } {
+    if s.poisoned { fail .Io }
+    if q.op == "epoch" {
+        return Reply { outcome: result("ok", "${epoch(s)}", ""), cursor: s.revision, events: [] }
+    }
+    if q.op == "list" { return snapshot(s) }
+    if q.op == "watch" { return watch(s, q.revision) }
+    let outcome = propose(dir, fd, mut s, q)?
+    Reply { outcome, cursor: s.revision, events: [] }
+}
+
+test "snapshot owns old versions and watch resumes at its cursor" {
+    let s = empty_state()
+    let q = S3StoreV0 { op: "put", request: "a", key: "k", revision: 0, value: "first" }
+    let _ = apply_entry(mut s, Entry { term: 1, index: 1, command: q })
+    let first = snapshot(s)
+    let update = S3StoreV0 { op: "put", request: "b", key: "k", revision: 1, value: "second" }
+    let _ = apply_entry(mut s, Entry { term: 1, index: 2, command: update })
+    assert first.events[0].value == "first"
+    let next = watch(s, first.cursor)
+    assert next.events.len() == 1 && next.events[0].value == "second"
+    assert watch(s, next.cursor).events.is_empty()
+}
