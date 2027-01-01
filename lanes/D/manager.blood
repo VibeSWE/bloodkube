@@ -1,9 +1,11 @@
 namespace bkd
 
 pub extern service Manager {
+    fn oom() -> i32 = "bkd_oom"
+    fn clear_oom() = "bkd_clear_oom"
     fn init() = "bkd_manager"
     fn verify(uid: [u8]) = "bkd_verify_slot"
-    fn slot(uid: [u8], pids: u64, memory: u64, cpu: u64) = "bkd_slot"
+    fn slot(uid: [u8], pids: u64, memory: u64, cpu: u64, policy: [u8]) = "bkd_slot"
     fn next() -> i32 = "bkd_manager_next"
     fn route(index: u64, event: [u8]) -> i32 = "bkd_route"
     fn shutdown() -> i32 = "bkd_shutdown"
@@ -11,6 +13,35 @@ pub extern service Manager {
 
 @derive(std.Json)
 struct Budget { uid: str, pids: u64, memoryMiB: u64, cpuMillis: u64 }
+
+@derive(std.Json)
+struct Probes {
+    uid: str, periodMs: u64, timeoutMs: u64, startupDeadlineMs: u64,
+    startupSuccesses: u64, readinessSuccesses: u64, readinessFailures: u64, livenessFailures: u64
+}
+
+fn defaults(uid: str) -> Probes {
+    Probes { uid: uid.clone(), periodMs: 50, timeoutMs: 2000, startupDeadlineMs: 10000,
+        startupSuccesses: 3, readinessSuccesses: 1, readinessFailures: 1, livenessFailures: 5 }
+}
+
+fn valid_probes(p: Probes) -> bool {
+    if p.periodMs < 10 || p.periodMs > 60000 || p.timeoutMs < 1 || p.timeoutMs > 60000 { return false }
+    for n in [p.startupSuccesses, p.readinessSuccesses, p.readinessFailures, p.livenessFailures] {
+        if n < 1 || n > 1000 { return false }
+    }
+    p.startupDeadlineMs <= 300000 && p.startupDeadlineMs > (p.startupSuccesses - 1) * p.periodMs
+}
+
+test "probe limits require a feasible startup window and positive thresholds" {
+    let p = defaults("alpha")
+    assert valid_probes(p)
+    p.startupDeadlineMs = 100
+    assert !valid_probes(p)
+    p.startupDeadlineMs = 500
+    p.livenessFailures = 0
+    assert !valid_probes(p)
+}
 
 fn valid_budget(b: Budget) -> bool {
     if b.uid.is_empty() || b.uid.len() > 63 { return false }
@@ -60,8 +91,23 @@ fn manage() needs { Manager, std.sys.Fs, std.sys.Stdio } fails { LeaseFailure, s
         assert valid_budget(budgets[i])
         for j in 0..i { assert budgets[i].uid != budgets[j].uid }
     }
+    let policies = Vec.new<Probes>()
+    if std.sys.Fs.exists("probes.json")? {
+        policies = std.json.decode<Vec<Probes>>(std.sys.Fs.read_text("probes.json")?)?
+    }
+    for i in 0..policies.len() {
+        assert valid_probes(policies[i])
+        let found = false
+        for b in budgets { if policies[i].uid == b.uid { found = true } }
+        assert found
+        for j in 0..i { assert policies[i].uid != policies[j].uid }
+    }
     Manager.init()
-    for b in budgets { Manager.slot(b.uid, b.pids, b.memoryMiB, b.cpuMillis) }
+    for b in budgets {
+        let policy = defaults(b.uid)
+        for p in policies { if p.uid == b.uid { policy = p.clone() } }
+        Manager.slot(b.uid, b.pids, b.memoryMiB, b.cpuMillis, std.json.encode(policy))
+    }
     loop {
         let line = manager_request()?
         if line.is_empty() { break }
@@ -80,12 +126,60 @@ fn manage() needs { Manager, std.sys.Fs, std.sys.Stdio } fails { LeaseFailure, s
     assert Manager.shutdown() == 1
 }
 
+@derive(std.Json)
+struct Image {
+    layout: str, entrypoint: Vec<str>, args: Vec<str>, segmentBytes: u64, segments: u64
+}
+
+@derive(std.Json)
+struct CommandOverrides { entrypoint: Vec<str>, args: Vec<str> }
+
+fn valid_image(image: Image) -> bool {
+    image.layout.starts_with("/") && image.segmentBytes >= 4096 && image.segmentBytes <= 67108864 && image.segments >= 2 && image.segments <= 64
+}
+
+test "offline images require absolute paths and bounded rotation" {
+    let image = Image { layout: "/tmp/layout", entrypoint: [], args: [], segmentBytes: 4096, segments: 4 }
+    assert valid_image(image)
+    image.layout = "../layout"
+    assert !valid_image(image)
+    image.layout = "/tmp/layout"
+    image.segments = 0
+    assert !valid_image(image)
+}
+
+fn start_slot(image: Image, generation: u64, active: S3AttemptV0) -> i32 needs { Linux, std.sys.Fs } fails { LeaseFailure, std.sys.IoError, std.Malformed, std.json.Bad } {
+    if image.layout.is_empty() { return launch(generation, active.revision, active, 2, false)? }
+    checkpoint(generation, active.revision, active, 0, "stream", -1)
+    let command = CommandOverrides { entrypoint: image.entrypoint.clone(), args: image.args.clone() }
+    let pid = Linux.image_start(image.layout, std.json.encode(command), generation, image.segmentBytes, image.segments)
+    checkpoint(generation, active.revision, active, pid, "stream", if pid == 0 { 126 } else { -1 })
+    if pid == 0 { Linux.archive(generation) }
+    pid
+}
+
+fn finish_slot(image: Image, generation: u64, active: S3AttemptV0, pid: i32, stop: i32) needs { Linux, std.sys.Fs } fails { LeaseFailure, std.sys.IoError, std.Malformed, std.json.Bad } {
+    if image.layout.is_empty() {
+        retire(active, pid, false, false)?
+        return
+    }
+    let status = Linux.image_finish(stop)
+    checkpoint(generation, active.revision, active, pid, "stream", status)
+    Linux.archive(generation)
+}
+
 fn pod(uid: str) needs { Manager, Linux, std.sys.Fs, std.sys.Stdio } fails { LeaseFailure, std.sys.IoError, std.Malformed, std.json.Bad } {
     Manager.verify(uid)
+    let image = Image { layout: "", entrypoint: [], args: [], segmentBytes: 0, segments: 0 }
+    if std.sys.Fs.exists("image.json")? {
+        image = std.json.decode<Image>(std.sys.Fs.read_text("image.json")?)?
+        assert valid_image(image)
+    }
     let active = initial()
     let generation: u64 = 0
     let pid: i32 = 0
     let interrupted = false
+    let image_failed = false
     if Linux.init() == 1 {
         let raw = std.sys.Fs.read_text("checkpoint")?
         let saved = std.json.decode<Journal>(raw)?
@@ -94,32 +188,47 @@ fn pod(uid: str) needs { Manager, Linux, std.sys.Fs, std.sys.Stdio } fails { Lea
         generation = saved.generation
         active = saved.active.clone()
         interrupted = saved.status < 0
+        image_failed = saved.logs == "stream" && saved.pid == 0 && saved.status == 126
+        if interrupted { assert (saved.logs == "stream") == !image.layout.is_empty() }
         assert generation > 0
-        recover(saved, raw)
+        recover(saved, raw, Manager.oom() == 1)
+        Manager.clear_oom()
     }
-    Linux.setup()
+    Linux.setup(if image.layout.is_empty() { 1 } else { 0 })
+    if interrupted {
+        generation = generation + 1
+        pid = start_slot(image, generation, active)?
+        image_failed = pid == 0
+    }
     loop {
+        if pid > 0 && !image.layout.is_empty() && Linux.image_wait() == 1 {
+            finish_slot(image, generation, active, pid, 0)?
+            pid = 0
+        }
         let line = manager_request()?
         if line.is_empty() { break }
         let event = std.json.decode<S3AttemptV0>(line)?
         assert event.uid == uid
         let result = decide(active, event)
-        if interrupted && result.code == "duplicate" { result = decide(initial(), event) }
         if !result.effect.is_empty() {
-            if pid > 0 { retire(active, pid, false, false)? }
+            if pid > 0 { finish_slot(image, generation, active, pid, 1)? }
             generation = generation + 1
             active = event.clone()
-            pid = launch(generation, event.revision, active, 2, false)?
-            interrupted = false
+            pid = start_slot(image, generation, active)?
+            image_failed = pid == 0
         } else if result.code == "ok" && event.op == "exit" {
             if pid > 0 {
-                retire(active, pid, false, false)?
+                finish_slot(image, generation, active, pid, 1)?
                 pid = 0
             } else {
                 result.code = "stale"
             }
         }
+        if image_failed && (result.code == "duplicate" || !result.effect.is_empty()) {
+            result.code = "imageError"
+            result.effect = ""
+        }
         respond(result)?
     }
-    if pid > 0 { retire(active, pid, false, false)? }
+    if pid > 0 { finish_slot(image, generation, active, pid, 1)? }
 }

@@ -1,9 +1,11 @@
 #define _GNU_SOURCE
+#include <dirent.h>
 #include <err.h>
 #include <errno.h>
 #include <sys/file.h>
 #include <sys/prctl.h>
 #include <poll.h>
+#include <sys/time.h>
 #include <stdint.h>
 #include <fcntl.h>
 #include <stdio.h>
@@ -107,7 +109,45 @@ void bkd_collect(void) {
     discard("root", AT_REMOVEDIR);
 }
 
+// Archive history is bounded by record count and by the sum of file sizes.
+// RECORD_MAX is the exclusive size limit of a checkpoint. A byte budget
+// can never be too small for the newest record.
+enum { RECORD_MAX = 4096 };
+// The boot preflight archives in its own scratch slot without bkd_init, so
+// the defaults must hold before the environment is read.
+static uint64_t history_count = 32, history_bytes = 65536;
+
+// Accept only the spelling printed by %llu, without signs or leading zeros.
+static int decimal(const char *text, uint64_t *value) {
+    if (*text < '1' || *text > '9') return 0;
+    uint64_t n = 0;
+    for (; *text; ++text) {
+        if (*text < '0' || *text > '9' ||
+            __builtin_mul_overflow(n, 10, &n) ||
+            __builtin_add_overflow(n, *text - '0', &n)) return 0;
+    }
+    *value = n;
+    return 1;
+}
+
+static uint64_t setting(const char *name, uint64_t fallback, uint64_t min, uint64_t max) {
+    const char *text = getenv(name);
+    if (!text) return fallback;
+    uint64_t value;
+    if (!decimal(text, &value) || value < min || value > max)
+        errx(1, "%s must be an integer from %llu to %llu", name,
+             (unsigned long long)min, (unsigned long long)max);
+    return value;
+}
+
+void bkd_history_limits(void) {
+    // Reject bad limits before touching the slot.
+    history_count = setting("BKD_HISTORY_MAX_COUNT", history_count, 1, 4096);
+    history_bytes = setting("BKD_HISTORY_MAX_BYTES", history_bytes, RECORD_MAX, 16777216);
+}
+
 int bkd_init(void) {
+    bkd_history_limits();
     int lock = open(".", O_DIRECTORY | O_CLOEXEC);
     CHECK(lock);
     CHECK(flock(lock, LOCK_EX | LOCK_NB));
@@ -123,9 +163,9 @@ int bkd_init(void) {
     return 0;
 }
 
-void bkd_setup(void) {
+void bkd_setup(int embedded) {
     bkd_collect();
-    save(DIGEST, image, sizeof image, 0400);
+    if (embedded) save(DIGEST, image, sizeof image, 0400);
     if (mkdir("claim", 0700) < 0 && errno != EEXIST) err(1, "claim");
     int claim = open("claim", O_DIRECTORY | O_NOFOLLOW);
     CHECK(claim);
@@ -155,6 +195,15 @@ static void mapping(pid_t child, const char *name, const char *value) {
     CHECK(fd);
     REQUIRE(write(fd, value, strlen(value)) == (ssize_t)strlen(value));
     CHECK(close(fd));
+}
+
+void bkd_map(pid_t pid) {
+    char value[64];
+    mapping(pid, "setgroups", "deny");
+    snprintf(value, sizeof value, "0 %u 1", getuid());
+    mapping(pid, "uid_map", value);
+    snprintf(value, sizeof value, "0 %u 1", getgid());
+    mapping(pid, "gid_map", value);
 }
 
 static void run_image(int in, int out, int direct) {
@@ -203,12 +252,7 @@ static pid_t new_sandbox(int (*entry)(void *)) {
         close(node);
     }
     CHECK(child);
-    char value[64];
-    mapping(child, "setgroups", "deny");
-    snprintf(value, sizeof value, "0 %u 1", getuid());
-    mapping(child, "uid_map", value);
-    snprintf(value, sizeof value, "0 %u 1", getgid());
-    mapping(child, "gid_map", value);
+    bkd_map(child);
     return child;
 }
 
@@ -260,6 +304,79 @@ int bkd_finish(void) {
     return status;
 }
 
+static void sync_slot(void) {
+    int fd = open(".", O_DIRECTORY | O_CLOEXEC);
+    CHECK(fd);
+    CHECK(fsync(fd));
+    CHECK(close(fd));
+}
+
+struct entry { uint64_t generation, size; };
+
+static int newest_first(const void *a, const void *b) {
+    uint64_t x = ((const struct entry *)a)->generation;
+    uint64_t y = ((const struct entry *)b)->generation;
+    return (x < y) - (x > y);
+}
+
+// Recognize only regular files that this lane could have archived: a
+// canonical name, a bounded size and a record naming the same generation.
+static int archived(const char *name, struct entry *e) {
+    struct stat st;
+    if (strncmp(name, "exit-", 5) || !decimal(name + 5, &e->generation)) return 0;
+    if (lstat(name, &st) < 0 || !S_ISREG(st.st_mode) || st.st_size >= RECORD_MAX) return 0;
+    int fd = open(name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+    if (fd < 0) return 0;
+    char expected[64], actual[64];
+    int n = snprintf(expected, sizeof expected, "{\"generation\":%llu,",
+                     (unsigned long long)e->generation);
+    int match = read(fd, actual, n) == n && !memcmp(actual, expected, n);
+    close(fd);
+    e->size = st.st_size;
+    return match;
+}
+
+// Keep the longest run of newest archives within both limits. Entries newer
+// than the checkpoint are inconsistent state, left for the exclusive link
+// to reject rather than erased. The current archive is thus always first.
+static void prune(uint64_t current) {
+    DIR *dir = opendir(".");
+    REQUIRE(dir);
+    struct entry *entries = NULL;
+    size_t count = 0, capacity = 0, keep = 0;
+    for (;;) {
+        errno = 0;
+        struct dirent *d = readdir(dir);
+        if (!d) {
+            REQUIRE(errno == 0);
+            break;
+        }
+        struct entry e;
+        if (!archived(d->d_name, &e) || e.generation > current) continue;
+        if (count == capacity) {
+            capacity = capacity ? capacity * 2 : 64;
+            entries = reallocarray(entries, capacity, sizeof *entries);
+            REQUIRE(entries);
+        }
+        entries[count++] = e;
+    }
+    closedir(dir);
+    if (count) qsort(entries, count, sizeof *entries, newest_first);
+    for (uint64_t bytes = 0; keep < count && keep < history_count; ++keep) {
+        bytes += entries[keep].size;
+        if (bytes > history_bytes) break;
+    }
+    // Remove oldest first so an interrupted sweep leaves no gap. The next
+    // archive call, including terminal replay, finishes it.
+    for (size_t i = count; i > keep; --i) {
+        char name[64];
+        snprintf(name, sizeof name, "exit-%llu", (unsigned long long)entries[i-1].generation);
+        discard(name, 0);
+    }
+    if (count > keep) sync_slot();
+    free(entries);
+}
+
 void bkd_archive(uint64_t generation) {
     char name[64];
     snprintf(name, sizeof name, "exit-%llu", (unsigned long long)generation);
@@ -267,7 +384,7 @@ void bkd_archive(uint64_t generation) {
     // existing generation even if the recovered cursor is inconsistent.
     int source = open("checkpoint", O_RDONLY | O_NOFOLLOW);
     CHECK(source);
-    char record[4096];
+    char record[RECORD_MAX];
     ssize_t count = read(source, record, sizeof record);
     REQUIRE(count > 0 && (size_t)count < sizeof record);
     close(source);
@@ -286,17 +403,27 @@ void bkd_archive(uint64_t generation) {
         close(a);
     }
     CHECK(unlink("pending"));
-    int fd = open(".", O_DIRECTORY);
-    CHECK(fd);
-    CHECK(fsync(fd));
-    close(fd);
+    // Make the new archive durable before removing any older one.
+    sync_slot();
+    prune(generation);
 }
 
 // Only the anchor hands out descriptors. A worker never looks up a
 // process from the journal's numeric PID alone.
 enum { LIVE = 100, READY, STOP };
 static pid_t monitor;
-static int stop_fd;
+static int stop_fd, monitor_fd = -1;
+
+int bkd_monitor_fd(void) { return monitor_fd; }
+
+static struct policy {
+    int period, timeout, deadline, startup, ready, unready, dead;
+} policy = {50, 2000, 10000, 3, 1, 1, 0};
+
+void bkd_probe_policy(uint64_t period, uint64_t timeout, uint64_t deadline,
+                      uint64_t startup, uint64_t ready, uint64_t unready, uint64_t dead) {
+    policy = (struct policy){period, timeout, deadline, startup, ready, unready, dead};
+}
 
 static int target(int pid, const char *suffix) {
     char path[80];
@@ -389,12 +516,14 @@ void bkd_adopt(int pid, const char *uid, size_t len, const char *marker, size_t 
         return;
     }
     struct pollfd watch[] = {{STOP, POLLIN, 0}, {LIVE, POLLIN, 0}};
-    int last = -1, samples = 0;
+    int last = -1, started = 0, successes = 0, failures = 0;
     for (;;) {
         pid_t helper = fork();
         CHECK(helper);
         if (!helper) {
-            alarm(2);
+            struct itimerval timer = {.it_value = {
+                policy.timeout / 1000, (policy.timeout % 1000) * 1000}};
+            CHECK(setitimer(ITIMER_REAL, &timer, NULL));
             enter(pid, uid, len, marker, size, create, 0);
         }
         int status;
@@ -402,22 +531,31 @@ void bkd_adopt(int pid, const char *uid, size_t len, const char *marker, size_t 
         int healthy = WIFEXITED(status) && WEXITSTATUS(status) == 0;
         CHECK(poll(watch, 2, 0));
         if (watch[0].revents || watch[1].revents) return;
-        if (healthy != last) {
-            fprintf(stderr, "worker=%d adopted=%d ready=%d\n", getpid(), pid, healthy);
-            last = healthy;
-        }
         if (healthy) create = 0;
-        if (samples < 3) {
-            samples = healthy ? samples + 1 : 0;
-            if (samples == 3) {
-                fprintf(stderr, "pid=%d samples=3\n", pid);
-                send_byte(READY);
-                close(READY);
+        successes = healthy ? (successes < 1000 ? successes + 1 : successes) : 0;
+        failures = healthy ? 0 : (failures < 1000 ? failures + 1 : failures);
+        if (!started && successes >= policy.startup) {
+            started = 1;
+            fprintf(stderr, "pid=%d samples=%d\n", pid, successes);
+            send_byte(READY);
+            close(READY);
+        }
+        // The original lifetime fixture needs a pre-start attachment
+        // notification. Managed workloads suppress readiness until startup.
+        if (started || !policy.dead) {
+            int ready = successes >= policy.ready ? 1 : failures >= policy.unready ? 0 : last;
+            if (ready != last) {
+                fprintf(stderr, "worker=%d adopted=%d ready=%d\n", getpid(), pid, ready);
+                last = ready;
+            }
+            if (policy.dead && failures >= policy.dead) {
+                fprintf(stderr, "pid=%d liveness failures=%d\n", pid, failures);
+                _exit(75);
             }
         }
         // Wait between completed probes, with immediate cancellation on
         // anchor disconnect or pidfd exit. Never overlap namespace helpers.
-        CHECK(poll(watch, 2, 50));
+        CHECK(poll(watch, 2, policy.period));
         if (watch[0].revents || watch[1].revents) return;
     }
 }
@@ -426,6 +564,8 @@ void bkd_stop(void) {
     if (!monitor) return;
     close(stop_fd);
     REQUIRE(reap(monitor) == 0);
+    close(monitor_fd);
+    monitor_fd = -1;
     monitor = 0;
 }
 
@@ -451,7 +591,7 @@ void bkd_worker(const char *id, size_t len, int mode) {
     close(stop[0]);
     close(ready[1]);
     struct pollfd startup = {ready[0], POLLIN, 0};
-    REQUIRE(poll(&startup, 1, 10000) == 1);
+    REQUIRE(poll(&startup, 1, policy.deadline) == 1);
     receive_byte(ready[0]);
     close(ready[0]);
     if (mode == 1) {
@@ -463,6 +603,8 @@ void bkd_worker(const char *id, size_t len, int mode) {
         close(stop[1]);
     } else {
         monitor = worker;
+        monitor_fd = syscall(SYS_pidfd_open, monitor, 0);
+        CHECK(monitor_fd);
         stop_fd = stop[1];
         send_byte(input[1]);
     }

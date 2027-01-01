@@ -5,11 +5,13 @@ from pathlib import Path
 import signal
 import subprocess
 import uuid
+import time
 import sys
+from pressure import trigger_oom
 
 assert sys.argv[1:] in ([], ["--integrated"])
 worker = ["../bloodkube", "runtime"] if sys.argv[1:] else ["../worker"]
-signal.alarm(45)
+signal.alarm(90)
 cwd = Path("multi")
 cwd.mkdir()
 budgets = [
@@ -20,12 +22,13 @@ budgets = [
 (cwd / "pods.json").write_text(json.dumps(budgets))
 
 
-def start():
+def start(capture=False, history=32):
     name = "bkd-" + uuid.uuid4().hex
     return subprocess.Popen(["systemd-run", "--user", "--scope", "--quiet",
                              "--unit=" + name, "-p", "Delegate=yes",
                              *worker, "manage"], cwd=cwd, stdin=subprocess.PIPE,
-                            stdout=subprocess.PIPE, text=True)
+                            env=dict(os.environ, BKD_HISTORY_MAX_COUNT=str(history)),
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE if capture else None, text=True)
 
 
 def event(uid, attempt, code, op="assign"):
@@ -140,3 +143,141 @@ try:
 finally:
     shutdown()
 print("independent replacement, stale exit, replay and cgroup cleanup passed")
+
+# The manager must recover without a follow-up request. Wait on stderr
+# transitions so the test never advances the manager's command stream.
+def expect(fragment):
+    for line in manager.stderr:
+        if fragment in line:
+            print(line.strip(), flush=True)
+            return line
+    raise AssertionError(fragment)
+
+
+def parent(pid):
+    for line in Path(f"/proc/{pid}/status").read_text().splitlines():
+        if line.startswith("PPid:"):
+            return int(line.split()[1])
+    raise AssertionError(pid)
+
+
+policy = dict(uid="alpha", periodMs=60, timeoutMs=1000, startupDeadlineMs=4000,
+              startupSuccesses=2, readinessSuccesses=3, readinessFailures=2,
+              livenessFailures=6)
+(cwd / "probes.json").write_text(json.dumps([policy]))
+manager = start(capture=True)
+try:
+    event("beta", 3, "ok")
+    sibling = state("beta")
+    event("alpha", 3, "ok")
+    before = state("alpha")
+    uid = cwd / "pod-alpha"
+    marker = uid / "claim/marker"
+    inode = marker.stat().st_ino
+    expect(f'pid={before["pid"]} samples=2')
+    expect(f'adopted={before["pid"]} ready=1')
+    os.kill(parent(before["pid"]), signal.SIGKILL)
+    expect("reason=Interrupted")
+    expect("pod-alpha anchor=")
+    expect("samples=2")
+    expect("ready=1")
+    recovered = state("alpha")
+    assert recovered["pid"] != before["pid"]
+    assert recovered["generation"] == before["generation"] + 1
+    assert recovered["active"] == before["active"]
+    assert json.loads((uid / f'exit-{before["generation"]}').read_text())["status"] == -2
+    projection = uid / "root/etc/resolv.conf"
+    hidden = uid / "hidden"
+    projection.rename(hidden)
+    expect(f'adopted={recovered["pid"]} ready=0')
+    hidden.rename(projection)
+    expect(f'adopted={recovered["pid"]} ready=1')
+    assert state("alpha") == recovered
+    projection.unlink()
+    expect(f'pid={recovered["pid"]} liveness failures=6')
+    expect("reason=Interrupted")
+    expect("pod-alpha anchor=")
+    expect("samples=2")
+    expect("ready=1")
+    final = state("alpha")
+    assert final["generation"] == recovered["generation"] + 1
+    assert final["pid"] != recovered["pid"] and final["active"] == before["active"]
+    assert marker.stat().st_ino == inode
+    assert state("beta") == sibling and membership(sibling["pid"]).name == "pod-beta"
+    event("alpha", 3, "duplicate")
+    event("alpha", 3, "ok", "exit")
+finally:
+    shutdown()
+print("idle anchor recovery, readiness recovery and liveness restart passed")
+
+# A real cgroup group kill must be attributed to the right generation.
+manager = start(capture=True, history=2)
+try:
+    event("beta", 4, "ok")
+    sibling = state("beta")
+    event("ceiling", 1, "ok")
+    leaf = membership(state("ceiling")["pid"])
+    assert leaf.parent == membership(sibling["pid"]).parent
+    expect(f'pid={state("ceiling")["pid"]} stdout=B')
+    for delay in (100, 200):
+        before = state("ceiling")
+        started = time.monotonic()
+        trigger_oom(leaf)
+        expect(f"reason=OOMKilled backoff_ms={delay}")
+        event("beta", 4, "duplicate")
+        expect("pod-ceiling anchor=")
+        assert time.monotonic() - started >= delay / 1000
+        report = json.loads((cwd / "pod-ceiling/failure.json").read_text())
+        assert report["reason"] == "OOMKilled" and report["oomKills"] > 0
+        assert report["backoffMs"] == delay
+        expect("stdout=B")
+        event("ceiling", 1, "duplicate")
+        after = state("ceiling")
+        assert after["generation"] == before["generation"] + 1
+        archived = json.loads((cwd / "pod-ceiling" / f'exit-{before["generation"]}').read_text())
+        assert archived == dict(before, status=-3)
+        assert state("beta") == sibling
+    os.kill(parent(after["pid"]), signal.SIGKILL)
+    expect("reason=Interrupted")
+    expect("pod-ceiling anchor=")
+    expect("stdout=B")
+    event("ceiling", 1, "duplicate")
+    assert json.loads((cwd / "pod-ceiling/exit-3").read_text())["status"] == -2
+    report = json.loads((cwd / "pod-ceiling/failure.json").read_text())
+    assert report["reason"] == "Interrupted" and report["oomKills"] == 0
+    # EOF while the manager is backing off. A new manager must still
+    # archive the exact unfinished generation as OOMKilled.
+    trigger_oom(leaf)
+    expect("reason=OOMKilled backoff_ms=800")
+finally:
+    shutdown()
+assert (cwd / "pod-ceiling/oom-checkpoint").samefile(cwd / "pod-ceiling/checkpoint")
+manager = start(capture=True, history=2)
+try:
+    expect("stdout=B")
+    event("ceiling", 1, "duplicate")
+    assert json.loads((cwd / "pod-ceiling/exit-4").read_text())["status"] == -3
+    assert state("ceiling")["generation"] == 5
+finally:
+    shutdown()
+assert sorted(p.name for p in (cwd / "pod-ceiling").glob("exit-*")) == ["exit-4", "exit-5"]
+print("kernel OOM, exponential backoff, ordinary SIGKILL and mid-backoff manager restart passed")
+
+if sys.argv[1:]:
+    # The combined executable carries no OCI provider. Selecting an image must
+    # be refused for that reason, never run as the embedded fixture.
+    (cwd / "pods.json").write_text(json.dumps([dict(budgets[0], uid="oci")]))
+    (cwd / "probes.json").unlink()  # names Pods that are no longer configured
+    (cwd / "pod-oci").mkdir()
+    (cwd / "pod-oci/image.json").write_text(json.dumps(dict(
+        layout="/unused", entrypoint=[], args=[], segmentBytes=4096, segments=2)))
+    manager = start(capture=True)
+    try:
+        event("oci", 1, "imageError")
+        expect("built without the OCI image provider")
+        refused = state("oci")
+        assert refused["pid"] == 0 and refused["status"] == 126
+        assert not (cwd / "pod-oci/root").exists()
+    finally:
+        shutdown()
+    print("combined executable refused an OCI image without running the fixture")
