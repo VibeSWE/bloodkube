@@ -1,4 +1,4 @@
-# C1–C5 control loops
+# C1–C6 control loops
 
 Run from the repository root on a local Blood installation.
 
@@ -16,8 +16,8 @@ is required.
 
 ## Evidence
 
-Linux x86_64, Blood 0.0.30 (#744b3256). The isolated checks and both
-root commands exited 0. There are 12 lane cases and 22 root cases including
+Linux x86_64, Blood 0.0.30 (#0968306c). The isolated checks and both
+root commands exited 0. There are 15 lane cases and 25 root cases including
 the lane. Both test commands disable the verdict cache.
 
 - C1 synthetic watch fixtures exercise indexed FIFO coalescing, two owners,
@@ -51,7 +51,13 @@ the lane. Both test commands disable the verdict cache.
   Pod in sequence. Two subsequent plans retain the same UID and issue zero
   binds. A mismatched owner causes replacement.
 
-Run just the four C4 cases with `BLOOD_NO_VERDICT_CACHE=1 blood test -k C4`.
+The three C6 cases use synthetic data. One fills two nodes with 128 Pods,
+replaces two nonadjacent slots, corrupts the cached counts, restores and
+scales to three. Another advances each replay boundary independently,
+checks refusal while queued and on rollback, restores the compacted state
+and reuses a name with a new UID. The third decodes a C5 snapshot.
+
+Run just these cases with `BLOOD_NO_VERDICT_CACHE=1 blood test -k C6`.
 
 ## Integration
 
@@ -62,7 +68,7 @@ embeds one ReplicaSet identity owned by the Deployment UID and one Pod per
 slot. A monotonically increasing cluster counter supplies fixture UIDs.
 Bindings map Pod UID to node name. Volume strings are cluster-wide claim
 identifiers. Nodes advertise feasible claims and the first binding pins a
-claim across Pod replacement. Claims and Deployment tombstones survive cleanup.
+claim across Pod replacement. Claim pins survive cleanup. Deployment tombstones remain until collection.
 
 Feed B's v0 Pod stream to `resource(mut c, deployment_key, event)` after
 scheduling. Assignments confirm an existing binding for the live UID and node.
@@ -79,6 +85,34 @@ bindings managed by this controller. C4 adds cursor and Pod claim fields to
 the internal snapshot. Rebuild from an authoritative list for older snapshots.
 The frozen S3 v0 wire fixtures are unchanged.
 
+## C6 accounting and garbage collection
+
+Scheduling, API adoption and recovery use `account_binding`. Deletion and
+reconciliation use `release_binding`. Each Pod UID contributes at most once.
+A zero count removes the node entry. Recovery reconstructs counts from live
+bindings even if the saved counts are missing or wrong. Avoid direct writes
+to the binding map. Capacity checks now use one map lookup per candidate
+node. Reconciliation builds a set of occupied replica slots while filtering
+Pods, then does one membership check per desired slot. These are algorithmic
+changes. There is no measured latency claim.
+
+After a complete list or a watch checkpoint, drain pending work and call
+`collect_tombstones(mut c, deployments, resources)`. A and B must certify
+that all events through each inclusive stream revision have been incorporated.
+Use these boundaries only for streams with comparable revisions across all
+keys and unique UIDs per lifetime. A maximum observed on one key is unsafe.
+Without a certified boundary, retain the records. The single-slot live
+adapter rebuilds from each list and has no long-lived cache to compact.
+
+The collector rejects queued work or either boundary moving backward without
+changing state. It drops finalized deleted rows through the Deployment
+boundary, rebuilds the key index and drops cursors through the resource
+boundary only for absent Pods. It preserves live cursors and claim pins.
+Persist both boundaries with the compacted snapshot. Older or equal
+deliveries are stale after collection. A new lifetime needs a new UID and
+a revision above the boundary. Endpoint state is removed with its Pod.
+Storage reclamation for retained volume data belongs to the volume owner.
+
 ## C5 live integration
 
 The additional provider tests use a local Git object. They require the pinned
@@ -92,8 +126,7 @@ lanes/C/live
 lanes/C/live crash
 ```
 
-Both commands exited 0 on Linux x86_64 with kubectl v1.37.1. The normal
-run took 66.68 seconds and the crash run took 112.89 seconds including builds.
+Both commands exited 0 on Linux x86_64 with kubectl v1.37.1.
 
 The runner takes the combined providers from that commit, substitutes this
 checkout's controller and projection, and uses adapter.blood.in for the API
@@ -122,7 +155,7 @@ lanes/C/arm64
 lanes/C/native-arm64
 ```
 
-On x86_64, arm64 converts the 12 lane test bodies into one Blood entry point,
+On x86_64, arm64 converts the 15 lane test bodies into one Blood entry point,
 cross-compiles and links statically with Zig 0.14.0 (override ZIG with its
 absolute path), checks the ELF architecture and executes with qemu-aarch64-static.
 That run exited 0 with QEMU 11.1.2. On aarch64 the same command runs the

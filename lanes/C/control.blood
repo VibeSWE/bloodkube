@@ -17,7 +17,8 @@ struct Node {
 
 @derive(std.Json)
 struct Cluster {
-    cursors: Map<str,Resource>,
+    cursors: Map<str,Resource>, usage: Map<str,u64> = Map.new<str,u64>(),
+    deployment_floor: u64 = 0, resource_floor: u64 = 0,
     nodes: Vec<Node>, pins: Map<str,str>, bindings: Map<str,str>, creates: u64, binds: u64
 }
 
@@ -32,7 +33,10 @@ struct Controller {
 }
 
 fn controller() -> Controller {
-    let cluster = Cluster { cursors: Map.new<str,Resource>(), nodes: [], pins: Map.new<str,str>(), bindings: Map.new<str,str>(), creates: 0, binds: 0 }
+    let cluster = Cluster {
+        cursors: Map.new<str,Resource>(), nodes: [],
+        pins: Map.new<str,str>(), bindings: Map.new<str,str>(), creates: 0, binds: 0
+    }
     Controller { cluster: move cluster, index: Map.new<str,u64>(), rows: [], pending: Set.new<u64>(), fifo: [] }
 }
 
@@ -46,6 +50,7 @@ fn resync(mut c: Controller) {
 
 // Retain tombstones so delayed updates cannot resurrect finalized owners.
 fn watch(mut c: Controller, move d: Deployment) -> bool {
+    if c.cluster.deployment_floor > 0 && d.revision <= c.cluster.deployment_floor { return false }
     let i = c.index.get(d.key) ?? c.rows.len()
     if i == c.rows.len() {
         c.index.insert(d.key.clone(), i)
@@ -60,6 +65,24 @@ fn watch(mut c: Controller, move d: Deployment) -> bool {
     true
 }
 
+// Use the same accounting for new binds, API adoption and snapshot recovery.
+fn account_binding(mut cluster: Cluster, uid: str, node: str) {
+    if cluster.bindings.contains(uid) { return }
+    let count = cluster.usage.get(node) ?? 0
+    cluster.usage.insert(node.clone(),count + 1)
+    cluster.bindings.insert(uid.clone(),node.clone())
+}
+
+fn release_binding(mut cluster: Cluster, uid: str) {
+    let .Some(node) = cluster.bindings.remove(uid) else { return }
+    let count = cluster.usage.get(node) ?? 0
+    if count <= 1 {
+        let _ = cluster.usage.remove(node)
+    } else {
+        cluster.usage.insert(node.clone(),count - 1)
+    }
+}
+
 // Choose lexicographically among feasible nodes regardless of list order.
 fn schedule(mut cluster: Cluster, pod: Pod, claim: str) {
     if cluster.bindings.contains(pod.uid) { return }
@@ -68,17 +91,14 @@ fn schedule(mut cluster: Cluster, pod: Pod, claim: str) {
     for node in cluster.nodes {
         if !pinned.is_empty() && pinned != node.name { continue }
         if !node.ready || (!claim.is_empty() && !node.volumes.contains(claim)) { continue }
-        let used: u64 = 0
-        for uid in cluster.bindings.keys_view() {
-            if (cluster.bindings.get(uid) ?? "") == node.name { used += 1 }
-        }
+        let used = cluster.usage.get(node.name) ?? 0
         if used < node.capacity && (best.is_empty() || node.name < best) {
             best = node.name.clone()
         }
     }
     if !best.is_empty() {
         if !claim.is_empty() && pinned.is_empty() { cluster.pins.insert(claim.clone(),best.clone()) }
-        cluster.bindings.insert(pod.uid.clone(), move best)
+        account_binding(mut cluster,pod.uid,best)
         cluster.binds += 1
     }
 }
@@ -91,15 +111,16 @@ fn retained(w: Work, p: Pod) -> bool {
 fn reconcile(mut w: Work, mut cluster: Cluster) -> bool {
     let released = false
     if w.slice.service != w.desired.service { w.slice = empty_slice(w.desired.service) }
+    let occupied = Set.new<u64>()
     let keep = Vec.new<Pod>()
     for p in w.pods {
-        if retained(w,p) {
+        if retained(w,p) && occupied.insert(p.slot) {
             keep.push(p.clone())
         } else {
             withdraw(mut w.slice,p.uid)
             let _ = w.slice.ready.remove(p.uid)
             let _ = w.slice.revisions.remove(p.uid)
-            let _ = cluster.bindings.remove(p.uid)
+            release_binding(mut cluster,p.uid)
             released = true
         }
     }
@@ -115,9 +136,7 @@ fn reconcile(mut w: Work, mut cluster: Cluster) -> bool {
     }
     if w.finalized { return released }
     for slot in 0..w.desired.replicas {
-        let found = false
-        for p in w.pods { if p.slot == slot { found = true } }
-        if !found {
+        if !occupied.contains(slot) {
             cluster.creates += 1
             w.pods.push(Pod { uid: "u${cluster.creates}", owner: w.rs.clone(), slot: slot, removed: false, claim: w.desired.volume.clone() })
         }
@@ -169,7 +188,7 @@ fn listed_plan(move desired: Deployment, move nodes: Vec<Node>, listed: ListedSl
             claim: listed.claim.clone(), removed: listed.rs.is_empty()
         })
         if !listed.node.is_empty() {
-            c.cluster.bindings.insert(listed.pod.clone(),listed.node.clone())
+            account_binding(mut c.cluster,listed.pod,listed.node)
             if !listed.claim.is_empty() {
                 c.cluster.pins.insert(listed.claim.clone(),listed.node.clone())
             }

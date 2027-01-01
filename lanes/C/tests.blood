@@ -283,3 +283,82 @@ test "C5 synthetic API relist after each durable child operation" {
     let next = listed_plan(deployment("app","d",1,1,false),[node("n",true,1,"data")],state)
     assert !next.cluster.bindings.contains("u3") && next.cluster.bindings.get("u5")? == "n"
 }
+
+test "C6 synthetic node counts and sparse slots across restart" {
+    let c = controller()
+    c.cluster.nodes = [node("b",true,64,""),node("a",true,64,"")]
+    let d = deployment("app","d",1,128,false)
+    d.volume = ""
+    assert watch(mut c,move d)
+    drain(mut c)
+    assert c.cluster.usage.get("a")? == 64 && c.cluster.usage.get("b")? == 64
+    assert lost(mut c,"app","u3") && lost(mut c,"app","u100")
+    drain(mut c)
+    assert c.cluster.bindings.get("u129")? == "a" && c.cluster.bindings.get("u130")? == "b"
+    let slots = Set.new<u64>()
+    for p in c.rows[0].pods {
+        assert p.slot < 128 && slots.insert(p.slot)
+        if p.slot == 2 { assert p.uid == "u129" }
+        if p.slot == 99 { assert p.uid == "u130" }
+    }
+    assert slots.len() == 128
+    c.cluster.usage.insert("ghost",55)
+    c.cluster.usage.insert("a",0)
+    let next = restore(std.json.encode(Snapshot { rows: c.rows, cluster: c.cluster }))?
+    drain(mut next)
+    assert next.cluster.usage.len() == 2 && next.cluster.usage.get("a")? == 64
+    assert next.cluster.creates == 130 && next.cluster.binds == 130
+    let small = deployment("app","d",2,3,false)
+    small.volume = ""
+    assert watch(mut next,move small)
+    drain(mut next)
+    assert next.cluster.usage.len() == 1 && next.cluster.usage.get("a")? == 3
+    assert next.cluster.bindings.len() == 3
+}
+
+test "C6 synthetic compaction respects independent floors, restart and key reuse" {
+    let c = controller()
+    c.cluster.nodes = [node("a",true,3,"data")]
+    assert watch(mut c,deployment("gone","d",1,1,false))
+    assert watch(mut c,deployment("live","e",2,1,false))
+    drain(mut c)
+    let first = S3ResourceV0 { op: "assign", key: "ns/p", uid: "u1", revision: 5, value: "a" }
+    let live = S3ResourceV0 { op: "assign", key: "ns/q", uid: "u2", revision: 6, value: "a" }
+    let del = S3ResourceV0 { op: "delete", key: "ns/p", uid: "u1", revision: 7, value: "" }
+    assert resource(mut c,"gone",first).code == "ok"
+    assert resource(mut c,"live",live).code == "ok"
+    assert resource(mut c,"gone",del).code == "ok"
+    assert c.cluster.usage.get("a")? == 1
+    assert watch(mut c,deployment("gone","d",3,0,true))
+    assert !collect_tombstones(mut c,3,7)
+    assert c.cluster.deployment_floor == 0 && c.cluster.resource_floor == 0
+    drain(mut c)
+    assert c.cluster.usage.get("a")? == 1
+    assert collect_tombstones(mut c,2,6)
+    assert c.rows.len() == 2 && c.cluster.cursors.len() == 2
+    assert collect_tombstones(mut c,3,6)
+    assert c.rows.len() == 1 && c.index.get("live")? == 0 && !c.index.contains("gone")
+    assert c.cluster.cursors.len() == 2
+    assert collect_tombstones(mut c,3,7)
+    assert !collect_tombstones(mut c,2,8) && !collect_tombstones(mut c,4,6)
+    assert c.cluster.cursors.len() == 1 && c.cluster.cursors.contains("ns/q")
+    assert c.cluster.pins.get("data")? == "a"
+    let next = restore(std.json.encode(Snapshot { rows: c.rows, cluster: c.cluster }))?
+    drain(mut next)
+    assert !watch(mut next,deployment("gone","d",1,1,false))
+    assert !watch(mut next,deployment("gone","d",3,0,true))
+    assert resource(mut next,"gone",del).code == "stale"
+    assert watch(mut next,deployment("gone","new",4,1,false))
+    drain(mut next)
+    assert next.rows[1].pods[0].uid == "u3"
+    let current = S3ResourceV0 { op: "assign", key: "ns/p", uid: "u3", revision: 8, value: "a" }
+    assert resource(mut next,"gone",current).code == "ok"
+    assert resource(mut next,"gone",first).code == "stale"
+    assert next.cluster.usage.get("a")? == 2 && next.cluster.bindings.len() == 2
+}
+
+test "C6 synthetic C5 snapshot initializes empty accounting and floors" {
+    let c = restore(r#"{"rows":[],"cluster":{"cursors":{},"nodes":[],"pins":{},"bindings":{},"creates":0,"binds":0}}"#)?
+    assert c.cluster.usage.len() == 0
+    assert c.cluster.deployment_floor == 0 && c.cluster.resource_floor == 0
+}

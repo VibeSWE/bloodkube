@@ -14,7 +14,7 @@ fn result(code: str, value: str, effect: str) -> S3ResultV0 {
 // from a delayed observation, even when it arrives with a newer revision.
 fn resource(mut c: Controller, deployment_key: str, e: S3ResourceV0) -> S3ResultV0 {
     let r = c.cluster.cursors.get(e.key) ?? Resource { uid: "", revision: 0, phase: "" }
-    if e.revision < r.revision { return result("stale",r.uid,"") }
+    if e.revision <= c.cluster.resource_floor || e.revision < r.revision { return result("stale",r.uid,"") }
     if e.revision == r.revision { return result("duplicate",r.uid,"") }
     let i = c.index.get(deployment_key) ?? c.rows.len()
     if i == c.rows.len() || !current_pod(c.rows[i],e.uid) { return result("stale",r.uid,"") }
@@ -28,7 +28,7 @@ fn resource(mut c: Controller, deployment_key: str, e: S3ResourceV0) -> S3Result
         return result("stale",r.uid,"")
     } else if e.op == "delete" {
         if !lost(mut c,deployment_key,e.uid) { return result("stale",r.uid,"") }
-        let _ = c.cluster.bindings.remove(e.uid)
+        release_binding(mut c.cluster,e.uid)
         r.uid = ""
         r.phase = ""
     } else {
@@ -122,17 +122,18 @@ fn recover(mut c: Controller) {
     c.pending = Set.new<u64>()
     c.fifo.clear()
     // Rebuild from the complete owned inventory before counting capacity.
-    let live = Map.new<str,str>()
+    let saved = std.mem.take(mut c.cluster.bindings)
+    c.cluster.usage = Map.new<str,u64>()
     for i in 0..c.rows.len() {
         c.index.insert(c.rows[i].desired.key.clone(),i)
         let w = c.rows[i]
         for p in w.pods {
-            if retained(w,p) && c.cluster.bindings.contains(p.uid) {
-                live.insert(p.uid.clone(),c.cluster.bindings.get(p.uid) ?? "")
+            let node = saved.get(p.uid) ?? ""
+            if retained(w,p) && !node.is_empty() {
+                account_binding(mut c.cluster,p.uid,node)
             }
         }
     }
-    c.cluster.bindings = move live
     resync(mut c)
 }
 
@@ -146,4 +147,34 @@ fn restore(data: str) -> Controller fails { std.json.Bad } {
     c.cluster = saved.cluster
     recover(mut c)
     c
+}
+
+// Call only after the provider certifies complete delivery through both
+// inclusive revisions. Never infer these boundaries from an individual key.
+fn collect_tombstones(mut c: Controller, deployments: u64, resources: u64) -> bool {
+    if !c.fifo.is_empty() || deployments < c.cluster.deployment_floor
+        || resources < c.cluster.resource_floor { return false }
+    let keep = Vec.new<Work>()
+    let index = Map.new<str,u64>()
+    let live = Set.new<str>()
+    for w in move std.mem.take(mut c.rows) {
+        if w.finalized && w.desired.deleting && w.desired.revision <= deployments { continue }
+        for p in w.pods { let _ = live.insert(p.uid.clone()) }
+        index.insert(w.desired.key.clone(),keep.len())
+        keep.push(move w)
+    }
+    c.rows = move keep
+    c.index = move index
+    let cursors = Map.new<str,Resource>()
+    for key in c.cluster.cursors.keys_view() {
+        if c.cluster.cursors.lookup(key) is .Some(r) {
+            if r.revision > resources || live.contains(r.uid) {
+                cursors.insert(key.clone(),move r)
+            }
+        }
+    }
+    c.cluster.cursors = move cursors
+    c.cluster.deployment_floor = deployments
+    c.cluster.resource_floor = resources
+    true
 }
