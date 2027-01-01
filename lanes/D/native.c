@@ -134,9 +134,9 @@ int bkd_init(void) {
     return 0;
 }
 
-void bkd_setup(void) {
+void bkd_setup(int embedded) {
     bkd_collect();
-    save(DIGEST, image, sizeof image, 0400);
+    if (embedded) save(DIGEST, image, sizeof image, 0400);
     if (mkdir("claim", 0700) < 0 && errno != EEXIST) err(1, "claim");
     int claim = open("claim", O_DIRECTORY | O_NOFOLLOW);
     CHECK(claim);
@@ -159,13 +159,22 @@ static void receive_byte(int fd) {
     REQUIRE(read(fd, &c, 1) == 1 && c == 'g');
 }
 
-static void mapping(const char *name, const char *value) {
+static void mapping(pid_t target_pid, const char *name, const char *value) {
     char path[80];
-    snprintf(path, sizeof path, "/proc/%d/%s", probe, name);
+    snprintf(path, sizeof path, "/proc/%d/%s", target_pid, name);
     int fd = open(path, O_WRONLY);
     CHECK(fd);
     REQUIRE(write(fd, value, strlen(value)) == (ssize_t)strlen(value));
     CHECK(close(fd));
+}
+
+void bkd_map(pid_t pid) {
+    char value[64];
+    mapping(pid, "setgroups", "deny");
+    snprintf(value, sizeof value, "0 %u 1", getuid());
+    mapping(pid, "uid_map", value);
+    snprintf(value, sizeof value, "0 %u 1", getgid());
+    mapping(pid, "gid_map", value);
 }
 
 static void run_image(int in, int out) {
@@ -198,12 +207,7 @@ int bkd_start(void) {
     CHECK(probe);
     close(input[0]);
     close(output[1]);
-    char value[64];
-    mapping("setgroups", "deny");
-    snprintf(value, sizeof value, "0 %u 1", getuid());
-    mapping("uid_map", value);
-    snprintf(value, sizeof value, "0 %u 1", getgid());
-    mapping("gid_map", value);
+    bkd_map(probe);
     live = syscall(SYS_pidfd_open, probe, 0);
     CHECK(live);
     send_byte(input[1]);

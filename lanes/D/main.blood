@@ -1,9 +1,13 @@
 namespace bkd
 
 extern service Linux {
+    fn image_start(layout: [u8], config: [u8], generation: u64, bytes: u64, segments: u64) -> i32 = "bkd_image_start"
+    fn image_wait() -> i32 = "bkd_image_wait"
+    fn image_finish(stop: i32) -> i32 = "bkd_image_finish"
+    fn image_logs(generation: u64, follow: i32) = "bkd_image_logs"
     fn configure(period: u64, timeout: u64, deadline: u64, startup: u64, ready: u64, unready: u64, dead: u64) = "bkd_configure"
     fn prepare(uid: [u8]) = "bkd_prepare"
-    fn setup() = "bkd_setup"
+    fn setup(embedded: i32) = "bkd_setup"
     fn stop() = "bkd_stop"
     fn init() -> i32 = "bkd_init"
     fn commit(data: [u8]) = "bkd_commit"
@@ -70,6 +74,10 @@ fn checkpoint(generation: u64, cursor: u64, active: S3AttemptV0, pid: i32, logs:
 }
 
 fn valid_state(state: Journal) -> bool {
+    if state.logs == "stream" {
+        if state.status < 0 { return state.status >= -3 && state.pid >= 0 }
+        return (state.pid > 0 && state.status <= 255) || (state.pid == 0 && state.status == 126)
+    }
     if state.status == 37 { return state.pid > 0 && state.logs == "ABC" }
     if state.status != -1 && state.status != -2 && state.status != -3 { return false }
     if state.pid == 0 { return state.logs.is_empty() }
@@ -138,13 +146,34 @@ pub fn main() fails { std.sys.IoError, std.Malformed, std.json.Bad } {
             pod(args[1])?
             return
         }
+        if args.len() == 3 && args[0] == "logs" {
+            let generation = std.num.parse_u64(args[2]) ?? 0
+            assert generation > 0
+            let archived = std.json.decode<Journal>(std.sys.Fs.read_text("exit-$generation")?)?
+            assert archived.generation == generation && valid_state(archived)
+            if key(archived.active) != args[1] {
+                std.sys.Stdio.write_out("stale")?
+            } else if archived.logs == "stream" {
+                assert archived.pid > 0
+                Linux.image_logs(generation, 0)
+            } else {
+                std.sys.Stdio.write_out(archived.logs)?
+            }
+            return
+        }
         if args.len() > 0 {
             assert args.len() == 2
             let state = read_state()?
             let id = key(state.active)
-            let expected = if args[0] == "logs" { id.clone() } else { "$id@${state.generation}" }
+            let expected = if args[0] == "logs" || args[0] == "follow" { id.clone() } else { "$id@${state.generation}" }
             if args[1] != expected {
                 std.sys.Stdio.write_out("stale")?
+                return
+            }
+            if state.logs == "stream" {
+                assert args[0] == "logs" || args[0] == "follow"
+                assert state.pid > 0
+                Linux.image_logs(state.generation, if args[0] == "follow" { 1 } else { 0 })
                 return
             }
             if args[0] == "logs" {
@@ -182,7 +211,7 @@ pub fn main() fails { std.sys.IoError, std.Malformed, std.json.Bad } {
                 begin = begin + 1
             }
         }
-        Linux.setup()
+        Linux.setup(1)
         for i in begin..events.len() {
             let event = events[i]
             let synthetic = i + 1 == events.len()

@@ -3,6 +3,6 @@ Package {
     entry: "bkd.main"
     ffi: Ffi {
         symbols: ["bkd_*"]
-        linux: Link { c_sources: ["native.c", "manager.c"] }
+        linux: Link { c_sources: ["native.c", "manager.c", "workload.c", "oci.c", "stream.c"], libs: ["archive", "json-c", "crypto"] }
     }
 }

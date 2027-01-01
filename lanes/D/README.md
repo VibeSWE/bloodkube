@@ -1,7 +1,11 @@
 # D · Worker and volumes
 
 From the repository root, run as an unprivileged Linux user with Blood,
-a C compiler, Python 3, procfs and user namespaces enabled. The multi-Pod
+a C compiler with static libc for the test application, Python 3.12+,
+procfs, user namespaces and a recent Linux kernel with openat2 and pidfds.
+Install libarchive with gzip and zstd, json-c and OpenSSL libcrypto with
+their development headers. The worker is one executable linked to these
+system libraries. It is not a static distribution. The multi-Pod
 test also requires a user systemd manager with delegated cgroup v2 cpu,
 memory and pids controllers. Missing delegation fails the test.
 
@@ -18,6 +22,10 @@ runner copies S2 pack.py and probe.S unchanged and stages the shared Blood
 DTOs with a namespace substitution. Python is used at build and test time.
 The offline build embeds the entire architecture-specific OCI archive in
 one executable. No registry, runtime daemon or external service is needed.
+
+To keep a tested binary, use `lanes/D/run.sh --output /absolute/new/path`
+in place of the first command. The runner exports it only after all tests
+pass and refuses to overwrite an existing path.
 
 ## Managed Pods
 
@@ -70,9 +78,77 @@ headroom for those processes. The manager refuses to start outside a
 bkd-*.scope and has no unbudgeted fallback. The original no-argument
 fixture remains independent of cgroup delegation.
 
+## Running an offline OCI application
+
+Before starting the manager, create a private `pod-alpha` directory beside
+`pods.json`. Add `pod-alpha/image.json` with these five required fields.
+Replace the example layout with a trusted, immutable local OCI directory
+containing `oci-layout`, `index.json` and `blobs/sha256`.
+
+```json
+{
+  "layout": "/absolute/path/to/layout",
+  "entrypoint": [],
+  "args": [],
+  "segmentBytes": 65536,
+  "segments": 8
+}
+```
+
+Use an absolute path visible to the unprivileged manager. The manager
+reads the selection at anchor startup. Keep it stable across recovery.
+Without image.json the slot uses the original embedded S2 test workload.
+With the file present the worker verifies and unpacks the selected image
+on each launch. It executes the image's Entrypoint and Cmd by default.
+To replace only Cmd, set args. To replace the executable, set entrypoint
+and supply any desired args explicitly. Arrays pass literal arguments.
+See [OCI provider](OCI.md) for supported layers and metadata.
+
+The application runs as PID 1 and mapped root in private user, mount, PID
+and network namespaces. A disposable tmpfs holds the root filesystem and
+counts against the Pod's memory budget. Only the claim mounted at /data
+persists application writes. Stdin is /dev/null. The application has
+no configured network, procfs, device filesystem or DNS. This path
+does not run the S2 probe command or inject the S2 projected files.
+Assignment acknowledgement indicates exec, not application readiness.
+Use trusted workloads only. This is not a hardened container boundary.
+
+The manager accepts the same assignment and exit events as above. Image
+import or exec failure returns imageError and records PID 0, status 126.
+Fix the input and submit a higher attempt. A running journal has status
+-1 and logs set to stream. A natural exit stores the actual process status.
+Explicit stop, replacement and manager EOF force-stop a running application
+via pidfd and record 128 plus the signal number. The anchor drains both
+pipes before committing the terminal record. Restarting the manager leaves
+a terminal generation stopped. Interrupted attempts use normal recovery.
+
+## Reading application logs
+
+From the slot directory, with the worker in its parent, use these commands.
+
+```sh
+../worker logs alpha/1
+../worker follow alpha/1
+../worker logs alpha/1 1
+```
+
+The first command reads the current retained output. The second replays
+it and follows live output until completion or writer loss. The third
+requests an archived generation by its numeric ID. The UID and attempt
+must match the record. Each stream preserves its bytes on the matching
+file descriptor, including NULs and partial lines. The manager's stdout
+continues to carry JSON responses only.
+
+Set segmentBytes from 4096 to 67108864 and segments from 2 to 64. Rotation
+bounds the retained segment files across all generations in the slot.
+Log segments and archived metadata have separate retention budgets.
+A partly evicted generation returns its remaining suffix. A completely
+evicted generation or a follower overtaken by rotation reports an error.
+See [Streaming logs](STREAM.md) for the format and durability guarantees.
+
 ## Managed probe settings
 
-Optionally add probes.json alongside pods.json. The manager reads it at
+For the S2 fixture, optionally add probes.json alongside pods.json. The manager reads it at
 startup. Each entry must name a distinct configured Pod and supply all
 fields. Pods omitted from the array use the defaults shown here.
 
@@ -166,6 +242,20 @@ produced ready after three successes with the same PID. A second removal
 caused six consecutive failures, a new anchor and another generation.
 Both recoveries preserved the marker inode and beta's PID and journal.
 
+## OCI and stream test evidence
+
+On Linux amd64, roundtrip.py imported the original S2 layout through the
+general provider. With stdin at EOF it wrote A plus a newline and exited
+99. Two generations, historical lookup, stale keys and terminal replay
+passed. workload.py built a static application in a three-layer local
+layout with plain and gzip tar data. Its 19 cases passed against the
+managed worker. They covered inherited and overridden commands, environment,
+working directory, links and whiteouts, natural exit 23, live stdout and
+stderr before a FIFO was released, binary records, a 2 MiB burst under
+a 16 KiB segment budget, explicit stop and manager shutdown. Rejection
+cases exercised altered or missing blobs, incorrect diff IDs and unsafe
+paths. All fixtures run in the runner's temporary workspace.
+
 ## Integration handoff
 
 * D1 uses S2's fixed single-file OCI fixture. The packer checks the manifest,
@@ -193,13 +283,11 @@ Both recoveries preserved the marker inode and beta's PID and journal.
 
 ## Bounded logs
 
-Each generation rotates its captured stdout into an exit record. The
+Each S2 generation rotates its captured stdout into an exit record. The
 default per-Pod retention budget is 32 records and 65536 serialized bytes,
 whichever is reached first. The current checkpoint and journal remain
 available outside that budget. See [Archive retention](RETENTION.md)
-for overrides, collection ordering, tests and excluded files. This covers
-the S2 three-record workload. Continuous stdout streaming and within-file
-rotation for arbitrary workloads remain outside this fixture.
+for overrides, collection ordering, tests and excluded files. OCI applications use the separate segment budget above.
 
 ## Recovery and probes
 
@@ -227,7 +315,7 @@ retirement. The readiness stream is local to this fixture.
 
 ## Observed on Linux amd64
 
-Blood 0.0.30 passed lane check and 4/4 uncached tests. The offline build
+Blood 0.0.30 passed lane check and 5/5 uncached tests. The offline build
 warned about Clang 23.1.3 loop vectorization. Root check and uncached
 root test exited 0. The embedded manifest was
 `sha256:2513ce76e19eb4721563a8e2d6704af05a4e5e2868e9417f50833dce99818fce`.
@@ -266,13 +354,13 @@ waitpid, flock, fsync, rename, link and unlink. No host mounts were changed.
 
 ## Limits
 
-Each slot runs the trusted S2 workload and one local claim. The manager
+Each slot runs one trusted workload and one local claim. The manager
 serializes event handling, so a slow startup delays subsequent commands.
 Budgets and probe policies are fixed until manager restart. Wire the assignment source, node identity, claim selection, network
 lease and readiness publication at integration. Recovery assumes the same
 ordered fixture and a trusted private directory. The test simulated PID
 reuse and exercised actual process deaths. Kernel PID wraparound, power
-loss, legacy format migration, arbitrary images or exec
-commands, network isolation, G0 and arm64 execution remain
+loss, legacy format migration, interactive exec, Service networking,
+G0 and arm64 execution remain
 unverified or outside this lane. The S2 packer and assembly support amd64
 and arm64. The namespace helper writes the marker.
