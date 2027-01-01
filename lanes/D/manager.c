@@ -6,6 +6,9 @@
 #include <fcntl.h>
 #include <linux/magic.h>
 #include <signal.h>
+#include <poll.h>
+#include <sys/syscall.h>
+#include <time.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -24,7 +27,10 @@ static int scope;
 static struct slot {
     char name[80];
     pid_t anchor;
-    int channel;
+    int channel, pidfd;
+    char policy[512];
+    time_t window;
+    unsigned failures;
 } slots[64];
 static size_t used;
 
@@ -91,7 +97,9 @@ void bkd_manager(void) {
     control(scope, "cgroup.subtree_control", "+cpu +memory +pids");
 }
 
-void bkd_slot(const char *uid, size_t len, uint64_t pids, uint64_t memory, uint64_t cpu) {
+static void spawn(struct slot *s);
+
+void bkd_slot(const char *uid, size_t len, uint64_t pids, uint64_t memory, uint64_t cpu, const char *policy, size_t size) {
     REQUIRE(used < sizeof slots / sizeof slots[0] && len && len <= 63);
     struct slot *s = &slots[used++];
     snprintf(s->name, sizeof s->name, "pod-%.*s", (int)len, uid);
@@ -103,6 +111,15 @@ void bkd_slot(const char *uid, size_t len, uint64_t pids, uint64_t memory, uint6
     limit(dir, "cpu.max", cpu * 100, " 100000");
     control(dir, "memory.oom.group", "1");
     if (mkdir(s->name, 0700) < 0 && errno != EEXIST) err(1, "pod directory");
+    close(dir);
+    REQUIRE(size < sizeof s->policy);
+    memcpy(s->policy, policy, size);
+    spawn(s);
+}
+
+static void spawn(struct slot *s) {
+    int dir = openat(scope, s->name, O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    CHECK(dir);
     int cwd = open(s->name, O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
     CHECK(cwd);
     int pair[2];
@@ -116,6 +133,7 @@ void bkd_slot(const char *uid, size_t len, uint64_t pids, uint64_t memory, uint6
         CHECK(fchdir(cwd));
         CHECK(dup2(pair[1], 0));
         CHECK(dup2(pair[1], 1));
+        CHECK(setenv("BKD_PROBES", s->policy, 1));
         execl("/proc/self/exe", "worker", "pod", s->name + 4, NULL);
         _exit(127);
     }
@@ -123,12 +141,70 @@ void bkd_slot(const char *uid, size_t len, uint64_t pids, uint64_t memory, uint6
     close(cwd);
     close(pair[1]);
     s->channel = pair[0];
+    s->pidfd = syscall(SYS_pidfd_open, s->anchor, 0);
+    CHECK(s->pidfd);
 }
 
+// Wait for parent-death signals and the monitor's stop pipe to drain.
+// Do not overlap generations within a leaf.
+static int drained(struct slot *s) {
+    int dir = openat(scope, s->name, O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    CHECK(dir);
+    int fd = openat(dir, "cgroup.events", O_RDONLY | O_CLOEXEC);
+    close(dir);
+    CHECK(fd);
+    char buf[256] = {0};
+    REQUIRE(read(fd, buf, sizeof buf - 1) > 0);
+    if (strstr(buf, "populated 1")) {
+        struct pollfd change = {fd, POLLPRI, 0};
+        CHECK(poll(&change, 1, 5000));
+        memset(buf, 0, sizeof buf);
+        REQUIRE(pread(fd, buf, sizeof buf - 1, 0) > 0);
+    }
+    close(fd);
+    return strstr(buf, "populated 0") != NULL;
+}
+
+static void restart(struct slot *s) {
+    int status;
+    REQUIRE(waitpid(s->anchor, &status, 0) == s->anchor);
+    close(s->channel);
+    close(s->pidfd);
+    s->pidfd = s->channel = -1;
+    struct timespec now;
+    CHECK(clock_gettime(CLOCK_MONOTONIC, &now));
+    if (now.tv_sec - s->window >= 30) {
+        s->window = now.tv_sec;
+        s->failures = 0;
+    }
+    if (++s->failures > 5 || !drained(s)) {
+        fprintf(stderr, "%s recovery suspended\n", s->name);
+        return;
+    }
+    pid_t old = s->anchor;
+    spawn(s);
+    fprintf(stderr, "%s anchor=%d replacement=%d\n", s->name, old, s->anchor);
+}
+
+extern int bkd_monitor_fd(void);
+
 int bkd_next(void) {
-    int ch = getchar();
-    REQUIRE(ch != EOF || !ferror(stdin));
-    return ch;
+    // Raw reads avoid stdio read-ahead hiding a queued command from poll.
+    for (;;) {
+        struct pollfd fds[66] = {{0, POLLIN, 0}, {bkd_monitor_fd(), POLLIN, 0}};
+        for (size_t i = 0; i < used; i++)
+            fds[i+2] = (struct pollfd){slots[i].pidfd, POLLIN, 0};
+        CHECK(poll(fds, used + 2, -1));
+        if (fds[1].revents) _exit(75);
+        for (size_t i = 0; i < used; i++)
+            if (fds[i+2].revents) restart(&slots[i]);
+        if (fds[0].revents) {
+            unsigned char ch;
+            ssize_t n = read(0, &ch, 1);
+            CHECK(n);
+            return n ? ch : EOF;
+        }
+    }
 }
 
 // One request in flight per manager. A failed Pod cannot redirect its
@@ -154,8 +230,12 @@ int bkd_shutdown(void) {
     for (size_t i = 0; i < used; ++i) {
         struct slot *s = &slots[i];
         int status;
-        REQUIRE(waitpid(s->anchor, &status, 0) == s->anchor);
-        if (!WIFEXITED(status) || WEXITSTATUS(status)) ok = 0;
+        if (s->pidfd >= 0) {
+            REQUIRE(waitpid(s->anchor, &status, 0) == s->anchor);
+            close(s->pidfd);
+            if (!WIFEXITED(status) || WEXITSTATUS(status)) ok = 0;
+        } else ok = 0;
+        if (!drained(s)) { ok = 0; continue; }
         CHECK(unlinkat(scope, s->name, AT_REMOVEDIR));
     }
     return ok;

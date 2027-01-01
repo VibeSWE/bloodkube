@@ -4,6 +4,7 @@
 #include <sys/file.h>
 #include <sys/prctl.h>
 #include <poll.h>
+#include <sys/time.h>
 #include <stdint.h>
 #include <fcntl.h>
 #include <stdio.h>
@@ -234,7 +235,18 @@ void bkd_archive(uint64_t generation) {
 // process from the journal's numeric PID alone.
 enum { LIVE = 100, READY, STOP };
 static pid_t monitor;
-static int stop_fd;
+static int stop_fd, monitor_fd = -1;
+
+int bkd_monitor_fd(void) { return monitor_fd; }
+
+static struct policy {
+    int period, timeout, deadline, startup, ready, unready, dead;
+} policy = {50, 2000, 10000, 3, 1, 1, 0};
+
+void bkd_configure(uint64_t period, uint64_t timeout, uint64_t deadline,
+                   uint64_t startup, uint64_t ready, uint64_t unready, uint64_t dead) {
+    policy = (struct policy){period, timeout, deadline, startup, ready, unready, dead};
+}
 
 static int target(int pid, const char *suffix) {
     char path[80];
@@ -305,12 +317,14 @@ void bkd_adopt(int pid, const char *uid, size_t len, const char *marker, size_t 
     REQUIRE(strstr(info, match));
     CHECK(syscall(SYS_pidfd_send_signal, LIVE, 0, NULL, 0));
     struct pollfd watch[] = {{STOP, POLLIN, 0}, {LIVE, POLLIN, 0}};
-    int last = -1, samples = 0;
+    int last = -1, started = 0, successes = 0, failures = 0;
     for (;;) {
         pid_t helper = fork();
         CHECK(helper);
         if (!helper) {
-            alarm(2);
+            struct itimerval timer = {.it_value = {
+                policy.timeout / 1000, (policy.timeout % 1000) * 1000}};
+            CHECK(setitimer(ITIMER_REAL, &timer, NULL));
             enter(pid, uid, len, marker, size, create);
         }
         int status;
@@ -318,22 +332,31 @@ void bkd_adopt(int pid, const char *uid, size_t len, const char *marker, size_t 
         int healthy = WIFEXITED(status) && WEXITSTATUS(status) == 0;
         CHECK(poll(watch, 2, 0));
         if (watch[0].revents || watch[1].revents) return;
-        if (healthy != last) {
-            fprintf(stderr, "worker=%d adopted=%d ready=%d\n", getpid(), pid, healthy);
-            last = healthy;
-        }
         if (healthy) create = 0;
-        if (samples < 3) {
-            samples = healthy ? samples + 1 : 0;
-            if (samples == 3) {
-                fprintf(stderr, "pid=%d samples=3\n", pid);
-                send_byte(READY);
-                close(READY);
+        successes = healthy ? (successes < 1000 ? successes + 1 : successes) : 0;
+        failures = healthy ? 0 : (failures < 1000 ? failures + 1 : failures);
+        if (!started && successes >= policy.startup) {
+            started = 1;
+            fprintf(stderr, "pid=%d samples=%d\n", pid, successes);
+            send_byte(READY);
+            close(READY);
+        }
+        // The original lifetime fixture needs a pre-start attachment
+        // notification. Managed workloads suppress readiness until startup.
+        if (started || !policy.dead) {
+            int ready = successes >= policy.ready ? 1 : failures >= policy.unready ? 0 : last;
+            if (ready != last) {
+                fprintf(stderr, "worker=%d adopted=%d ready=%d\n", getpid(), pid, ready);
+                last = ready;
+            }
+            if (policy.dead && failures >= policy.dead) {
+                fprintf(stderr, "pid=%d liveness failures=%d\n", pid, failures);
+                _exit(75);
             }
         }
         // Wait between completed probes, with immediate cancellation on
         // anchor disconnect or pidfd exit. Never overlap namespace helpers.
-        CHECK(poll(watch, 2, 50));
+        CHECK(poll(watch, 2, policy.period));
         if (watch[0].revents || watch[1].revents) return;
     }
 }
@@ -341,6 +364,8 @@ void bkd_adopt(int pid, const char *uid, size_t len, const char *marker, size_t 
 void bkd_stop(void) {
     close(stop_fd);
     REQUIRE(reap(monitor) == 0);
+    close(monitor_fd);
+    monitor_fd = -1;
     monitor = 0;
 }
 
@@ -366,7 +391,7 @@ void bkd_worker(const char *id, size_t len, int mode) {
     close(stop[0]);
     close(ready[1]);
     struct pollfd startup = {ready[0], POLLIN, 0};
-    REQUIRE(poll(&startup, 1, 10000) == 1);
+    REQUIRE(poll(&startup, 1, policy.deadline) == 1);
     receive_byte(ready[0]);
     close(ready[0]);
     if (mode == 1) {
@@ -378,6 +403,8 @@ void bkd_worker(const char *id, size_t len, int mode) {
         close(stop[1]);
     } else {
         monitor = worker;
+        monitor_fd = syscall(SYS_pidfd_open, monitor, 0);
+        CHECK(monitor_fd);
         stop_fd = stop[1];
         send_byte(input[1]);
     }

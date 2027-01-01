@@ -56,8 +56,8 @@ are local extensions. EOF retires active attempts, reaps anchors and
 removes the Pod cgroups. Each pod-UID directory retains its own claim,
 checkpoint and history. Read current logs from that directory with
 `../worker logs UID/ATTEMPT`. A terminal attempt stays terminal on replay.
-Send a higher attempt to start again. A matching assignment after an
-interrupted checkpoint retries with a new generation.
+Send a higher attempt to start again. An interrupted checkpoint retries
+automatically under a fresh generation without a new assignment.
 
 Budgets are fixed at startup for 1–64 distinct UIDs of 1–63 lowercase
 ASCII letters, digits or hyphens. The manager moves itself under manager/
@@ -69,6 +69,49 @@ anchor, namespace init, worker, probe helpers and exec children. Reserve
 headroom for those processes. The manager refuses to start outside a
 bkd-*.scope and has no unbudgeted fallback. The original no-argument
 fixture remains independent of cgroup delegation.
+
+## Managed probe settings
+
+Optionally add probes.json alongside pods.json. The manager reads it at
+startup. Each entry must name a distinct configured Pod and supply all
+fields. Pods omitted from the array use the defaults shown here.
+
+```json
+[
+  {
+    "uid": "alpha",
+    "periodMs": 50,
+    "timeoutMs": 2000,
+    "startupDeadlineMs": 10000,
+    "startupSuccesses": 3,
+    "readinessSuccesses": 1,
+    "readinessFailures": 1,
+    "livenessFailures": 5
+  }
+]
+```
+
+All three checks share one serial S2 exec sample. Each helper has a
+wall-clock timer of 1–60000 ms. The delay between completed samples is
+10–60000 ms. Thresholds count consecutive results and range from 1 to
+1000. The startup deadline must exceed the minimum time between startup
+samples and can be at most 300000 ms. Allow time for exec and scheduling.
+
+Startup gates assignment acknowledgement. Successful startup samples
+also count toward readiness. After startup, readiness transitions appear
+on stderr. A readiness failure alone preserves the sandbox. A startup
+timeout or liveness failure ends the anchor and triggers recovery.
+Thresholds are independent. Set livenessFailures above readinessFailures
+to allow time to recover without a restart.
+
+The manager watches anchor pidfds alongside stdin. On exit, it reaps the
+anchor and waits up to five seconds for an empty cgroup before reusing the
+same leaf, budget and state directory. A replacement archives interrupted
+state and launches the saved assignment. An in-flight request may return
+unavailable. The manager never replays an uncommitted request on its own.
+A leaf that fails to empty or exceeds five restarts in a 30-second window
+is suspended until manager restart. Other slots continue operating.
+EOF shuts down the manager without respawning anchors.
 
 ## Managed test evidence
 
@@ -82,6 +125,14 @@ millicores and 12 tasks. A bounded CPU workload recorded 13 throttled
 periods. A fork at 12 tasks returned EAGAIN and incremented pids.events.
 Memory enforcement was verified by membership and memory.max readback.
 The test did not induce OOM. Unscoped manager and slot invocations failed.
+
+The recovery test used a 60 ms period, 1000 ms helper timeout and 4000 ms
+startup deadline for alpha. It killed the live anchor with SIGKILL, sent
+no assignment and observed automatic recovery after two startup successes.
+Removing resolv.conf produced unready after two failures. Restoring it
+produced ready after three successes with the same PID. A second removal
+caused six consecutive failures, a new anchor and another generation.
+Both recoveries preserved the marker inode and beta's PID and journal.
 
 ## Integration handoff
 
@@ -118,14 +169,14 @@ canonical checkpoint, status, log prefix and assignment against the same
 ordered input before sweeping abandoned sandbox paths. Malformed records,
 legacy journals without a checkpoint and conflicting archives fail closed.
 
-Worker loss leaves the live anchor in charge. Anchor death kills the
+The S2 worker-death fixture keeps its anchor alive. Anchor death kills the
 namespace init via PR_SET_PDEATHSIG and disconnects the monitor. Restart
 archives an interrupted launch and retries its assignment under a fresh
 generation. A terminal checkpoint advances past its assignment. Recovery
 never signals a saved PID or uses it to re-enter a sandbox.
 
 The worker repeatedly runs /probe and checks ABC, exit 37, projections and
-the mounted marker. Helpers have a two-second alarm. Three consecutive
+the mounted marker. In the standalone S2 fixture helpers have a two-second alarm. Three consecutive
 successes release the startup gate within a ten-second deadline. After
 each sample the worker waits 50 ms on the anchor pipe and pidfd. It emits
 health transitions on stderr and stops on disconnect, process exit or
@@ -133,7 +184,7 @@ retirement. The readiness stream is local to this fixture.
 
 ## Observed on Linux amd64
 
-Blood 0.0.28 passed lane check and 3/3 uncached tests. The offline build
+Blood 0.0.28 passed lane check and 4/4 uncached tests. The offline build
 warned about Clang 23.1.3 loop vectorization. Root check and uncached
 root test exited 0. The embedded manifest was
 `sha256:2513ce76e19eb4721563a8e2d6704af05a4e5e2868e9417f50833dce99818fce`.
@@ -174,8 +225,7 @@ waitpid, flock, fsync, rename, link and unlink. No host mounts were changed.
 
 Each slot runs the trusted S2 workload and one local claim. The manager
 serializes event handling, so a slow startup delays subsequent commands.
-It does not dynamically resize budgets or automatically respawn a failed
-anchor. Wire the assignment source, node identity, claim selection, network
+Budgets and probe policies are fixed until manager restart. Wire the assignment source, node identity, claim selection, network
 lease and readiness publication at integration. Recovery assumes the same
 ordered fixture and a trusted private directory. The test simulated PID
 reuse and exercised actual process deaths. Kernel PID wraparound, power

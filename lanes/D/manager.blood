@@ -3,7 +3,7 @@ namespace bkd
 extern service Manager {
     fn init() = "bkd_manager"
     fn verify(uid: [u8]) = "bkd_verify_slot"
-    fn slot(uid: [u8], pids: u64, memory: u64, cpu: u64) = "bkd_slot"
+    fn slot(uid: [u8], pids: u64, memory: u64, cpu: u64, policy: [u8]) = "bkd_slot"
     fn next() -> i32 = "bkd_next"
     fn route(index: u64, event: [u8]) -> i32 = "bkd_route"
     fn shutdown() -> i32 = "bkd_shutdown"
@@ -11,6 +11,35 @@ extern service Manager {
 
 @derive(std.Json)
 struct Budget { uid: str, pids: u64, memoryMiB: u64, cpuMillis: u64 }
+
+@derive(std.Json)
+struct Probes {
+    uid: str, periodMs: u64, timeoutMs: u64, startupDeadlineMs: u64,
+    startupSuccesses: u64, readinessSuccesses: u64, readinessFailures: u64, livenessFailures: u64
+}
+
+fn defaults(uid: str) -> Probes {
+    Probes { uid: uid.clone(), periodMs: 50, timeoutMs: 2000, startupDeadlineMs: 10000,
+        startupSuccesses: 3, readinessSuccesses: 1, readinessFailures: 1, livenessFailures: 5 }
+}
+
+fn valid_probes(p: Probes) -> bool {
+    if p.periodMs < 10 || p.periodMs > 60000 || p.timeoutMs < 1 || p.timeoutMs > 60000 { return false }
+    for n in [p.startupSuccesses, p.readinessSuccesses, p.readinessFailures, p.livenessFailures] {
+        if n < 1 || n > 1000 { return false }
+    }
+    p.startupDeadlineMs <= 300000 && p.startupDeadlineMs > (p.startupSuccesses - 1) * p.periodMs
+}
+
+test "probe limits require a feasible startup window and positive thresholds" {
+    let p = defaults("alpha")
+    assert valid_probes(p)
+    p.startupDeadlineMs = 100
+    assert !valid_probes(p)
+    p.startupDeadlineMs = 500
+    p.livenessFailures = 0
+    assert !valid_probes(p)
+}
 
 fn valid_budget(b: Budget) -> bool {
     if b.uid.is_empty() || b.uid.len() > 63 { return false }
@@ -60,8 +89,23 @@ fn manage() needs { Manager, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError
         assert valid_budget(budgets[i])
         for j in 0..i { assert budgets[i].uid != budgets[j].uid }
     }
+    let policies = Vec.new<Probes>()
+    if std.sys.Fs.exists("probes.json")? {
+        policies = std.json.decode<Vec<Probes>>(std.sys.Fs.read_text("probes.json")?)?
+    }
+    for i in 0..policies.len() {
+        assert valid_probes(policies[i])
+        let found = false
+        for b in budgets { if policies[i].uid == b.uid { found = true } }
+        assert found
+        for j in 0..i { assert policies[i].uid != policies[j].uid }
+    }
     Manager.init()
-    for b in budgets { Manager.slot(b.uid, b.pids, b.memoryMiB, b.cpuMillis) }
+    for b in budgets {
+        let policy = defaults(b.uid)
+        for p in policies { if p.uid == b.uid { policy = p.clone() } }
+        Manager.slot(b.uid, b.pids, b.memoryMiB, b.cpuMillis, std.json.encode(policy))
+    }
     loop {
         let line = request()?
         if line.is_empty() { break }
@@ -98,19 +142,21 @@ fn pod(uid: str) needs { Manager, Linux, std.sys.Fs, std.sys.Stdio } fails { std
         recover(saved, raw)
     }
     Linux.setup()
+    if interrupted {
+        generation = generation + 1
+        pid = launch(generation, active.revision, active, 2)?
+    }
     loop {
         let line = request()?
         if line.is_empty() { break }
         let event = std.json.decode<S3AttemptV0>(line)?
         assert event.uid == uid
         let result = decide(active, event)
-        if interrupted && result.code == "duplicate" { result = decide(initial(), event) }
         if !result.effect.is_empty() {
             if pid > 0 { retire(active, pid)? }
             generation = generation + 1
             active = event.clone()
             pid = launch(generation, event.revision, active, 2)?
-            interrupted = false
         } else if result.code == "ok" && event.op == "exit" {
             if pid > 0 {
                 retire(active, pid)?

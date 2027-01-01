@@ -1,6 +1,7 @@
 namespace bkd
 
 extern service Linux {
+    fn configure(period: u64, timeout: u64, deadline: u64, startup: u64, ready: u64, unready: u64, dead: u64) = "bkd_configure"
     fn prepare(uid: [u8]) = "bkd_prepare"
     fn setup() = "bkd_setup"
     fn stop() = "bkd_stop"
@@ -122,6 +123,13 @@ fn retire(a: S3AttemptV0, pid: i32) needs { Linux, std.sys.Fs } fails { std.Malf
 pub fn main() fails { std.sys.IoError, std.Malformed, std.json.Bad } {
     provide { std.sys.Host, Linux, Manager } {
         let args = std.os.args()
+        if args.len() == 2 && (args[0] == "pod" || args[0] == "create") {
+            let p = std.json.decode<Probes>(std.sys.Env.var("BKD_PROBES").unwrap_or(""))?
+            assert valid_probes(p)
+            if args[0] == "pod" { assert p.uid == args[1] }
+            Linux.configure(p.periodMs, p.timeoutMs, p.startupDeadlineMs, p.startupSuccesses,
+                p.readinessSuccesses, p.readinessFailures, p.livenessFailures)
+        }
         if args.len() == 1 && args[0] == "manage" {
             manage()?
             return
