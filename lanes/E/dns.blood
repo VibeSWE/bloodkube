@@ -2,7 +2,7 @@ namespace network
 
 // One uncompressed IN question. Preserve ID, RD and original question case.
 // Never recurse. ClusterIP survives loss of readiness, headless A records do not.
-pub fn answer(p: Projection, pool: Pool, q: [u8]) -> std.bytes.Bytes {
+priv fn answer(p: Projection, pool: Pool, q: [u8]) -> std.bytes.Bytes {
     let out = std.bytes.Bytes.new()
     if q.len() < 17 || q[2] > 1 || q[4] != 0 || q[5] != 1 { return out }
     let pos: u64 = 12

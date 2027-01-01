@@ -7,7 +7,7 @@ pub struct Reply { code: str, value: str, effect: str, retry: str }
 @derive(std.Json)
 struct Pack { version: u64, results: Vec<Reply> }
 
-fn reply(code: str, value: str, effect: str) -> Reply {
+priv fn reply(code: str, value: str, effect: str) -> Reply {
     Reply { code: code.clone(), value: value.clone(), effect: effect.clone(), retry: "none" }
 }
 
@@ -15,12 +15,12 @@ fn reply(code: str, value: str, effect: str) -> Reply {
 pub struct Lease { uid: str, attempt: u64, sandbox: str, slot: u64 }
 pub struct Pool { rows: Vec<Lease>, limit: u64 }
 
-fn address(slot: u64) -> str {
+priv fn address(slot: u64) -> str {
     if slot == 0 { return "" }
     "10.0.0.$slot"
 }
 
-pub fn apply(mut pool: Pool, q: Request) -> Reply {
+priv fn apply(mut pool: Pool, q: Request) -> Reply {
     if q.uid == "" || q.sandbox == "" || (q.op != "add" && q.op != "delete") {
         return reply("invalid", "", "")
     }
@@ -59,7 +59,7 @@ pub fn apply(mut pool: Pool, q: Request) -> Reply {
     reply("exhausted", "", "")
 }
 
-fn verify(actual: Reply, golden: Reply) {
+priv fn verify(actual: Reply, golden: Reply) {
     assert std.json.encode(actual) == std.json.encode(golden)
 }
 

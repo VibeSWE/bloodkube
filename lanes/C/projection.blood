@@ -6,13 +6,13 @@ struct Resource {
     uid: str, revision: u64, phase: str
 }
 
-fn control_result(code: str, value: str, effect: str) -> S3ResultV0 {
+priv fn control_result(code: str, value: str, effect: str) -> S3ResultV0 {
     S3ResultV0 { code: code.clone(), value: value.clone(), effect: effect.clone(), retry: "none" }
 }
 
 // Watch assignments confirm scheduler decisions. Never recreate a binding
 // from a delayed observation, even when it arrives with a newer revision.
-fn resource(mut c: Controller, deployment_key: str, e: S3ResourceV0) -> S3ResultV0 {
+priv fn resource(mut c: Controller, deployment_key: str, e: S3ResourceV0) -> S3ResultV0 {
     let r = c.cluster.cursors.get(e.key) ?? Resource { uid: "", revision: 0, phase: "" }
     if e.revision < r.revision { return control_result("stale",r.uid,"") }
     if e.revision == r.revision { return control_result("duplicate",r.uid,"") }
@@ -40,7 +40,7 @@ fn resource(mut c: Controller, deployment_key: str, e: S3ResourceV0) -> S3Result
     out
 }
 
-fn current_pod(w: Work, uid: str) -> bool {
+priv fn current_pod(w: Work, uid: str) -> bool {
     for p in w.pods {
         if p.uid == uid { return retained(w,p) }
     }
@@ -54,12 +54,12 @@ struct EndpointSlice {
     service: str, revisions: Map<str,u64>, ready: Map<str,str>, routes: Map<str,str>, writes: u64
 }
 
-fn empty_slice(service: str) -> EndpointSlice {
+priv fn empty_slice(service: str) -> EndpointSlice {
     EndpointSlice { service: service.clone(), revisions: Map.new<str,u64>(),
         ready: Map.new<str,str>(), routes: Map.new<str,str>(), writes: 0 }
 }
 
-fn endpoint(mut c: Controller, key: str, e: S3EndpointV0) -> S3ResultV0 {
+priv fn endpoint(mut c: Controller, key: str, e: S3EndpointV0) -> S3ResultV0 {
     let i = c.index.get(key) ?? c.rows.len()
     if i == c.rows.len() { return control_result("stale","","") }
     let code = observe(mut c.rows[i],e)
@@ -69,7 +69,7 @@ fn endpoint(mut c: Controller, key: str, e: S3EndpointV0) -> S3ResultV0 {
     control_result(code,value,effect)
 }
 
-fn observe(mut w: Work, e: S3EndpointV0) -> str {
+priv fn observe(mut w: Work, e: S3EndpointV0) -> str {
     if w.slice.service != e.service || w.desired.deleting || w.owner != w.desired.uid { return "stale" }
     let high = w.slice.revisions.get(e.uid) ?? 0
     if e.revision < high { return "stale" }
@@ -88,11 +88,11 @@ fn observe(mut w: Work, e: S3EndpointV0) -> str {
     "stale"
 }
 
-fn withdraw(mut s: EndpointSlice, uid: str) {
+priv fn withdraw(mut s: EndpointSlice, uid: str) {
     if s.routes.remove(uid) is .Some(_) { s.writes += 1 }
 }
 
-fn project(mut s: EndpointSlice, cluster: Cluster, uid: str) {
+priv fn project(mut s: EndpointSlice, cluster: Cluster, uid: str) {
     let address = s.ready.get(uid) ?? ""
     if address.is_empty() || !cluster.bindings.contains(uid) {
         withdraw(mut s,uid)
@@ -103,7 +103,7 @@ fn project(mut s: EndpointSlice, cluster: Cluster, uid: str) {
 }
 
 // A UID precondition protects a replacement in the same slot.
-fn lost(mut c: Controller, key: str, uid: str) -> bool {
+priv fn lost(mut c: Controller, key: str, uid: str) -> bool {
     let i = c.index.get(key) ?? c.rows.len()
     if i == c.rows.len() { return false }
     for p in mut c.rows[i].pods {
@@ -117,7 +117,7 @@ fn lost(mut c: Controller, key: str, uid: str) -> bool {
 }
 
 // Recover from listed state after losing the volatile queue and index.
-fn control_recover(mut c: Controller) {
+priv fn control_recover(mut c: Controller) {
     c.index = Map.new<str,u64>()
     c.pending = Set.new<u64>()
     c.fifo.clear()
@@ -139,7 +139,7 @@ fn control_recover(mut c: Controller) {
 @derive(std.Json)
 struct Snapshot { rows: Vec<Work>, cluster: Cluster }
 
-fn control_restore(data: str) -> Controller fails { std.json.Bad } {
+priv fn control_restore(data: str) -> Controller fails { std.json.Bad } {
     let saved = std.json.decode<Snapshot>(data)?
     let c = controller()
     c.rows = saved.rows

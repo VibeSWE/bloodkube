@@ -31,21 +31,21 @@ struct Controller {
     cluster: Cluster, index: Map<str,u64>, rows: Vec<Work>, pending: Set<u64>, fifo: Vec<u64>
 }
 
-fn controller() -> Controller {
+priv fn controller() -> Controller {
     let cluster = Cluster { cursors: Map.new<str,Resource>(), nodes: [], pins: Map.new<str,str>(), bindings: Map.new<str,str>(), creates: 0, binds: 0 }
     Controller { cluster: move cluster, index: Map.new<str,u64>(), rows: [], pending: Set.new<u64>(), fifo: [] }
 }
 
-fn enqueue(mut c: Controller, i: u64) {
+priv fn enqueue(mut c: Controller, i: u64) {
     if c.pending.insert(i) { c.fifo.push(i) }
 }
 
-fn resync(mut c: Controller) {
+priv fn resync(mut c: Controller) {
     for i in 0..c.rows.len() { enqueue(mut c, i) }
 }
 
 // Retain tombstones so delayed updates cannot resurrect finalized owners.
-fn control_watch(mut c: Controller, move d: Deployment) -> bool {
+priv fn control_watch(mut c: Controller, move d: Deployment) -> bool {
     let i = c.index.get(d.key) ?? c.rows.len()
     if i == c.rows.len() {
         c.index.insert(d.key.clone(), i)
@@ -61,7 +61,7 @@ fn control_watch(mut c: Controller, move d: Deployment) -> bool {
 }
 
 // Choose lexicographically among feasible nodes regardless of list order.
-fn schedule(mut cluster: Cluster, pod: Pod, claim: str) {
+priv fn schedule(mut cluster: Cluster, pod: Pod, claim: str) {
     if cluster.bindings.contains(pod.uid) { return }
     let best = ""
     let pinned = cluster.pins.get(claim) ?? ""
@@ -83,12 +83,12 @@ fn schedule(mut cluster: Cluster, pod: Pod, claim: str) {
     }
 }
 
-fn retained(w: Work, p: Pod) -> bool {
+priv fn retained(w: Work, p: Pod) -> bool {
     !p.removed && p.owner == w.rs && p.claim == w.desired.volume
         && w.owner == w.desired.uid && !w.desired.deleting && p.slot < w.desired.replicas
 }
 
-fn reconcile(mut w: Work, mut cluster: Cluster) -> bool {
+priv fn reconcile(mut w: Work, mut cluster: Cluster) -> bool {
     let released = false
     if w.slice.service != w.desired.service { w.slice = empty_slice(w.desired.service) }
     let keep = Vec.new<Pod>()
@@ -126,14 +126,14 @@ fn reconcile(mut w: Work, mut cluster: Cluster) -> bool {
     released
 }
 
-fn place(mut w: Work, mut cluster: Cluster) {
+priv fn place(mut w: Work, mut cluster: Cluster) {
     for p in w.pods {
         schedule(mut cluster, p, p.claim)
         project(mut w.slice,cluster,p.uid)
     }
 }
 
-fn drain(mut c: Controller) {
+priv fn drain(mut c: Controller) {
     let released = false
     for i in c.fifo {
         let _ = c.pending.remove(i)
