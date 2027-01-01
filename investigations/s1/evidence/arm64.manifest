@@ -10,10 +10,13 @@ zlib1g-dev:arm64	1:1.3.dfsg+really1.3.1-1+b1
 ./build.sh arm64 .blood/clean/arm64
 BLOOD_CC=<clang wrapper --sysroot=arm64> BLOOD_CPU=generic BLOOD_OFFLINE=1 blood build sone.main --offline --target aarch64-unknown-linux-gnu -o .blood/work/arm64-host
 Blood defaults for optimization, LTO and symbols. SHA256 for ELF and staged static archives below.
+S2 222547f06ac683accd9d9fd5e2acd960696afe7b, OCI manifest and layout SHA256 below
 blood 0.0.28 (#43475fb3, store vintage #b6a0044a)
+linux/arm64 sha256:9f8b48433262e751cf4059a6eb652700d4bbca6ff9b4eae83e42ac68fcc92374 layout 54fb8d390350c9a8018b5d33170c06158df6527b4f159df735dc74b72470cc3c
+ok: check
 ok: built sone.main -> .blood/work/arm64-host
 .blood/work/arm64-host: ELF 64-bit LSB pie executable, ARM aarch64, version 1 (SYSV), dynamically linked, interpreter /lib/ld-linux-aarch64.so.1, for GNU/Linux 3.7.0, stripped
-dd6219cd64110f0b77872bd707f94a614115f02c9bc0da74368453205b4097c9  .blood/work/arm64-host
+c2cb834699ebe77870c62e33dc21947f4868f29b73a9e7d04321f02462a037b8  .blood/work/arm64-host
 8bfa94e6cbb1baabc0b577ebac371ee677a3041bc1efb290f2369256d0826274  vendor/lib/libs1crypto.a
 89fa7d03d3aa465310a36bfa8924807f111a8ac6402f4a371f9b8d5ba9a4c521  vendor/lib/libs1ssl.a
 1467a9ff69fd2b8f3179138f846a0f0168fa958edcbbd4b917844e08f5b6dea9  vendor/lib/libs1z.a
